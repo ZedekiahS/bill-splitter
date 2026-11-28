@@ -38,6 +38,18 @@ test('storage restrictions do not prevent switching the current page', async () 
   assert.equal(isolated.t('新建账本'), 'New ledger');
 });
 
+test('expense counts use the English singular for one and preserve Chinese counts', async () => {
+  const {default: appMessages} = await import('../public/scripts/app-messages.mjs');
+  registerMessages(appMessages);
+  for (const [language, expected] of [
+    ['en', ['0 expenses', '1 expense', '2 expenses']],
+    ['zh-CN', ['0笔账单', '1笔账单', '2笔账单']],
+  ]) {
+    setLanguage(language);
+    assert.deepEqual([0, 1, 2].map(count => t('{count}笔账单', {count})), expected);
+  }
+});
+
 test('placeholder values remain literal and calendar dates do not shift across time zones', () => {
   registerMessages({ '邀请{name}': 'Invite {name}' });
   setLanguage('en');

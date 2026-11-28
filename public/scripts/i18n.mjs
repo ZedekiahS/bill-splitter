@@ -65,7 +65,8 @@ const messages = Object.assign(Object.create(null), {
 export function registerMessages(entries) { Object.assign(messages, entries); }
 export function getLanguage() { return language; }
 export function t(source, values = {}) {
-  const template = language === 'en' && Object.hasOwn(messages, source) ? messages[source] : source;
+  const message = language === 'en' && Object.hasOwn(messages, source) ? messages[source] : source;
+  const template = typeof message === 'function' ? message(values) : message;
   return String(template).replace(/\{(\w+)\}/g, (match, name) => Object.hasOwn(values, name) ? String(values[name]) : match);
 }
 export function setLanguage(next) {

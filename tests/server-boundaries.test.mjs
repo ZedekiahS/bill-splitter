@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {buildApp} from '../server/app.mjs';
+import {database} from '../server/database.mjs';
 import {Writable} from 'node:stream';
 import {get} from 'node:http';
 import {unzip} from './zip-helper.mjs';
@@ -9,6 +10,19 @@ import {setTimeout as delay} from 'node:timers/promises';
 
 const origin='http://localhost';
 const pool={query:async()=>({rows:[]})};
+
+test('an idle database disconnect is logged without exposing the error or client', async t => {
+  const db = database('postgresql://localhost/bill_splitter_test');
+  t.after(() => db.end());
+  const log = t.mock.method(console, 'error', () => {});
+  const error = Object.assign(new Error('private database message'), {code:'57P01'});
+  db.emit('error', error, {password:'private database password'});
+
+  assert.equal(log.mock.callCount(), 1);
+  const [line] = log.mock.calls[0].arguments;
+  assert.equal(JSON.parse(line).error.code, '57P01');
+  assert.doesNotMatch(line, /private database/);
+});
 
 function capture(){
  const lines=[];

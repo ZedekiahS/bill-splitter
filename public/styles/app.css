@@ -92,7 +92,7 @@ small { font-size: 13px; }
 .main-content:focus { outline: 0; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 32px; }
 .heading-copy p { margin-top: 7px; color: var(--muted); font-size: 14px; }
-.page-actions { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
+.page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 46px; padding: 10px 18px; border: 1px solid transparent; border-radius: var(--radius-control); font-size: 14px; font-weight: 550; line-height: 1.5; text-align: center; white-space: nowrap; text-decoration: none; transition: background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out; }
 .button.primary { background: var(--primary); color: white; }
 .button.primary:hover { background: var(--primary-hover); }
