@@ -1,9 +1,13 @@
 # Bill Splitter
 
-A web app for shared expenses, bill splitting, and repayment records. This
-standalone repository preserves the original CSSE280 project and its vendor
-license notices, with a new shared-ledger interface built in HTML, CSS, and
-JavaScript.
+A web app for shared expenses, bill splitting, and repayment records, with a
+shared-ledger interface built in HTML, CSS, and JavaScript.
+
+The [CSSE280 archive](legacy/csse280/) preserves the five older bill pages,
+their scripts and styles, and their license notices. The current app serves
+files from the top-level `public/` directory. The [first preserved course
+snapshot](https://github.com/ZedekiahS/bill-splitter/tree/cc3af5ed2dc5c7eaf16fe3273e0c3d0f79984128)
+includes the original login page and the version of `main.js` from that time.
 
 ## Expense entry improvements
 

@@ -8,9 +8,9 @@ historical evidence, not the current suite total. The November 16 full run passe
 device checks](../docs/review/full-acceptance-2026-11-16.md).
 
 Run commands from the repository directory with Node 22+. Calculation suites use
-the shipped application modules with lightweight stubs or isolated storage. Run
-`npm ci` first for the IndexedDB and ZIP test dependencies; local suites need no
-login, emulator or network service.
+the application modules and the archived CSSE280 script with lightweight stubs
+or isolated storage. Run `npm ci` first for the IndexedDB and ZIP test
+dependencies. Local suites need no login, emulator or network service.
 
 ## Current PostgreSQL API suite
 

@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 // Run the real browser script in isolation: no Firebase SDK, network, or account.
 process.env.TZ = "America/New_York";
-const source = await readFile(new URL("../public/scripts/main.js", import.meta.url), "utf8");
+const source = await readFile(new URL("../legacy/csse280/public/scripts/main.js", import.meta.url), "utf8");
 const PAYER = "payer";
 const DEBTORS = ["alice", "bob"];
 const plain = value => Object.fromEntries(Object.entries(value));
@@ -84,7 +84,7 @@ function harness({ amount = "10.00", date = "2026-09-18", splitType = "equal", d
     document, window: { location: { href: "", search: "" } }, alert: message => alerts.push(String(message)),
     console, URLSearchParams,
   });
-  vm.runInContext(source, context, { filename: "public/scripts/main.js" });
+  vm.runInContext(source, context, { filename: "legacy/csse280/public/scripts/main.js" });
   const { rhit } = context;
   rhit.fbAuthManager._user = { uid: PAYER, displayName: "Payer" };
   const originalBill = {

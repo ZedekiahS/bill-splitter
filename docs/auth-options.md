@@ -13,7 +13,7 @@
 
 ## 当前项目的约束
 
-实际代码 `public/scripts/main.js` 把 Firebase 的 `user.uid` 用作用户文档 ID、`payerUid` 和 `debtors` 成员值；`firestore.rules` 也以 `request.auth.uid` 验证账单权限。Rosefire 目前返回自定义令牌，再由 `firebase.auth().signInWithCustomToken()` 登录。
+当时的代码（现存于 `legacy/csse280/public/scripts/main.js`）把 Firebase 的 `user.uid` 用作用户文档 ID、`payerUid` 和 `debtors` 成员值；`firestore.rules` 也以 `request.auth.uid` 验证账单权限。Rosefire 目前返回自定义令牌，再由 `firebase.auth().signInWithCustomToken()` 登录。
 
 因此，移除 Rosefire 入口与完全移除 Firebase Authentication 是两件不同的工作。现有客户端直连 Firestore 时，其规则身份来自 Firebase Authentication / Google Cloud Identity Platform，换一个登录按钮并不能让其他厂商的令牌自动满足这些规则。[Firebase 规则身份说明](https://firebase.google.com/docs/firestore/security/rules-conditions)
 

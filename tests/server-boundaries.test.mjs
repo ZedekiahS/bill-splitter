@@ -120,12 +120,12 @@ test('client cancellation during ZIP download is logged once as aborted',{timeou
  assert.equal(logs.filter(row=>row.event==='request.completed').length,0);
  assert.doesNotMatch(f.raw(),/private-query|private-receipt|Private purchase|bs_session/);
 });
-test('static publication rejects encoded legacy HTML but keeps current entry points and modules',async t=>{
+test('static publication serves current entry points and modules and excludes archived course files',async t=>{
  const app=await buildApp({pool,origins:[origin]});t.after(()=>app.close());
- for(const url of ['/home.html','/home%2ehtml','/%68ome.html','/create%2Ehtml','/%63reate%2ehtml','/detail%2ehtml','/history%2ehtml','/unpaid%2ehtml','/%5f%5f/firebase/init.js']){
+ for(const url of ['/scripts/main.js','/legacy/csse280/public/scripts/main.js','/home.html','/home%2ehtml','/%68ome.html','/create%2Ehtml','/%63reate%2ehtml','/detail%2ehtml','/history%2ehtml','/unpaid%2ehtml','/%5f%5f/firebase/init.js']){
   for(const method of ['GET','HEAD']){const result=await app.inject({method,url});assert.equal(result.statusCode,404,`${method} ${url}`);assert.doesNotMatch(result.body,/rosefire|firebase-app/i);}
  }
- for(const url of ['/','/app.html','/index.html','/app%2ehtml','/scripts/app.mjs','/scripts/dialog-lifecycle.mjs','/scripts/ledger-creation.mjs','/styles/app.css']){
+ for(const url of ['/','/app.html','/index.html','/app%2ehtml','/scripts/app.mjs','/scripts/login.mjs','/scripts/dialog-lifecycle.mjs','/scripts/ledger-creation.mjs','/styles/app.css']){
   const result=await app.inject(url);assert.equal(result.statusCode,200,url);assert.equal(result.headers['cache-control'],'no-cache');
  }
 });
