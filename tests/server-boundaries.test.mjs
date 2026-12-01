@@ -7,9 +7,83 @@ import {get} from 'node:http';
 import {unzip} from './zip-helper.mjs';
 import {errorDiagnostic} from '../server/request-logging.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
+import {spawnSync} from 'node:child_process';
+import {copyFile, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {revision} from '../server/revision.mjs';
 
 const origin='http://localhost';
 const pool={query:async()=>({rows:[]})};
+
+test('public health checks the database without exposing the commit, including behind a proxy', async t => {
+  const query = t.mock.fn(async () => ({rows:[]}));
+  const app = await buildApp({pool:{query}, origins:['https://ledger.example'], production:true, trustProxy:'127.0.0.1'});
+  t.after(() => app.close());
+  const response = await app.inject({url:'/api/health', headers:{'x-forwarded-for':'127.0.0.1'}});
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.headers['cache-control'], 'no-store');
+  assert.deepEqual(response.json(), {ok:true});
+  assert.deepEqual(query.mock.calls.map(call => call.arguments), [['SELECT 1']]);
+});
+
+test('packaged revision CLI accepts full build commits and fails closed on unknown versions', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'bill-splitter-revision-'));
+  t.after(() => rm(root, {recursive:true, force:true}));
+  const directory = join(root, 'server');
+  await mkdir(directory);
+  const file = join(directory, 'revision.mjs');
+  await copyFile(new URL('../server/revision.mjs', import.meta.url), file);
+
+  // Run from the real checkout: an unrelated working directory must not identify the package.
+  const run = value => spawnSync(process.execPath, [file], {
+    env:{...process.env, APP_REVISION:value}, encoding:'utf8', windowsHide:true,
+  });
+  for (const sha of ['A'.repeat(40), 'b'.repeat(64)]) {
+    const result = run(sha);
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout.trim(), sha.toLowerCase());
+  }
+  for (const value of ['', 'abc1234', 'g'.repeat(40)]) {
+    const result = run(value);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+  }
+
+  const previous = 'a'.repeat(40);
+  const running = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    const loaded = await import(process.argv[1]);
+    process.env.APP_REVISION = 'b'.repeat(40);
+    console.log(loaded.revision);
+  `, pathToFileURL(file).href], {
+    env:{...process.env, APP_REVISION:previous}, encoding:'utf8', windowsHide:true,
+  });
+  assert.equal(running.status, 0);
+  assert.equal(running.stdout.trim(), previous);
+
+  // A packaged worktree may still include a .git file pointing at an absent checkout.
+  await writeFile(join(root, '.git'), 'gitdir: missing-checkout\n');
+  const fallback = run(previous);
+  assert.equal(fallback.status, 0);
+  assert.equal(fallback.stdout.trim(), previous);
+  assert.equal(run('invalid').status, 1);
+});
+
+test('the launcher revision must match before the server can connect to its database or listen', () => {
+  const expected = revision ?? 'a'.repeat(40);
+  const wrong = (expected[0] === 'a' ? 'b' : 'a').repeat(40);
+  const start = sha => spawnSync(process.execPath, ['server/start.mjs', '--expected-revision='+sha], {
+    cwd:new URL('../', import.meta.url), env:{...process.env, DATABASE_URL:'', APP_REVISION:expected},
+    encoding:'utf8', windowsHide:true,
+  });
+  const mismatch = start(wrong);
+  assert.equal(mismatch.status, 1);
+  assert.match(mismatch.stderr, /running revision does not match the expected revision/);
+  const match = start(expected);
+  assert.equal(match.status, 1);
+  assert.match(match.stderr, /DATABASE_URL is required/);
+});
 
 test('an idle database disconnect is logged without exposing the error or client', async t => {
   const db = database('postgresql://localhost/bill_splitter_test');

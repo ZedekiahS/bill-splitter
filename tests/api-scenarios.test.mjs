@@ -47,6 +47,33 @@ const financial=s=>({ledger:s.ledger,members:s.members,expenses:s.expenses,payme
 async function consistent(f){const views=await Promise.all([alice,bob,chen].map(u=>snapshot(u,f.id)));assert.deepEqual(financial(views[0]),financial(views[1]));assert.deepEqual(financial(views[0]),financial(views[2]));assert.equal(memberBalances(views[0]).reduce((n,m)=>n+m.balanceCents,0),0);return views[0];}
 const pdf=()=>{const bytes=Buffer.from('%PDF-1.4\nSynthetic scenario receipt\n%%EOF');return {name:'receipt.pdf',type:'application/pdf',size:bytes.length,dataUrl:`data:application/pdf;base64,${bytes.toString('base64')}`};};
 
+test('a former member can reconcile a later bank posting on an old expense after an owner handoff', async () => {
+  const title = 'Bank posting after departure';
+  const id = await good(alice, 'POST', '/api/ledgers', {title, currency: 'CNY'});
+  const bobId = await invite(id, alice, bob);
+  const chenId = await invite(id, alice, chen);
+  const fx = {currency:'USD', originalAmountCents:10000, rate:'7', rateDate:'2026-10-30', source:'manual'};
+  const purchase = await command(alice, id, 'addExpense', [expense('owner', {owner:35000, [bobId]:35000}, 70000, {fx})]);
+  await command(alice, id, 'recordPayment', [{expenseId:purchase, fromMemberId:bobId, amountCents:35000}]);
+  await command(alice, id, 'transferOwnership', [chenId]);
+  await command(bob, id, 'leaveLedger', []);
+  const statement = async () => (await good(bob, 'GET', '/api/departed-statements')).find(row => row.title === title);
+  assert.deepEqual((await statement()).pay, []);
+
+  const bill = (await snapshot(chen, id)).expenses.find(row => row.id === purchase);
+  await command(chen, id, 'postFxCharge', [{expenseId:purchase, expectedVersion:bill.version, amountCents:71200, reason:'Bank charge posted'}]);
+  await command(chen, id, 'addExpense', [expense(chenId, {owner:2500}, 2500, {title:'After move-out'})]);
+  const updated = await statement();
+  assert.deepEqual(updated.pay, [{name:alice.displayName, amountCents:600}]);
+  assert.deepEqual(updated.receive, []);
+  assert.equal((await request(bob, 'GET', `/api/ledgers/${id}`)).status, 403);
+  await command(chen, id, 'recordPayment', [{expenseId:purchase, fromMemberId:bobId, amountCents:600}]);
+  assert.deepEqual((await statement()).pay, []);
+  const finalBill = (await snapshot(chen, id)).expenses.find(row => row.id === purchase);
+  assert.equal(finalBill.repaid[bobId], 35600);
+  assert.equal(finalBill.fx.originalAmountCents, 10000);
+});
+
 before(async()=>{
   await migrate(pool);
   await pool.query('TRUNCATE bs_statement_links,bs_personal_budgets,bs_requests,bs_receipts,bs_invites,bs_memberships,bs_ledgers,bs_sessions,bs_identities,bs_users,bs_auth_limits');
@@ -54,6 +81,58 @@ before(async()=>{
   alice=await register('小周');bob=await register('小林');chen=await register('安安');outsider=await register('小林');
 });
 after(async()=>{if(app)await app.close();await pool.end();});
+
+test('a posted foreign charge adjusts settled debts, is idempotent and survives ZIP export and import',async()=>{
+ const {id,b}=await trio();
+ const fx={currency:'USD',originalAmountCents:10000,rate:'7',rateDate:'2026-10-30',source:'manual'};
+ const original=expense('owner',{owner:35000,[b]:35000},70000,{fx});
+ const expenseId=await command(alice,id,'addExpense',[original]);
+ const read=async()=>(await snapshot(alice,id)).expenses.find(e=>e.id===expenseId);
+ const send=(amountCents,expectedVersion)=>({expenseId,amountCents,expectedVersion,reason:'Final card statement'});
+ await command(alice,id,'recordPayment',[{expenseId,toMemberId:'owner',fromMemberId:b,date:original.date,amountCents:35000,expectedVersion:1,expectedRemaining:35000}]);
+ const initial=await read(),adjust=send(71200,initial.version),key=randomUUID();
+ assert.equal((await post(bob,id,'postFxCharge',[adjust])).status,403);
+ assert.equal((await post(outsider,id,'postFxCharge',[adjust])).status,403);
+ assert.equal(await command(alice,id,'postFxCharge',[adjust],key),expenseId);
+ assert.equal(await command(alice,id,'postFxCharge',[adjust],key),expenseId);
+ let posted=await read();
+ assert.deepEqual(posted.fx,fx);assert.deepEqual(posted.repaid,initial.repaid);assert.equal(posted.amountCents,70000);
+ assert.equal(remainingBetween(posted,b,'owner'),600);
+ assert.equal(posted.history.filter(h=>h.type==='fx-posted').length,1);
+ assert.equal((await post(alice,id,'postFxCharge',[send(70001,initial.version)])).status,409);
+ assert.equal((await post(alice,id,'postFxCharge',[send(71200,posted.version)])).status,400);
+ await command(alice,id,'postFxCharge',[send(68800,posted.version)]);
+ posted=await read();assert.equal(remainingBetween(posted,'owner',b),600);
+ await command(bob,id,'recordPayment',[{expenseId,fromMemberId:'owner',toMemberId:b,date:original.date,amountCents:600,expectedVersion:posted.version,expectedRemaining:600}]);
+ posted=await read();assert.deepEqual(expenseDebts(posted),[]);
+ await command(alice,id,'recordRefund',[{expenseId,expectedVersion:posted.version,date:original.date,amountCents:100,toMemberId:'owner',benefits:{[b]:100},note:''}]);
+ posted=await read();assert.equal(netExpenseAmount(posted),68700);assert.equal(remainingBetween(posted,'owner',b),100);
+ const {data}=ledgerExport(await snapshot(alice,id));
+ const corrupt=structuredClone(data);corrupt.expenses[0].fxPosting.amountCents++;
+ assert.equal((await request(alice,'POST','/api/ledger-import/preview',{format:'json',content:JSON.stringify(corrupt)})).status,400);
+ const response=await fetch(base+`/api/ledgers/${id}/export`,{headers:{cookie:alice.cookie}});
+ const bytes=Buffer.from(await response.arrayBuffer());
+ const imported=await good(alice,'POST','/api/ledger-import',{format:'zip',content:bytes.toString('base64'),memberId:'owner'});
+ const copy=await snapshot(alice,imported),e=copy.expenses[0],other=copy.members.find(m=>m.name===bob.displayName);
+ assert.equal(e.fxPosting.amountCents,68800);assert.deepEqual(e.fx,fx);assert.equal(netExpenseAmount(e),68700);
+ assert.equal(remainingBetween(e,e.payerMemberId,other.id),100);
+ assert.equal(e.history.filter(h=>h.type==='fx-posted').length,2);
+});
+
+test('unusual posted charges require confirmation of the exact amount before balances change',async()=>{
+ const id=await ledger(),fx={currency:'USD',originalAmountCents:10000,rate:'7',rateDate:'2026-10-30',source:'manual'};
+ const expenseId=await command(alice,id,'addExpense',[expense('owner',{owner:70000},70000,{fx})]);
+ const submit=(amountCents,confirmation={})=>post(alice,id,'postFxCharge',[{expenseId,expectedVersion:1,amountCents,reason:'Bank statement',...confirmation}]);
+ for(const amount of [84000,56000,700000,0]){
+   assert.equal((await submit(amount)).status,400);
+   assert.equal((await submit(amount,{confirmedAmountCents:amount+1})).status,400);
+ }
+ const unchanged=(await snapshot(alice,id)).expenses[0];
+ assert.equal(unchanged.version,1);assert.equal(unchanged.fxPosting,undefined);
+ assert.equal((await submit(0,{confirmedAmountCents:0})).status,200);
+ const posted=(await snapshot(alice,id)).expenses[0];
+ assert.equal(posted.fxPosting.amountCents,0);assert.equal(posted.amountCents,70000);
+});
 
 test('one transfer settles multiple bills atomically with concurrency checks and whole-transfer reversal',async()=>{
  const f=await trio();
@@ -125,6 +204,90 @@ test('equal offsets serialize two distinct approvals and never count simultaneou
  const reversals=await Promise.all([bob,chen].map(user=>command(user,f.id,'reverseNetSettlement',[{batchId:completed.id}])));
  assert.deepEqual(reversals.map(r=>r.status).sort(),['completed','pending']);
  assert.equal(netSettlementPlan((await consistent(f)).expenses,f.b,f.c).offsetCents,2000);
+});
+
+test('ownership moves to a linked active member and the former owner loses owner privileges atomically', async () => {
+  const f = await trio();
+  const temporary = await command(alice, f.id, 'addMember', ['Guest']);
+  for (const member of [temporary, 'owner']) assert.equal((await post(alice, f.id, 'transferOwnership', [member])).status, 400);
+  assert.equal((await post(bob, f.id, 'transferOwnership', [f.c])).status, 403);
+  await command(alice, f.id, 'setMemberStatus', [f.b, 'inactive']);
+  assert.equal((await post(alice, f.id, 'transferOwnership', [f.b])).status, 400);
+  await command(alice, f.id, 'setMemberStatus', [f.b, 'active']);
+  const ownerLink = `/api/ledgers/${f.id}/statement-links/${temporary}`;
+  const inviteToken = await command(alice, f.id, 'createInvite', [temporary]);
+  const key = randomUUID();
+  await command(alice, f.id, 'transferOwnership', [f.b], key);
+  await command(alice, f.id, 'transferOwnership', [f.b], key);
+  assert.equal((await snapshot(alice, f.id)).ledger.ownerUid, bob.uid);
+  assert.equal((await request(alice, 'POST', ownerLink, {})).status, 403);
+  assert.equal((await request(bob, 'POST', ownerLink, {})).status, 200);
+  await good(outsider, 'POST', `/api/invites/${inviteToken}/commands`, {type:'claim'});
+  assert.equal((await request(alice, 'POST', `/api/invites/${inviteToken}/commands`, {type:'approve',uid:outsider.uid})).status, 403);
+  await good(bob, 'POST', `/api/invites/${inviteToken}/commands`, {type:'approve',uid:outsider.uid});
+  assert.equal((await post(bob, f.id, 'leaveLedger', [])).status, 400);
+});
+
+test('a departing account retains only the current personal balance on its previous expenses', async () => {
+  const title = 'Departure with open household expenses';
+  const id = await good(alice, 'POST', '/api/ledgers', {title,currency:'CNY'});
+  const f = {id,b:await invite(id,alice,bob),c:await invite(id,alice,chen)};
+  const bill = await command(alice, f.id, 'addExpense', [expense('owner', {[f.b]:5000}, 5000, {receipts:[pdf()]})]);
+  const receipt = (await snapshot(bob, f.id)).expenses.find(e => e.id === bill).receipts[0];
+  const link = `/api/ledgers/${f.id}/statement-links/${f.b}`;
+  const {token} = await good(bob, 'POST', link, {});
+  const claimToken = (await snapshot(alice, f.id)).members.find(m => m.id === f.b).claimInviteId;
+  const template = await command(alice,f.id,'saveTemplate',[{...expense('owner',{[f.b]:500},500),frequency:'monthly',startDate:'2026-01-01'}]);
+  assert.equal((await post(bob,f.id,'leaveLedger',[])).status,409);
+  const before = (await snapshot(bob,f.id)).templates.find(t=>t.id===template);
+  assert.equal(before.status,'active');
+  const reviewed = [{id:before.id,title:before.title,updatedAt:before.updatedAt}];
+  const key = randomUUID();
+  assert.equal(await command(bob, f.id, 'leaveLedger', [reviewed], key), f.b);
+  assert.equal(await command(bob, f.id, 'leaveLedger', [reviewed], key), f.b);
+  const paused = (await snapshot(alice,f.id)).templates.find(t=>t.id===template);
+  assert.deepEqual(paused,{...before,status:'paused',updatedAt:paused.updatedAt});
+  for (const path of [`/api/ledgers/${f.id}`, `/api/ledgers/${f.id}/export`, receipt.url, link]) {
+    assert.equal((await request(bob, 'GET', path)).status, 403, path);
+  }
+  for (const path of ['/api/ledgers','/api/ledger-updates']) {
+    assert.ok(!(await good(bob, 'GET', path)).some(row => row.id === f.id), path);
+  }
+  assert.equal((await request(bob, 'GET', '/api/personal-consumption')).status, 200);
+  assert.equal((await request(null, 'POST', '/api/statement/view', {token})).status, 404);
+  assert.equal((await request(alice, 'POST', link, {})).status, 403);
+  assert.ok((await request(bob, 'GET', `/api/invites/${claimToken}`)).status >= 400);
+  assert.equal((await post(alice, f.id, 'setMemberStatus', [f.b,'active'])).status, 400);
+  assert.equal((await post(alice, f.id, 'addExpense', [expense('owner',{[f.b]:100},100)])).status, 400);
+  await command(alice, f.id, 'recordPayment', [{expenseId:bill,fromMemberId:f.b,toMemberId:'owner',amountCents:1200,date:'2026-11-01',expectedVersion:1,expectedRemaining:5000}]);
+  await command(alice, f.id, 'addExpense', [expense('owner',{[f.c]:777},777,{title:'Later private expense'})]);
+  const mine = await good(bob, 'GET', '/api/departed-statements');
+  const statement = mine.find(s => s.title === title);
+  assert.ok(Number.isFinite(Date.parse(statement.leftAt)));
+  assert.deepEqual(statement, {title,currency:'CNY',leftAt:statement.leftAt,pay:[{name:alice.displayName,amountCents:3800}],receive:[]});
+  assert.ok(!(await good(chen,'GET','/api/departed-statements')).some(s => s.title === title));
+});
+
+test('leaving an archived ledger pauses only reviewed recurring templates that include the departing member', async () => {
+  const f=await trio(), create=async (payer, shares, title) => command(alice,f.id,'saveTemplate',[
+    {...expense(payer,shares,500,{title}),frequency:'monthly',startDate:'2026-01-01'}]);
+  const one=await create('owner',{[f.b]:500},'Shared utilities');
+  const readReview=async ()=>(await snapshot(bob,f.id)).templates
+    .filter(t=>t.payerMemberId===f.b || Object.hasOwn(t.shares,f.b)).map(({id,title,updatedAt})=>({id,title,updatedAt}))
+    .sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+  const oldReview=await readReview(), two=await create(f.b,{[f.c]:500},'Travel pass');
+  const unrelated=await create('owner',{[f.c]:500},'Room fees');
+  await command(alice,f.id,'setLedgerStatus',['archived']);
+  assert.equal((await post(bob,f.id,'leaveLedger',[oldReview])).status,409);
+  assert.ok((await snapshot(bob,f.id)).templates.every(t=>t.status==='active'));
+  const review=await readReview();
+  assert.equal((await post(bob,f.id,'leaveLedger',[[...review,{id:unrelated,title:'Room fees'}]])).status,409);
+  await command(bob,f.id,'leaveLedger',[review]);
+  const templates=(await snapshot(alice,f.id)).templates;
+  assert.equal(templates.find(t=>t.id===one).status,'paused');
+  assert.equal(templates.find(t=>t.id===two).status,'paused');
+  assert.equal(templates.find(t=>t.id===unrelated).status,'active');
+  assert.equal((await request(bob,'GET',`/api/ledgers/${f.id}`)).status,403);
 });
 
 test('inactive members retain old balances and access but cannot enter new expenses or active templates',async()=>{

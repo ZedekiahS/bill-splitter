@@ -77,6 +77,49 @@ test('equal offsets require distinct current approvals on entry and reversal, wi
   const again=await admin.recordNetSettlement(id,await plan());assert.equal(again.status,'completed');
   assert.equal((await admin.reverseNetSettlement(id,{batchId:again.id})).status,'completed');
 });
+test('leaving cancels pending offsets for the departing member and keeps unrelated approvals',async()=>{
+  const {store,id,a,b,admin,add,plan}=await netFixture(),one=store(a),two=store(b);
+  await add(a,b,700);await add(b,a,700);
+  const prior=await admin.recordNetSettlement(id,await plan());
+  await two.reverseNetSettlement(id,{batchId:prior.id});
+  await add(a,b,200);await add(b,a,200);
+  const proposed=await plan();
+  await one.recordNetSettlement(id,proposed);
+  await add(b,'owner',300);await add('owner',b,300);
+  const unrelated=netSettlementPlan((await admin.loadLedger(id)).expenses,b,'owner');
+  const keep=await two.recordNetSettlement(id,unrelated);
+  assert.equal((await admin.loadLedger(id)).ledger.netApprovals.length,3);
+
+  await one.leaveLedger(id);
+  const approvalIds=async()=>(await admin.loadLedger(id)).ledger.netApprovals.map(p=>p.id);
+  assert.deepEqual(await approvalIds(),[keep.id]);
+  await assert.rejects(two.recordNetSettlement(id,proposed),{statusCode:403});
+  await assert.rejects(two.reverseNetSettlement(id,{batchId:prior.id}),{statusCode:403});
+  assert.deepEqual(await approvalIds(),[keep.id]);
+  assert.equal((await admin.recordNetSettlement(id,proposed)).status,'completed');
+  assert.equal((await admin.reverseNetSettlement(id,{batchId:prior.id})).status,'completed');
+  assert.deepEqual(await approvalIds(),[keep.id]);
+});
+
+test('ledger import keeps a departed member’s debts separate from account access to either ledger',async()=>{
+  const {store,id,a,b,admin,add}=await netFixture(),former=store(a);
+  await add(b,a,550);
+  await former.leaveLedger(id);
+  const data=ledgerExport(await admin.loadLedger(id)).data;
+  const imported=restoreState({data,files:new Map()},{uid:'new-owner'},{memberId:'owner'});
+  const copy=store('new-owner',imported.state),snapshot=await copy.loadLedger(imported.id);
+  const member=snapshot.members.find(m=>m.name==='Alice');
+  assert.equal(member.status,'inactive');assert.equal(member.uid,null);
+  assert.equal(settlementGroups(snapshot.expenses)[0].toMemberId,member.id);
+  assert.equal(settlementGroups(snapshot.expenses)[0].totalCents,550);
+  assert.deepEqual(await store(a,imported.state).departedStatements(),[]);
+  assert.deepEqual(await store(a,imported.state).listLedgers(),[]);
+  await copy.setMemberStatus(imported.id,member.id,'active');
+  assert.ok(await copy.createInvite(imported.id,member.id));
+  assert.equal((await former.departedStatements())[0].receive[0].amountCents,550);
+  await assert.rejects(admin.setMemberStatus(id,a,'active'),/已退出/);
+});
+
 test('repayment applies oldest first without netting opposite debts',()=>{
  assert.equal(settlementGroups(entries).length,2);
  const plan=repaymentPlan(entries,{fromMemberId:'b',toMemberId:'a',amountCents:5001});

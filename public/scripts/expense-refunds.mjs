@@ -32,5 +32,6 @@ export function refundData(expense,payload){
   }
   if(total!==BigInt(amountCents))throw new Error('退款分配合计必须等于退款金额。');
   if(typeof payload.note!=='string'||payload.note.length>300)throw new Error('退款备注不能超过 300 个字。');
-  return {amountCents,date,toMemberId:expense.payerMemberId,itemIndex,benefits:{...benefits},allocations,note:payload.note.trim(),status:'active'};
+  return {amountCents,date,toMemberId:expense.payerMemberId,itemIndex,benefits:{...benefits},allocations,note:payload.note.trim(),status:'active',
+    ...(expense.fxPosting?{postingBasisCents:expense.fxPosting.amountCents}:{})};
 }

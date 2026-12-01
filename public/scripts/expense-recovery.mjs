@@ -25,7 +25,7 @@ function value(form,key){
 }
 export function reconcileExpenseDraft(record,latest){
   const base=expenseForm(record.options.initial),mine=record.form,current=expenseForm(latest);
-  const locked=latest.refunds?.length||Object.values(latest.returned||{}).some(Boolean)||Object.values(latest.repaid||{}).some(amount=>amount>0);
+  const locked=latest.fxPosting||latest.refunds?.length||Object.values(latest.returned||{}).some(Boolean)||Object.values(latest.repaid||{}).some(amount=>amount>0);
   const amountsOnly=form=>{const result=financial(form);if(result.items)result.items=result.items.map(({category,...item})=>item);return stable(result);};
   return ['title','date','financial','category','note','receipts'].map(key=>{
     const before=stable(value(base,key)),own=stable(value(mine,key)),remote=stable(value(current,key));

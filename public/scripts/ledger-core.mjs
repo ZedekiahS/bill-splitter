@@ -1,4 +1,5 @@
 // Pure money and ledger calculations. Values in storage are integer cents.
+import {applyPostingToPieces, grossExpenseAmount} from './fx-posting.mjs';
 export function assertCents(value, allowZero = false) {
   if (!Number.isSafeInteger(value) || value < (allowZero ? 0 : 1)) throw new Error("金额必须是支持范围内的整数分。");
   return value;
@@ -100,9 +101,20 @@ export function originalShares(expense) {
 
 export const effectiveRefunds=expense=>(expense.refunds||[]).filter(r=>r.status==='active');
 export function refundedTotal(expense){return Number(effectiveRefunds(expense).reduce((n,r)=>n+BigInt(r.amountCents),0n));}
-export const netExpenseAmount=expense=>expense.amountCents-refundedTotal(expense);
+export const netExpenseAmount=expense=>grossExpenseAmount(expense)-refundedTotal(expense);
+export function previewFxPosting(expense, amountCents) {
+  if (!expense.fx) throw new Error('只有外币账单可以登记实际扣款。');
+  assertCents(amountCents, true);
+  if (expense.fxPosting?.amountCents === amountCents) throw new Error('此实际扣款金额已登记。');
+  const memberOrder = expense.fxPosting?.memberOrder || Object.keys(originalShares(expense)).sort();
+  const posted = {...expense, fxPosting: {amountCents, memberOrder}};
+  // Existing refunds must still fit every member and item after the adjustment.
+  expensePieces(posted);
+  return posted;
+}
 export function expensePieces(expense){
   const pieces=expense.items?.length?expense.items.map((item,index)=>({title:item.title,category:item.category??expense.category,itemIndex:index,shares:splitShares(item.amountCents,item.memberIds)})):[{title:expense.title,category:expense.category,itemIndex:null,shares:originalShares(expense)}];
+  if (expense.fxPosting) applyPostingToPieces(pieces, expense);
   for(const refund of effectiveRefunds(expense))for(const row of refund.allocations){
     const piece=pieces.find(p=>p.itemIndex===row.itemIndex);
     if(!piece||!Object.hasOwn(piece.shares,row.memberId)||piece.shares[row.memberId]<row.amountCents)throw new Error('退款分配超出原消费份额。');
@@ -111,16 +123,17 @@ export function expensePieces(expense){
   return pieces.map(p=>({...p,amountCents:Number(Object.values(p.shares).reduce((n,v)=>n+BigInt(v),0n))}));
 }
 export function consumptionShares(expense){
-  if(!effectiveRefunds(expense).length)return originalShares(expense);
+  if(!expense.fxPosting&&!effectiveRefunds(expense).length)return originalShares(expense);
   const shares=Object.fromEntries(Object.keys(originalShares(expense)).map(id=>[id,0]));
   for(const piece of expensePieces(expense))for(const [id,cents]of Object.entries(piece.shares))shares[id]=(shares[id]||0)+cents;
   return shares;
 }
-function memberDue(expense,id){return (consumptionShares(expense)[id]||0)-(expense.repaid?.[id]||0)+(expense.returned?.[id]||0);}
+function memberDue(expense,id,shares=consumptionShares(expense)){return (shares[id]||0)-(expense.repaid?.[id]||0)+(expense.returned?.[id]||0);}
 export function expenseDebts(expense){
   if(expense.status!=='active')return [];
-  return Object.keys(originalShares(expense)).filter(id=>id!==expense.payerMemberId).flatMap(id=>{
-    const due=memberDue(expense,id);
+  const shares=consumptionShares(expense);
+  return Object.keys(shares).filter(id=>id!==expense.payerMemberId).flatMap(id=>{
+    const due=memberDue(expense,id,shares);
     return due?[{fromMemberId:due>0?id:expense.payerMemberId,toMemberId:due>0?expense.payerMemberId:id,amountCents:Math.abs(due)}]:[];
   });
 }
@@ -142,7 +155,7 @@ export function memberBalances({ members, expenses, payments }) {
   for (const expense of expenses) {
     if (expense.status !== "active") continue;
     active.add(expense.id);
-    add(expense.payerMemberId, "paidCents", expense.amountCents);
+    add(expense.payerMemberId, "paidCents", grossExpenseAmount(expense));
     refunds.set(expense.payerMemberId,(refunds.get(expense.payerMemberId)||0n)+BigInt(refundedTotal(expense)));
     for (const [id, cents] of Object.entries(consumptionShares(expense))) add(id, "shareCents", cents);
   }

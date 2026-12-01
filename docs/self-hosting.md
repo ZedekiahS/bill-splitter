@@ -13,6 +13,16 @@ npm start
 
 打开 `http://127.0.0.1:2801/index.html` 注册。账号、账本和文件存在数据库，浏览器只保留会话 Cookie 和界面偏好。`?demo=1` 是独立的本地体验数据，不能跨设备共享，也不会自动导入账号。
 
+此工作站日常使用 `scripts/start-local.ps1`，已有的 `.local/start.cmd` 也会调用它。拉取更新后再次运行，同一提交会复用 `2801` 上的服务，旧提交会在原端口被替换。遇到无法确认归属的进程时，启动器会报错并保留该进程。可运行以下命令核对当前目录与运行中服务的提交号。
+
+```powershell
+git rev-parse HEAD
+$listener = Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 2801 -State Listen
+(Get-CimInstance Win32_Process -Filter "ProcessId=$($listener.OwningProcess)").CommandLine
+```
+
+进程命令行中的 `--expected-revision` 是启动时核实的提交号。公开的 `/api/health` 只检查数据库连接。
+
 本工作站为本项目创建了独立集群 `.local/postgres`，仅监听 `127.0.0.1:55432`；未修改原有 5432 服务。数据库为 `bill_splitter` 和 `bill_splitter_test`。连接保存在被 Git 忽略的 `.env` / `.env.test`，不要上传。若重启电脑后数据库未运行，在仓库目录执行：
 
 ```powershell
@@ -57,6 +67,8 @@ node --env-file=.env.test scripts/lan-preview.mjs
 
 提供 Dockerfile 作为替代打包方式：构建 `docker build -t bill-splitter .`，先用同一镜像运行 `node server/migrate.mjs`，再启动服务。生产环境变量从部署系统注入；宿主机只映射 `127.0.0.1:2801:2801`，容器内 `HOST=0.0.0.0`。容器的数据库主机名应指向可达的内网数据库，不能直接照抄宿主机回环地址。本次未在此 Windows 工作站执行容器构建或公网 HTTPS 部署。
 
+从已提交的源码构建镜像时可使用 `docker build --build-arg APP_REVISION=$(git rev-parse HEAD) -t bill-splitter .` 将提交号写入镜像。运行 `docker run --rm bill-splitter node server/revision.mjs` 可核对镜像提交号。发布包缺少有效提交号时，该命令以非零状态退出。
+
 ## 身份、事务与文件
 
 - 邮箱 + 密码为第一阶段登录方式。密码用带随机盐的 scrypt 保存；服务端保存会话令牌摘要，浏览器 Cookie 为 HttpOnly、SameSite=Lax，生产加 Secure 与 `__Host-` 前缀。会话七天到期，退出会立即撤销。
@@ -66,7 +78,7 @@ node --env-file=.env.test scripts/lan-preview.mjs
 - 每个账本是一个 JSONB 事务单元，修改时锁定对应行；独立的成员索引用于查找访问范围。适合当前小组账本规模，大账本需要测量后再分页/拆表。
 - 写操作带幂等键，服务端存储结果；同一次请求重试不会重复记账。记账、账单更正及模板提交会把请求键与相同内容的签名保存在本地草稿中，重开后重试相同提交仍沿用原键，不自动重试金钱记录。浏览器存储不可用时无法保证草稿持久化，应先核对账本再重新录入。
 - 收据二进制存放在私有数据库表，只有账本成员可下载，不生成公开文件链接。每份最多 2 MiB、每笔最多三份。备份数据库即包含附件；后续可迁移到国内私有对象存储。
-- 周期账单仍在打开/刷新账本时计算待确认项，不是后台自动扣款。前后端使用账本 `timeZone`；旧账本缺失时兼容 Asia/Shanghai，新账本采用创建设备时区，创建者可修改；普通新账单和收款的默认发生日期使用操作设备的本地日历，已保存的日期不随时区改变。
+- 周期账单仍在打开/刷新账本时计算待确认项，不是后台自动扣款。前后端使用账本 `timeZone`；旧账本缺失时兼容 Asia/Shanghai，新账本采用创建设备时区，现任管理员可修改；普通新账单和收款的默认发生日期使用操作设备的本地日历，已保存的日期不随时区改变。
 
 ## 备份与维护
 
@@ -91,7 +103,33 @@ node --env-file=.env.test scripts/lan-preview.mjs
 静态文件权限在 `@fastify/static` 解析后的请求及最终文件路径上判断，HTML 仅允许
 `index.html` 和 `app.html`，旧 HTML 的编码路径也被拒绝。历史源码仍在仓库中。
 
-使用数据库服务的自动备份；自管 PostgreSQL 可用 `pg_dump --format=custom --file=backup.dump` 配合私密 PG 环境变量/密码文件。备份含个人资料、账单和收据，应加密并限制访问，定期在独立数据库用 `pg_restore` 演练恢复。不要把连接密码写进仓库或日志。
+### 整库备份和恢复
+
+使用数据库服务的自动备份，或为自管 PostgreSQL 制作自定义格式的逻辑备份。通过 libpq 环境变量或密码文件指定源库。备份含个人资料、密码摘要、账单和收据，应加密并限制访问。新备份可在导出时直接排除登录会话和访客分享链接的数据。
+
+```powershell
+pg_dump --format=custom --exclude-table-data=public.bs_sessions --exclude-table-data=public.bs_statement_links --file=backup.dump
+```
+
+恢复时，在 `PATH` 中提供与备份兼容的 `pg_restore`、`createdb` 和 `psql`，并配置目标 PostgreSQL 的 `PGHOST`、`PGPORT`、`PGUSER` 和密码文件。使用有建库权限的账号，并给目标库起一个全新名称。下面的命令从仓库目录还原到新库 `bill_splitter_restored`。
+
+```powershell
+node scripts/restore-database.mjs backup.dump bill_splitter_restored
+```
+
+入口会新建数据库，跳过会话及个人分享链接数据，并撤销备份时仍开放的成员邀请。旧邀请上的待审申请也无法再获批，已经批准的成员身份和历史记录继续保留。该流程适用于以前包含有效凭证的完整备份。账本、附件和历史请求的幂等记录随数据恢复。只有脚本成功并核对账目、附件后，才将应用的 `DATABASE_URL` 指向新库并重启。脚本以恢复账号创建对象。如果应用连接使用另一角色，请先按原部署重新授予所需权限。[PostgreSQL 归档恢复说明](https://www.postgresql.org/docs/18/app-pgrestore.html)
+
+如果创建目标库之后出错，该库会留在原处供排查，脚本会报告库名。已有目标库会被拒绝覆盖。保持失败的库离线，修复报错后使用另一个全新库名重试。
+
+采用托管服务的物理快照时，先在隔离实例还原并完成迁移。在接入应用前，对还原的数据库执行同一份凭证清理 SQL。以下命令将会话、分享和邀请的失效操作放在同一事务里。
+
+```powershell
+psql --no-psqlrc --set=ON_ERROR_STOP=1 --single-transaction --dbname=bill_splitter_restored --file=scripts/expire-restored-access.sql
+```
+
+切换后，所有用户需要重新登录，有需要的成员重新生成分享链接，管理员重新发出成员邀请。密码、成员权限、恢复码及账目仍以备份时点为准，应核对快照之后发生的账号与成员变更。
+
+在安装了 PostgreSQL 工具的非 root 账号下，`node --test tests/database-restore.integration.mjs` 会用随机端口和临时集群验证旧会话、分享链接和开放邀请全部失效，已加入的成员仍有访问权，新签发的链接可用，账本及附件完整，历史请求重试有效。演练也覆盖已有目标和中途失败后的重试。
 
 迁移前先备份。`db:migrate` 创建缺失表、补齐同步修订号、一次性恢复码摘要字段，并将附件限制迁至 2 MiB；事务内执行，不清空业务数据。已有部署更新后也需执行迁移。定期清理过期 `bs_sessions` 和 `bs_auth_limits`；不要随意删除 `bs_requests`，否则失去对应历史请求的防重保障。
 
@@ -101,7 +139,7 @@ node --env-file=.env.test scripts/lan-preview.mjs
 
 本地草稿保存在各设备的 IndexedDB，按账号和账本隔离，不进入服务器数据库备份，也不跨设备同步。清除站点数据会删除草稿。完整导出接口 `GET /api/ledgers/:id/export` 校验当前登录者的账本成员资格，以 ZIP 返回已保存的账单、分摊、还款、历史、周期数据和当前/历史附件；它不包含账号、会话、邀请密钥或本地草稿，不能替代数据库备份。格式见 [导出规范](ledger-export-format.md)。
 
-账本归档由创建者操作，服务端事务锁内阻止后续写入，不清除欠款。成员仍能读取、下载附件和导出。恢复后未确认周期继续出现，包括归档期间到期的期次。本次使用现有账本 JSONB 字段保存归档状态和记录，无额外表迁移。
+账本归档由现任管理员操作，服务端事务锁内阻止后续写入，不清除欠款。成员仍能读取、下载附件和导出。恢复后未确认周期继续出现，包括归档期间到期的期次。本次使用现有账本 JSONB 字段保存归档状态和记录，无额外表迁移。
 
 导入接口会创建隔离的新账本，不恢复其他人的账号访问。ZIP/JSON 的限制及验证见导出规范。恢复码不能替代邮箱验证；未提前保存且忘记密码的账号不能通过自助猜测身份找回。上线前仍需实际配置和验证邮件投递及账号归属验证。
 

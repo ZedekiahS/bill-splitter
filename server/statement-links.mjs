@@ -24,6 +24,7 @@ export function registerStatementLinks(app, pool) {
       );
       if (
         !access?.member ||
+        access.member.departedAt ||
         (access.owner_id !== request.user.uid && access.member.uid !== request.user.uid)
       ) {
         throw new HttpError(403, '暂时没有访问权限。请确认已加入账本，再刷新重试。');

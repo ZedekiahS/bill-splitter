@@ -21,6 +21,11 @@ npm run db:migrate
 npm start
 ```
 
+On the Windows workstation with the bundled local PostgreSQL cluster, use
+`scripts/start-local.ps1` to start or update the daily app on port 2801. The
+launcher verifies the commit at startup and checks the listener's process
+arguments before reusing it. The public `GET /api/health` checks database readiness.
+
 Open [Bill Splitter](http://127.0.0.1:2801/index.html) and register with a name,
 email and password. Email is currently an unverified login identifier; email
 verification and email recovery delivery are required before unrestricted public
@@ -61,6 +66,16 @@ They demonstrate the claim and approval flow, not cross-device sharing.
   also enter the actual rate charged. The rate, its date and the original
   amount stay with the entry. The converted total is rounded to the nearest
   ledger cent before it is split. [Rate provider documentation](https://frankfurter.dev/)
+- When a card charge posts, the payer or ledger owner can record the final
+  amount in the ledger currency and give a reason. The difference follows the
+  original split. If two people split a ¥700 estimate equally and one has
+  already repaid ¥350, a final charge of ¥712 leaves just ¥6 to pay.
+- Before leaving a ledger you own, transfer ownership to another active
+  member with a linked account. Once you leave, your account can still check
+  what you owe or are owed on expenses you shared before leaving. The amounts
+  update as those expenses are settled. The departure screen lists any active
+  expense templates that will pause when you confirm. Full-ledger access ends
+  on departure.
 
 Existing installations need the normal database migration for personal links.
 See the [deployment instructions](docs/self-hosting.md).
@@ -207,7 +222,7 @@ See [budget reload consistency and feedback](docs/review/budget-reload-context-2
 - Incomplete expenses, corrections and templates recover from device-local drafts,
   including split inputs and attachments. Drafts are isolated by account and ledger.
 - Members can download expense CSV, ledger JSON or a complete ZIP containing
-  financial records, history and attachment files. The creator can archive a ledger
+  financial records, history and attachment files. The current owner can archive a ledger
   as read-only and restore it later; archiving never cancels outstanding debt.
   See [the versioned export format](docs/ledger-export-format.md).
 
