@@ -120,7 +120,14 @@ test('guest page reads the fragment privately, renders names as text and clears 
   });
   await import('../public/scripts/public-statement.mjs');
   await tick();
+  const stamp = doc.querySelector('time');
+  const refreshedAt = new Date(stamp.dateTime);
+  assert.equal(stamp.textContent, '上次刷新：' + refreshedAt.toLocaleString('zh-CN'));
   setLanguage('en');
+  assert.equal(
+    doc.querySelector('time').textContent,
+    'Last refreshed: ' + refreshedAt.toLocaleString('en'),
+  );
   const [path, options] = calls[0];
   assert.equal(path, '/api/statement/view');
   assert.deepEqual(JSON.parse(options.body), { token });
@@ -134,4 +141,66 @@ test('guest page reads the fragment privately, renders names as text and clears 
   await tick();
   assert.match(doc.querySelector('#statement').textContent, /unavailable or has expired/);
   assert.equal(doc.querySelector('li'), null);
+  assert.equal(doc.querySelector('time'), null);
+});
+
+test('returning to a guest statement checks the balance once and ignores late reads after revocation', async (t) => {
+  const html = await readFile(new URL('../public/statement.html', import.meta.url), 'utf8');
+  const doc = page(t, html, 'http://localhost/statement.html#' + token);
+  const win = doc.defaultView;
+  let hidden = false;
+  Object.defineProperty(doc, 'hidden', { get: () => hidden });
+  const visibility = (background) => {
+    hidden = background;
+    doc.dispatchEvent(new win.Event('visibilitychange'));
+  };
+  const requests = [];
+  t.mock.method(
+    globalThis,
+    'fetch',
+    () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
+  );
+  const statement = (cents) =>
+    Response.json({
+      name: 'Bex',
+      currency: 'CNY',
+      pay: [{ name: 'Ale', amountCents: cents }],
+      receive: [],
+    });
+  const panel = doc.querySelector('#statement');
+  await import('../public/scripts/public-statement.mjs?foreground');
+  requests[0].resolve(statement(3000));
+  await tick();
+  assert.match(panel.textContent, /30\.00/);
+
+  visibility(true);
+  visibility(false);
+  assert.doesNotMatch(panel.textContent, /30\.00/);
+  requests[1].resolve(statement(1000));
+  await tick();
+  assert.match(panel.textContent, /10\.00/);
+
+  visibility(true);
+  win.dispatchEvent(new win.Event('pagehide'));
+  visibility(false);
+  const restore = new win.PageTransitionEvent('pageshow', { persisted: true });
+  win.dispatchEvent(restore);
+  assert.equal(requests.length, 3);
+  requests[2].reject(new Error('offline'));
+  await tick();
+  assert.match(panel.textContent, /网络连接失败/);
+  assert.equal(panel.querySelector('li'), null);
+
+  doc.querySelector('#reload').click();
+  win.dispatchEvent(new win.Event('pagehide'));
+  win.dispatchEvent(restore);
+  visibility(false);
+  assert.equal(requests.length, 5);
+  requests[4].resolve(Response.json({}, { status: 404 }));
+  await tick();
+  requests[3].resolve(statement(1000));
+  await tick();
+  assert.match(panel.textContent, /无效或已过期/);
+  assert.equal(panel.querySelector('li'), null);
+  assert.equal(panel.querySelector('time'), null);
 });

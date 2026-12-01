@@ -17,5 +17,6 @@ export default {
   待付给: 'To pay',
   待收自: 'To receive',
   '正在读取结算单…': 'Loading statement…',
+  '上次刷新：{time}': 'Last refreshed: {time}',
   重新加载: 'Reload',
 };

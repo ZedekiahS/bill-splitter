@@ -62,6 +62,61 @@ test('foreign purchase uses the expense date and splits the rounded ledger amoun
  assert.deepEqual(bill.fx,{currency:'USD',originalAmountCents:100,rate:'7.125',rateDate:'2026-11-06',source:'ECB'});
 });
 
+test('lost expense response replays the original key and amount across a late quote and draft reopen',async()=>{
+ const lookups=[],calls=[],committed=new Map();
+ const f=await fixture({api:true,
+  lookupExchangeRate:()=>new Promise((resolve,reject)=>lookups.push({resolve,reject})),
+  onSave:async(payload,settings)=>{
+   const key=settings.draftRequestKey;
+   calls.push({key,payload:structuredClone(payload)});
+   if(!committed.has(key))committed.set(key,await f.store.addExpense(f.id,payload));
+   if(calls.length===1)throw new Error('response lost after commit');
+   await settings.draftCommitted();
+  }});
+ const editor=await f.open();
+ f.input('[name="title"]','Breakfast');changeField(f,'fxCurrency','USD');
+ lookups[0].reject(new Error('offline'));await tick();
+ f.input('[name="fxOriginal"]','10.00');f.input('[name="fxRate"]','7');
+ await f.click('[data-fx-lookup]');
+ await f.click('button.primary[type=submit]');
+ assert.equal(calls.length,1);assert.equal(f.errors.at(-1).message,'response lost after commit');
+ lookups[1].resolve({rate:'7.2',rateDate:'2026-11-06',source:'ECB'});await tick();
+ assert.equal(f.$('[name="fxRate"]').value,'7');
+ assert.match(f.$('[data-pending-expense]').textContent,/70\.00/);
+ assert.equal(f.$('.entry-layout').hidden,true);
+ await editor.flush();await f.open(f.draft);
+ assert.equal(f.$('[name="verifyExpense"]').hidden,false);
+ await f.click('[name="verifyExpense"]');
+ assert.equal(calls.length,2);assert.deepEqual(calls[1],calls[0]);
+ assert.equal(f.draft,null);
+ const {expenses}=await f.store.loadLedger(f.id);
+ assert.equal(expenses.length,1);assert.equal(expenses[0].amountCents,7000);
+ assert.equal(expenses[0].fx.source,'manual');
+});
+
+test('definitive rejection unlocks the draft and allows a corrected expense command',async()=>{
+ const calls=[];
+ const f=await fixture({api:true,onSave:async(payload,settings)=>{
+  calls.push({payload,key:settings.draftRequestKey});
+  if(calls.length===1)throw Object.assign(new Error('invalid expense'),{status:400});
+ }});
+ await f.open();f.input('[name="title"]','Lunch');f.input('[name="amount"]','6');
+ await f.click('button.primary[type=submit]');
+ assert.equal(f.draft.attempt,null);assert.equal(f.$('.entry-layout').hidden,false);
+ f.input('[name="amount"]','8');await f.click('button.primary[type=submit]');
+ assert.equal(calls[1].payload.amountCents,800);assert.notEqual(calls[1].key,calls[0].key);
+});
+
+test('an existing signature-only draft verifies its submitted amount before accepting edited form values',async()=>{
+ const f=await fixture({api:true});const editor=await f.open();
+ f.input('[name="title"]','Coffee');f.input('[name="amount"]','10');await editor.flush();
+ const record=structuredClone(f.draft);
+ const payload={title:'Coffee',date:'2026-11-07',amountCents:900,payerMemberId:'owner',shares:{owner:900},items:[],receipts:[],note:'',category:'uncategorized'};
+ record.attempt={key:'existing-request-id',signature:JSON.stringify([null,null,null,payload])};
+ await f.open(record);await f.click('[name="verifyExpense"]');
+ assert.deepEqual(f.saved[0],payload);assert.equal(f.saveOptions[0].draftRequestKey,'existing-request-id');
+});
+
 test('manual quote and original amount survive draft recovery and late lookups for another date',async()=>{
  const pending=[];
  const f=await fixture({lookupExchangeRate:args=>new Promise((resolve,reject)=>pending.push({args,resolve,reject}))});

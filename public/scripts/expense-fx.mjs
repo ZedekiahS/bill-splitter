@@ -198,6 +198,10 @@ export function mountExpenseFx({
     active,
     amount,
     metadata,
+    pauseLookup: () => {
+      lookupSequence++;
+      displayStatus();
+    },
     capture: () =>
       active()
         ? {

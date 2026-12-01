@@ -54,6 +54,69 @@ async function fixture(language='zh-CN'){
  return {store,context,run,$,input,click,wait,drafts,w};
 }
 
+test('reopening a committed correction with a lost response verifies before resolving version conflicts',async()=>{
+ const f=await fixture(),id=await f.store.createLedger({title:'Trip',currency:'CNY'});
+ const eid=await f.store.addExpense(id,{title:'Lunch',amountCents:600,payerMemberId:'owner',shares:{owner:600},date:'2026-11-11'});
+ const {expenses:[initial]}=await f.store.loadLedger(id);
+ f.context.entryOptions={expenseId:eid,initial};
+ f.store.mode='api';
+ const keys=[];
+ f.store.saveDraftCommand=async(ledgerId,command,args,key)=>{
+  keys.push(key);
+  if(keys.length===1){
+   await f.store[command](ledgerId,...args);
+   throw new Error('response lost');
+  }
+  assert.equal(key,keys[0]);
+ };
+ await f.run('loadData()');
+ await f.run('newExpense(entryOptions)');
+ f.input('[name="changeReason"]','Receipt checked');
+ f.input('[name="title"]','Updated lunch');
+ await f.click('#expense-form .button.primary[type="submit"]');
+ await f.wait(()=>f.$('#expense-form').dataset.submitting==='false');
+ assert.equal((await f.store.loadLedger(id)).expenses[0].version,2);
+ f.run('closeDialog()');
+ await f.run('newExpense(entryOptions)');
+ assert.equal(f.$('[name="verifyExpense"]')?.hidden,false);
+ await f.click('[name="verifyExpense"]');
+ await f.wait(()=>!f.$('#action-dialog').open);
+ assert.equal(keys.length,2);
+ const {expenses:[bill]}=await f.store.loadLedger(id);
+ assert.equal(bill.version,2);assert.equal(bill.title,'Updated lunch');
+});
+
+for(const storageAllowed of [true,false])test(`an expense submitted without IndexedDB survives dialog reopening, session storage=${storageAllowed}`,async t=>{
+ const f=await fixture(),id=await f.store.createLedger({title:'No IndexedDB',currency:'CNY'});
+ const descriptor=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
+ Object.defineProperty(globalThis,'sessionStorage',{configurable:true,get(){
+  if(!storageAllowed)throw new Error('Storage blocked');
+  return f.w.sessionStorage;
+ }});
+ t.after(()=>{if(descriptor)Object.defineProperty(globalThis,'sessionStorage',descriptor);else delete globalThis.sessionStorage;});
+ f.store.mode='api';f.drafts.get=async()=>{throw new Error('IndexedDB blocked');};
+ const calls=[];
+ f.store.saveDraftCommand=async(ledgerId,command,args,key)=>{
+  calls.push({args:structuredClone(args),key});
+  if(calls.length===1){await f.store[command](ledgerId,...args);throw new Error('Response lost');}
+  assert.deepEqual(calls[1],calls[0]);
+ };
+ await f.run('loadData()');await f.run('newExpense()');
+ f.input('[name="amount"]','70');f.input('[name="title"]','No duplicate');
+ await f.click('#expense-form .button.primary[type="submit"]');
+ await f.wait(()=>f.$('#expense-form').dataset.submitting==='false');
+ const prefix='bill-splitter.pending-expense:';
+ const sessionKey=Object.keys(f.w.sessionStorage).find(key=>key.startsWith(prefix));
+ assert.equal(Boolean(sessionKey),storageAllowed);
+ if(sessionKey)assert.equal(JSON.parse(f.w.sessionStorage.getItem(sessionKey)).attempt.key,calls[0].key);
+ f.run('closeDialog()');await f.run('newExpense()');
+ assert.equal(f.$('[name="verifyExpense"]').hidden,false);
+ await f.click('[name="verifyExpense"]');await f.wait(()=>!f.$('#action-dialog').open);
+ assert.equal(calls.length,2);assert.equal((await f.store.loadLedger(id)).expenses.length,1);
+ assert.equal(Object.keys(f.w.sessionStorage).some(key=>key.startsWith(prefix)),false);
+ await f.run('newExpense()');assert.equal(f.$('[name="verifyExpense"]').hidden,true);
+});
+
 for(const language of ['zh-CN','en'])test(`first personal entry creates then records directly, restores drafts after language switch: ${language}`,async()=>{
  const f=await fixture(language);await f.click('[data-action="personal-ledger"]');
  assert.equal(f.$('#dialog-title').textContent,language==='en'?'Create personal ledger':'创建个人账本');

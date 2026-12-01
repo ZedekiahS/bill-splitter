@@ -1,4 +1,7 @@
 export default {
+  '核实上次保存': 'Check previous save',
+  '若浏览器也禁用了标签页存储，请在刷新或关闭此页前完成核实。': 'If tab storage is also unavailable, check this save before refreshing or closing this tab.',
+  '待核实：{title} · {amount}。重试将核实原账单。': 'Awaiting confirmation: {title} · {amount}. Retry to check the original entry.',
   '外币金额与汇率': 'Foreign amount and exchange rate',
   '付款币种': 'Purchase currency',
   '原币金额': 'Original amount',

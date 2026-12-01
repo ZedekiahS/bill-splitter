@@ -45,7 +45,9 @@ They demonstrate the claim and approval flow, not cross-device sharing.
   confirms receipt. Equal debts require both people's approval or the owner's
   confirmation. Reversal restores both sides of the ledger.
 - **All balances** also shows a suggested transfer plan for the whole group.
-  A suggestion is a preview. The page labels a plan as minimum only when the
+  A suggestion is a preview. It marks transfers that exceed the direct debt
+  between the two people. To record those payments, follow the original debts
+  under **Outstanding**. The page labels a plan as minimum only when the
   calculation proves it.
 - Open a settlement statement and choose the personal link option to share a
   member's current amounts owed and due. The owner can choose a temporary
@@ -85,6 +87,9 @@ includes the original login page and the version of `main.js` from that time.
   fields require review. Effective payments keep financial fields locked.
 - Saving keeps the current view, search and filter. Save-and-add-another retains the
   selected participants and clears expense-specific fields.
+- If the connection drops during an expense save, choose **Check previous save**
+  to verify the original amount and exchange rate. When the browser blocks all
+  storage, keep the page open until the result is confirmed.
 - Temporary members can be renamed by the owner or their original adding member;
   only unused members without expenses, history references, templates or invitations
   can be removed. Claimed accounts cannot be edited through this flow.

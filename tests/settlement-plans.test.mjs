@@ -155,3 +155,25 @@ test('the suggested plan shows bilingual read-only amounts and escaped member na
   }
  }finally{setLanguage(previous);}
 });
+
+test('suggested transfers flag only rows that cannot be recorded for the proposed amount',()=>{
+ const previous=getLanguage();
+ const options={memberName:id=>id,money:cents=>String(cents),escape:text=>text};
+ // A owes B, B owes C, and D owes E directly. Only the proposed A → C lacks a direct debt.
+ const chain=[debt('A','B',10000),debt('B','C',10000),debt('D','E',500)];
+ try{
+  for(const [lang,warning] of [['zh-CN','无法按此金额登记'],['en','Cannot record this transfer in full']]){
+   setLanguage(lang);
+   const rows=suggestedTransfersMarkup(chain,options).match(/<li>.*?<\/li>/gs);
+   assert.ok(rows.find(row=>row.includes('A → C')).includes(warning));
+   assert.ok(!rows.find(row=>row.includes('D → E')).includes(warning));
+   const partial=[debt('A','B',100),debt('B','C',100),debt('A','C',10)];
+   assert.ok(suggestedTransfersMarkup(partial,options).includes(warning));
+   const cap=Number.MAX_SAFE_INTEGER;
+   const split=suggestedTransfersMarkup([debt('A','B',cap),debt('A','C',2),debt('C','B',2)],options);
+   const installments=split.match(/<li>.*?<\/li>/gs);
+   assert.ok(!installments[0].includes(warning));
+   assert.ok(installments[1].includes(warning));
+  }
+ }finally{setLanguage(previous);}
+});

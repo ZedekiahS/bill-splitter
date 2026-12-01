@@ -25,7 +25,7 @@ import {suggestedTransfersMarkup} from './suggested-transfers.mjs';
 import {netOffersMarkup,netJournalMarkup,openNetSettlement} from './net-settlement-view.mjs';
 import { bindExpenseSearch,filterExpenses } from './expense-search.mjs';
 import { createAutoSync } from './auto-sync.mjs';
-import {createDraftStore,draftScope,draftKey} from './expense-drafts.mjs';
+import {createDraftStore,draftScope,draftKey,tabExpenseAttempt} from './expense-drafts.mjs';
 import {randomId} from './random-id.mjs';
 import {reconcileExpenseDraft,resolveExpenseDraft} from './expense-recovery.mjs';
 import {ledgerExport,exportFileName} from './ledger-export.mjs';
@@ -403,12 +403,14 @@ async function finishSave(success,preferredId,isCurrent=null) {
   try {const loaded=await loadData(preferredId,isCurrent||undefined);if(isCurrent&&(!isCurrent()||!loaded))return false;toast(success);return true;}
   catch {if(!isCurrent||isCurrent())toast(t('已保存，但刷新失败。请刷新账本查看最新记录，无需重复提交。'));}
 }
-async function submitForm(event, action) {
-  event.preventDefault();const form=event.target,button=event.submitter||form.querySelector('[type="submit"]');if(form.dataset.submitting==='true'||button?.disabled)return;form.dataset.submitting='true';
-  const languagePicker=$('#language-picker'), languageWasDisabled=languagePicker.disabled;languagePicker.disabled=true;
+let submittingForms=0,languageWasDisabled=false;
+async function submitForm(event, action, isCurrent=()=>true) {
+  event.preventDefault();const form=event.target,button=event.submitter||form.querySelector('[type="submit"]');if(form.dataset.submitting==='true'||button?.disabled||!isCurrent())return;form.dataset.submitting='true';
+  const languagePicker=$('#language-picker');
+  if(submittingForms++===0){languageWasDisabled=languagePicker.disabled;languagePicker.disabled=true;}
   if(button){button.disabled=true;button.dataset.label=button.textContent;button.textContent=t('正在保存…');}
   saving++;++dataGeneration;
-  try {await action(new FormData(event.target));}catch(e){formError(errorMessage(e));}finally{form.dataset.submitting='false';saving--;autoSync?.wake();languagePicker.disabled=languageWasDisabled;if(button){button.disabled=false;button.textContent=button.dataset.label;}}
+  try {await action(new FormData(event.target));}catch(e){if(isCurrent())formError(errorMessage(e));}finally{form.dataset.submitting='false';saving--;autoSync?.wake();if(--submittingForms===0)languagePicker.disabled=languageWasDisabled;if(button){button.disabled=false;button.textContent=button.dataset.label;}}
 }
 function newLedger(type='general',options={}) {
   if(!state.store){showSignIn();return;}
@@ -434,7 +436,6 @@ function editMember(id){
 
 async function newExpense(options={},resumeRecord=null) {
   if(!state.snapshot)return newLedger();
-  if(archived()){toast(t('账本已归档，请由创建者恢复后再修改。'));return;}
   const operation=dialogs.begin(),store=state.store,id=state.snapshot.ledger.id;
   let snapshot=state.snapshot;
   const returnPosition=window.scrollY;
@@ -443,8 +444,14 @@ async function newExpense(options={},resumeRecord=null) {
   try{record=resumeRecord||await draftStore.get(key);}catch{storageError=true;}
   if(!operation.isCurrent()||state.store!==store||state.snapshot?.ledger.id!==id)return;
   if(record?.scope!==scope)record=null;
+  const tabAttempt=store.mode==='api'?tabExpenseAttempt(scope,key):null;
+  const pending=tabAttempt?.get();
+  const fallbackDraft=tabAttempt&&(storageError||pending)?{store:tabAttempt,record:pending}:null;
+  if(pending)record=pending;
   if(record)options=record.options;
-  if(options.expenseId){
+  const verifying=store.mode==='api'&&Boolean(record?.attempt?.key);
+  if(archived()&&!verifying){toast(t('账本已归档，请由创建者恢复后再修改。'));return;}
+  if(options.expenseId&&!verifying){
     try{snapshot=await store.loadLedger(id);}catch(error){toast(errorMessage(error));return;}
     if(!operation.isCurrent()||state.store!==store||state.snapshot?.ledger.id!==id)return;
     const latest=snapshot.expenses.find(row=>row.id===options.expenseId);
@@ -454,7 +461,7 @@ async function newExpense(options={},resumeRecord=null) {
     }
     if(!record)options={...options,initial:latest};
   }
-  activeEditor=openExpenseEditor({snapshot,user:store.currentUser,isOwner:owner(),draft:storageError?null:{store:draftStore,key,scope,record},openDialog,submitForm,errorSlot,formError,today:options.templateMode?ledgerDate():localDate(),onConflict:async()=>{await newExpense(options);},onAddMember:async name=>{const memberId=await store.addMember(id,name);autoSync?.wake();return {id:memberId,name:name.trim(),uid:null,createdByUid:store.currentUser.uid};},onLoadDirectory:()=>store.loadLedger(id),onAddMembers:store.addMembers?async entries=>{const result=await store.addMembers(id,entries);autoSync?.wake();return result;}:null,onSaveGroup:async(payload,groupId)=>{const result=await store.saveParticipantGroup(id,payload,groupId);autoSync?.wake();return result;},onDeleteGroup:async(groupId,version)=>{await store.deleteParticipantGroup(id,groupId,version);autoSync?.wake();},onSave:async(payload,settings)=>{
+  activeEditor=openExpenseEditor({snapshot,user:store.currentUser,isOwner:owner(),api:store.mode==='api',fallbackDraft,draft:storageError||fallbackDraft?null:{store:draftStore,key,scope,record},openDialog,submitForm,errorSlot,formError,today:options.templateMode?ledgerDate():localDate(),onConflict:async()=>{await newExpense(options);},onAddMember:async name=>{const memberId=await store.addMember(id,name);autoSync?.wake();return {id:memberId,name:name.trim(),uid:null,createdByUid:store.currentUser.uid};},onLoadDirectory:()=>store.loadLedger(id),onAddMembers:store.addMembers?async entries=>{const result=await store.addMembers(id,entries);autoSync?.wake();return result;}:null,onSaveGroup:async(payload,groupId)=>{const result=await store.saveParticipantGroup(id,payload,groupId);autoSync?.wake();return result;},onDeleteGroup:async(groupId,version)=>{await store.deleteParticipantGroup(id,groupId,version);autoSync?.wake();},onSave:async(payload,settings)=>{
     if(store.mode==='api'&&settings.draftRequestKey){
       const type=settings.templateMode?'saveTemplate':settings.expenseId?'updateExpense':'addExpense';
       const args=settings.templateMode?[payload,settings.templateId||null]:settings.expenseId?[settings.expenseId,payload]:[payload];
@@ -750,7 +757,7 @@ document.addEventListener('click', async event => {
   if(el.dataset.viewReceipt){openReceiptViewer(el.dataset.viewReceipt,el.dataset.receiptName,el);return;}
   if(el.dataset.memberDetail){showMemberDetail(el.dataset.memberDetail);return;}
   if(el.dataset.netCommand){
-    openNetSettlement(el.dataset.netCommand,el.dataset.netSubject,{snapshot:state.snapshot,store:state.store,openDialog,submitForm,finishSave,errorSlot,money,memberName,escape});
+    openNetSettlement(el.dataset.netCommand,el.dataset.netSubject,{state,openDialog,submitForm,finishSave,errorSlot,money,memberName,escape});
     return;
   }
   if(el.dataset.batchFrom){batchPaymentDialog(el.dataset.batchFrom,el.dataset.batchTo);return;}

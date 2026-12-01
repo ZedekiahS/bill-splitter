@@ -5,6 +5,37 @@ export function draftKey(scope,options={}){
   const kind=options.expenseId?['expense',options.expenseId]:options.occurrence?['occurrence',options.initial.id,options.occurrence.date]:options.templateMode?(options.templateId?['template',options.templateId]:options.sourceExpenseId?['template-from-expense',options.sourceExpenseId]:['template','new']):options.sourceTemplateId?['from-template',options.sourceTemplateId]:options.entryId?['new',options.entryId]:['new'];
   return JSON.stringify([scope,...kind]);
 }
+
+// Retain only outstanding API writes when the normal draft database is unavailable.
+// A tab with no writable storage can still reopen and verify them until the page reloads.
+const tabAttempts = new Map();
+export function tabExpenseAttempt(scope,key) {
+  const storageKey = 'bill-splitter.pending-expense:' + JSON.stringify([scope,key]);
+  function get() {
+    const memory = tabAttempts.get(storageKey);
+    if (memory) return memory;
+    try {
+      const record = JSON.parse(globalThis.sessionStorage?.getItem(storageKey) || 'null');
+      if (record?.scope === scope && record.key === key && record.attempt?.key && record.attempt.payload) return record;
+    } catch { /* Session storage may be unavailable. */ }
+    return null;
+  }
+  return {
+    get,
+    save(record) {
+      const previous=get();
+      if(previous && previous.attempt.key!==record.attempt.key)throw new Error('草稿已在另一个页面更新，请保留当前输入后重新打开。');
+      const copy = structuredClone({...record,scope,key});
+      tabAttempts.set(storageKey,copy);
+      try {globalThis.sessionStorage?.setItem(storageKey,JSON.stringify(copy));} catch { /* Keep the in-memory copy. */ }
+    },
+    clear(requestKey) {
+      if(get()?.attempt.key !== requestKey)return;
+      tabAttempts.delete(storageKey);
+      try {globalThis.sessionStorage?.removeItem(storageKey);} catch { /* An old saved key can only replay the original command. */ }
+    },
+  };
+}
 export function createDraftStore(factory=globalThis.indexedDB){
   let database;
   const open=()=>database??=(new Promise((resolve,reject)=>{
@@ -40,8 +71,9 @@ export function createDraftStore(factory=globalThis.indexedDB){
 
 // One serialized writer per editor; a newer browser tab cannot be silently overwritten.
 export function draftWriter(store,record,onStatus=()=>{}){
-  let revision=record?.revision||null,queue=Promise.resolve(),failed=false,stopped=false,last=null;
+  let revision=record?.revision||null,queue=Promise.resolve(),failed=null,stopped=false,last=null;
   return {
+    get error(){return failed;},
     save(value){
       if(stopped||failed)return queue;
       const serialized=JSON.stringify(value);
@@ -50,7 +82,7 @@ export function draftWriter(store,record,onStatus=()=>{}){
       queue=queue.then(async()=>{
         if(failed)return;
         try{const saved=await store.put(snapshot,revision);revision=saved.revision;onStatus('saved');}
-        catch(error){failed=true;onStatus('error',error);}
+        catch(error){failed=error;onStatus('error',error);}
       });return queue;
     },
     async clear(){stopped=true;await queue;if(failed)throw new Error('草稿已在另一个页面更新，请保留当前输入后重新打开。');await store.remove(record.key,revision);},

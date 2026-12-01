@@ -11,9 +11,18 @@ import {mountParticipantTools} from './participant-tools.mjs';
 import {continuationOptions,memberEntryMatch,assignItemMember} from './entry-context.mjs';
 import {mountExpenseFx} from './expense-fx.mjs';
 
+function recoverAttempt(attempt) {
+  if (!attempt?.key) return null;
+  if (attempt.payload) return attempt;
+  // Older drafts stored the entire submitted command in its JSON signature.
+  const payload = JSON.parse(attempt.signature)[3];
+  return {key:attempt.key,payload};
+}
+
 export function openExpenseEditor(context, options = {}) {
   const { snapshot, user, isOwner, openDialog, submitForm, errorSlot, formError, onSave, today } = context;
-  const prior=options.initial,oldDraft=context.draft?.record?.form;
+  const record=context.fallbackDraft?.record||context.draft?.record;
+  const prior=options.initial,oldDraft=record?.form;
   const s={...snapshot,members:snapshot.members.filter(m=>m.status!=='inactive'||prior&&(prior.payerMemberId===m.id||Object.hasOwn(prior.shares||{},m.id))||oldDraft&&(oldDraft.fields?.payer===m.id||oldDraft.participants?.includes(m.id)||oldDraft.items?.some(row=>row.memberIds.includes(m.id)))).map(m=>({...m,name:m.name+(m.status==='inactive'?` (${t('已停用')})`:'' )}))};
   const $ = selector => document.querySelector(selector);
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -28,8 +37,9 @@ export function openExpenseEditor(context, options = {}) {
   const me=s.members.find(m=>m.uid===user.uid), initial=options.initial || {}, templateMode=Boolean(options.templateMode), recurring=Boolean(options.occurrence);
   const editing=Boolean(options.expenseId),financialLocked=editing&&(initial.refunds?.length||Object.values(initial.returned||{}).some(Boolean)||Object.values(initial.repaid||{}).some(value=>value>0));
   const availableMembers=recurring?s.members.filter(m=>Object.hasOwn(initial.shares,m.id)):s.members;
-  const recovered=context.draft?.record?.form,continuation=options.continuation;
-  let sharingDetails,memberTools,fxEditor,saveDraft=()=>Promise.resolve(),draftComplete=false,attempt=context.draft?.record?.attempt||null;
+  const recovered=record?.form,continuation=options.continuation;
+  let sharingDetails,memberTools,fxEditor,saveDraft=()=>Promise.resolve(),draftComplete=false;
+  let attempt=context.api ? recoverAttempt(record?.attempt) : null;
   let splitType=recovered?.splitType||continuation?.splitType||(initial.items?.length?'items':initial.shares?'amount':'equal'), amountDraftInitialized=recovered?.amountDraftInitialized??Boolean(initial.shares||continuation?.splitType==='amount');
   let manualAmount=recovered?.manualAmount??(recovered?.splitType==='items'?'':recovered?.fields?.amount??(initial.amountCents?amountText(initial.amountCents):''));
   let itemDrafts=recovered?.items||(initial.items || []).map(row=>({title:row.title,amount:amountText(row.amountCents),memberIds:[...row.memberIds],category:row.category||''}));
@@ -316,24 +326,58 @@ export function openExpenseEditor(context, options = {}) {
     updateMode();$('#form-error').hidden=true;preview();saveDraft();
   }));
   if(!editing&&!templateMode&&!recurring)saveButton.insertAdjacentHTML('beforebegin',`<button type="submit" class="button secondary" name="continueEntry" value="yes">${t('保存并继续记')}</button>`);
-  form.addEventListener('submit',e=>submitForm(e,async data=>{
+  saveButton.insertAdjacentHTML('afterend',`<button type="submit" class="button primary" name="verifyExpense" formnovalidate hidden>${t('核实上次保存')}</button>`);
+  form.querySelector('.entry-layout').insertAdjacentHTML('afterend','<p data-pending-expense role="status" hidden></p>');
+  function showAttempt() {
+    const locked=Boolean(attempt);
+    const message=form.querySelector('[data-pending-expense]');
+    message.hidden=!locked;
+    message.textContent=locked?t('待核实：{title} · {amount}。重试将核实原账单。',{title:attempt.payload.title,amount:money(attempt.payload.amountCents)}):'';
+    if(locked&&context.fallbackDraft)message.textContent+=' '+t('若浏览器也禁用了标签页存储，请在刷新或关闭此页前完成核实。');
+    form.querySelector('.entry-layout').hidden=locked;
+    saveButton.hidden=locked;
+    if(form.elements.continueEntry)form.elements.continueEntry.hidden=locked;
+    form.elements.verifyExpense.hidden=!locked;
+    if(locked)fxEditor?.pauseLookup?.();
+  }
+  function prepareSubmission(data,continueEntry) {
     if(addingMember)throw new Error('成员正在添加，请稍候再保存。');
     if(assignmentPending()){form.querySelector('.entry-member-add').open=true;$('#item-member-picker input')?.focus();throw new Error('请先选择参与条目，或选择暂不分摊。');}
     if(readingReceipts)throw new Error('收据正在处理，请稍候再保存。');
-    if(memberTools&&!memberTools.readyToSave()){if(sharingDetails)sharingDetails.open=true;return;}
-    const {amount,shares,items=[]}=calculate();
+    if(memberTools&&!memberTools.readyToSave()){if(sharingDetails)sharingDetails.open=true;return null;}
+    const {amount,shares,ids,items=[]}=calculate();
     const payload={title:data.get('title').trim(),date:data.get('date')||today,amountCents:amount,payerMemberId:form.elements.payer.value,shares,items,category:data.get('category'),note:data.get('note').trim(),receipts};
     if(fxEditor?.active())payload.fx=fxEditor.metadata(amount);
     if(editing){payload.expectedVersion=initial.version||1;payload.changeReason=data.get('changeReason');payload.receipts=receipts.map(file=>file.id?{id:file.id}:file);}
     if(templateMode){payload.frequency=data.get('frequency');payload.startDate=payload.frequency==='none'?null:data.get('startDate');}
     if(recurring){payload.sourceTemplateId=initial.id;payload.sourceDate=options.occurrence.date;}
-    if(context.draft){
-      const signature=JSON.stringify([options.expenseId,options.templateMode,options.templateId,payload]);
-      if(attempt?.signature!==signature)attempt={signature,key:randomId()};
-      await saveDraft(true);
+    return {payload:structuredClone(payload),continueEntry,participantIds:ids,
+      nextEntry:continuationOptions(payload,{splitType,participantIds:ids,percentages:draftValues('data-percent'),percentEdited:[...percentEdited]})};
+  }
+  form.addEventListener('submit',e=>submitForm(e,async data=>{
+    const replaying=Boolean(attempt);
+    const submission=attempt||prepareSubmission(data,e.submitter?.name==='continueEntry');
+    if(!submission)return;
+    if(context.api&&!attempt){
+      attempt=submission;
+      attempt.key=randomId();
+      showAttempt();
+      try {
+        if(context.fallbackDraft)context.fallbackDraft.store.save({options,attempt,form:capture()});
+        else {await saveDraft(true);if(writer?.error)throw writer.error;}
+      } catch(error) {
+        attempt=null;showAttempt();
+        throw error;
+      }
     }
-    try{await onSave(payload,{...options,continueEntry:e.submitter?.name==='continueEntry',participantIds:calculate().ids,nextEntry:continuationOptions(payload,{splitType,participantIds:calculate().ids,percentages:draftValues('data-percent'),percentEdited:[...percentEdited]}),draftRequestKey:attempt?.key,draftCommitted:async()=>{draftComplete=true;await writer?.clear();}});}
+    const {payload,continueEntry,participantIds,nextEntry,key}=submission;
+    try{await onSave(payload,{...options,continueEntry,participantIds,nextEntry,draftRequestKey:key,draftCommitted:async()=>{draftComplete=true;context.fallbackDraft?.store.clear(key);await writer?.clear();}});}
     catch(error){
+      const status=error.status??error.statusCode;
+      if(context.api&&status>=400&&status<500&&!([408,429].includes(status)||replaying&&[401,403].includes(status))){
+        context.fallbackDraft?.store.clear(key);
+        attempt=null;showAttempt();await saveDraft(true);
+      }
       if(editing&&context.draft&&(error.status===409||error.statusCode===409)){
         if(!$('#review-conflict')){$('#form-error').insertAdjacentHTML('afterend',`<button type="button" class="button secondary" id="review-conflict">${t('核对最新账单')}</button>`);$('#review-conflict').addEventListener('click',async()=>{await saveDraft(true);await context.onConflict();});}
         throw new Error('账单有新修改，请先核对差异。');
@@ -424,5 +468,6 @@ export function openExpenseEditor(context, options = {}) {
     form.addEventListener('input',saveDraft);form.addEventListener('change',saveDraft);
     form.querySelector('[data-action="close-dialog"]').textContent=t('稍后继续');
   }
+  showAttempt();
   return {flush:saveDraft};
 }

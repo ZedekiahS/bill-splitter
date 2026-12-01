@@ -1,9 +1,27 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {IDBFactory} from 'fake-indexeddb';
-import {createDraftStore,draftScope,draftKey,draftWriter} from '../public/scripts/expense-drafts.mjs';
+import {createDraftStore,draftScope,draftKey,draftWriter,tabExpenseAttempt} from '../public/scripts/expense-drafts.mjs';
 const scope=draftScope('api','alice','trip');
 const draft=(changes={})=>({key:draftKey(scope),scope,title:'未完成住宿',options:{},form:{fields:{amount:'1.',title:'住宿'},receipts:[{dataUrl:'data:image/png;base64,AAAA'}]},...changes});
+test('fallback requests recover from tab storage on reload and remain scoped to the original account, ledger and draft',async t=>{
+  const descriptor=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage'),rows=new Map();
+  Object.defineProperty(globalThis,'sessionStorage',{configurable:true,value:{getItem:k=>rows.get(k)||null,setItem:(k,v)=>rows.set(k,v),removeItem:k=>rows.delete(k)}});
+  t.after(()=>{if(descriptor)Object.defineProperty(globalThis,'sessionStorage',descriptor);else delete globalThis.sessionStorage;});
+  const key=draftKey(scope),saved=tabExpenseAttempt(scope,key);
+  const record=draft({attempt:{key:'request-one',payload:{title:'Dinner',amountCents:7000}}});
+  saved.save(record);
+  const {tabExpenseAttempt:cold}=await import('../public/scripts/expense-drafts.mjs?fresh-page');
+  const recovered=cold(scope,key);
+  assert.deepEqual(recovered.get(),record);
+  for(const other of [draftScope('api','bob','trip'),draftScope('api','alice','elsewhere')]){
+    assert.equal(cold(other,key).get(),null);
+  }
+  assert.equal(cold(scope,draftKey(scope,{entryId:'another'})).get(),null);
+  recovered.clear('stale-request');assert.deepEqual(recovered.get(),record);
+  recovered.clear('request-one');assert.equal(recovered.get(),null);
+  saved.clear('request-one');
+});
 test('drafts persist incomplete input and attachments across store instances',async()=>{
   const factory=new IDBFactory(),first=createDraftStore(factory),record=await first.put(draft());
   const reopened=createDraftStore(factory),saved=await reopened.get(record.key);

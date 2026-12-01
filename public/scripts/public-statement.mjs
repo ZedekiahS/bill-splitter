@@ -9,7 +9,9 @@ language.value = getLanguage();
 language.onchange = () => setLanguage(language.value);
 let summary = null,
   notice = '正在读取结算单…',
-  generation = 0;
+  generation = 0,
+  refreshedAt,
+  needsForegroundRefresh = document.hidden;
 function element(tag, text) {
   const node = document.createElement(tag);
   node.textContent = text;
@@ -21,6 +23,12 @@ function render() {
     return;
   }
   panel.replaceChildren(element('h2', summary.name));
+  const time = element(
+    'time',
+    t('上次刷新：{time}', { time: refreshedAt.toLocaleString(getLanguage()) }),
+  );
+  time.dateTime = refreshedAt.toISOString();
+  panel.append(time);
   for (const [heading, rows] of [
     ['待付给', summary.pay],
     ['待收自', summary.receive],
@@ -63,8 +71,10 @@ async function load() {
     });
     const data = await response.json();
     if (current !== generation) return;
-    if (response.ok) summary = data;
-    else
+    if (response.ok) {
+      summary = data;
+      refreshedAt = new Date();
+    } else
       notice = response.status === 404 ? '结算链接无效或已过期。' : '服务暂时不可用，请稍后重试。';
   } catch {
     if (current !== generation) return;
@@ -75,12 +85,25 @@ async function load() {
 document.addEventListener('languagechange', render);
 document.querySelector('#reload').onclick = load;
 window.addEventListener('hashchange', load);
-window.addEventListener('pageshow', (event) => {
-  if (event.persisted) load();
-});
-window.addEventListener('pagehide', () => {
+function suspend() {
+  needsForegroundRefresh = true;
   generation++;
   summary = null;
+  notice = '正在读取结算单…';
   panel.replaceChildren();
+}
+function refreshOnReturn() {
+  if (!document.hidden && needsForegroundRefresh) {
+    needsForegroundRefresh = false;
+    load();
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) suspend();
+  else refreshOnReturn();
 });
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) refreshOnReturn();
+});
+window.addEventListener('pagehide', suspend);
 load();

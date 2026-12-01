@@ -138,8 +138,9 @@ export function netJournalMarkup(p, snapshot, uid, { memberName, money, escape }
 export function openNetSettlement(
   command,
   subject,
-  { snapshot, store, openDialog, submitForm, finishSave, errorSlot, money, memberName, escape },
+  { state, openDialog, submitForm, finishSave, errorSlot, money, memberName, escape },
 ) {
+  const { snapshot, store } = state;
   const ledgerId = snapshot.ledger.id;
   const attempt = paymentSubmission(store, ledgerId, undefined, subject, command);
   let payload = attempt.pending?.payload,
@@ -165,22 +166,35 @@ export function openNetSettlement(
     label = '撤回我的确认';
     description = `<p>${t('仅撤回这次待处理的确认。')}</p>`;
   } else return;
-  openDialog(
+  const operation = openDialog(
     t('双向净额结算'),
     `${description}<form id="net-settlement-form">${errorSlot()}<div class="form-actions"><button type="submit" class="button primary">${t(attempt.pending ? '核实上次操作' : label)}</button></div></form>`,
+    '',
+    false,
+    { endOnLeave: true },
   );
-  document.querySelector('#net-settlement-form').addEventListener('submit', (event) =>
-    submitForm(event, async () => {
-      const result = await attempt.submit(payload);
-      const message =
-        result?.status === 'pending'
-          ? '已提交确认，等待另一方。'
-          : command === record
-            ? '双方欠款已结清。'
-            : command === reverse
-              ? '双方欠款已恢复。'
-              : '已撤回确认。';
-      await finishSave(t(message), ledgerId);
-    }),
-  );
+  const isCurrent = () =>
+    operation.isCurrent() && state.store === store && state.snapshot?.ledger.id === ledgerId;
+  operation.element.querySelector('#net-settlement-form').addEventListener('submit', (event) => {
+    if (!operation.canSubmit(event.target)) {
+      event.preventDefault();
+      return;
+    }
+    return submitForm(
+      event,
+      async () => {
+        const result = await attempt.submit(payload);
+        const message =
+          result?.status === 'pending'
+            ? '已提交确认，等待另一方。'
+            : command === record
+              ? '双方欠款已结清。'
+              : command === reverse
+                ? '双方欠款已恢复。'
+                : '已撤回确认。';
+        await finishSave(t(message), ledgerId, isCurrent);
+      },
+      isCurrent,
+    );
+  });
 }

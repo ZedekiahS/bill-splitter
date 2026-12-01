@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
+import { createDialogLifecycle } from '../public/scripts/dialog-lifecycle.mjs';
 import {
   netOffersMarkup,
   netJournalMarkup,
@@ -8,7 +11,7 @@ import {
 } from '../public/scripts/net-settlement-view.mjs';
 import { netSettlementPlan } from '../public/scripts/net-settlement.mjs';
 import { paymentGroups, settlementGroups } from '../public/scripts/settlement-plans.mjs';
-import { getLanguage, setLanguage } from '../public/scripts/i18n.mjs';
+import { getLanguage, setLanguage, t as translate } from '../public/scripts/i18n.mjs';
 
 const pair = JSON.stringify(['a', 'b']);
 const labels = {
@@ -53,48 +56,87 @@ function journal(plan) {
     })),
   )[0];
 }
+const app = await readFile(new URL('../public/scripts/app.mjs', import.meta.url), 'utf8');
+const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
+const controllers = [
+  section('async function loadData(', 'function syncBlocked('),
+  section('function openDialog(', 'function newLedger('),
+  section('async function selectLedger(', "$('#ledger-picker').addEventListener"),
+].join('\n');
 function fixture(t, s, uid, send) {
-  const dom = new JSDOM('<main></main>', { url: 'https://example.invalid' });
+  const dom = new JSDOM(
+    '<select id="language-picker"></select><dialog><div id="dialog-content"></div></dialog>',
+    { url: 'https://example.invalid' },
+  );
   const doc = dom.window.document,
-    previous = Object.getOwnPropertyDescriptor(globalThis, 'document'),
+    dialog = doc.querySelector('dialog'),
     language = getLanguage();
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  dialog.close = () => {
+    dialog.open = false;
+  };
   setLanguage('en');
-  Object.defineProperty(globalThis, 'document', { value: doc, configurable: true });
   t.after(() => {
     dom.window.close();
-    if (previous) Object.defineProperty(globalThis, 'document', previous);
-    else delete globalThis.document;
     setLanguage(language);
   });
-  const store = { mode: 'api', currentUser: { uid }, saveDraftCommand: send };
-  let completion, result;
+  const other = snapshot(),
+    snapshots = new Map([
+      [s.ledger.id, s],
+      [other.ledger.id, other],
+    ]);
+  const store = {
+    mode: 'api',
+    currentUser: { uid },
+    saveDraftCommand: send,
+    listLedgers: async () => [s.ledger, other.ledger],
+    loadLedger: async (id) => snapshots.get(id),
+  };
+  let completion;
+  const notifications = [],
+    state = { snapshot: s, store, view: 'settlements' };
+  const context = vm.createContext({
+    state,
+    dialogs: createDialogLifecycle({ dialog }),
+    $: (selector) => doc.querySelector(selector),
+    icon: () => '',
+    t: translate,
+    toast: (message) => notifications.push(message),
+    errorMessage: (error) => error.message,
+    params: new URLSearchParams(),
+    render: () => {},
+    URL,
+    location: dom.window.location,
+    history: dom.window.history,
+    window: { scrollTo() {} },
+    FormData: dom.window.FormData,
+  });
+  vm.runInContext(
+    'let loadingData=0,dataGeneration=0,saving=0,autoSync=null;\n' + controllers,
+    context,
+  );
   const options = {
-    snapshot: s,
-    store,
     ...labels,
-    errorSlot: () => '',
-    openDialog: (title, inner) => {
-      doc.body.innerHTML = inner;
-    },
-    submitForm: (event, run) => {
-      event.preventDefault();
-      completion = run();
-    },
-    finishSave: (message, ledgerId) => {
-      result = { message, ledgerId };
-    },
+    state,
+    errorSlot: context.errorSlot,
+    openDialog: context.openDialog,
+    finishSave: context.finishSave,
+    submitForm: (...args) => (completion = context.submitForm(...args)),
   };
   return {
     doc,
     store,
+    state,
+    other,
+    context,
+    notifications,
     offer: () => netOffersMarkup(settlementGroups(s.expenses), s, store, labels),
     open: (command, subject) => openNetSettlement(command, subject, options),
-    submit: () => {
-      doc.querySelector('form').dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+    submit: (form = doc.querySelector('form')) => {
+      form.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
       return completion;
-    },
-    get result() {
-      return result;
     },
   };
 }
@@ -130,14 +172,14 @@ test('signed-in permissions, cash direction and per-bill offsets match the revie
     f.doc.body.textContent,
     /Meal two · Bob → AliceOffset \$10.00, actual transfer \$0.00/,
   );
-  assert.equal(f.doc.querySelector('button').textContent, 'Confirm the transfer was received');
+  assert.equal(f.doc.querySelector('form button').textContent, 'Confirm the transfer was received');
   await f.submit();
   assert.deepEqual(calls[0].slice(0, 3), [
     s.ledger.id,
     'recordNetSettlement',
     [netSettlementPlan(s.expenses, 'a', 'b')],
   ]);
-  assert.equal(f.result.message, 'Both debts have been settled.');
+  assert.equal(f.notifications.at(-1), 'Both debts have been settled.');
   s.ledger.status = 'archived';
   assert.doesNotMatch(f.offer(), /Review and settle/);
 });
@@ -153,9 +195,9 @@ test('equal approvals expose withdrawal to the signer, remain reachable after ch
     });
   const plan = netSettlementPlan(s.expenses, 'a', 'b');
   f.open('recordNetSettlement', pair);
-  assert.equal(f.doc.querySelector('button').textContent, 'Approve offset');
+  assert.equal(f.doc.querySelector('form button').textContent, 'Approve offset');
   await f.submit();
-  assert.equal(f.result.message, 'Approval saved. Waiting for the other member.');
+  assert.equal(f.notifications.at(-1), 'Approval saved. Waiting for the other member.');
   s.ledger.netApprovals = [
     {
       id: 'approval',
@@ -215,7 +257,7 @@ test('reversal journal permissions follow net recipient or both parties, and con
     'reverseNetSettlement',
     [{ batchId: 'batch' }],
   ]);
-  assert.equal(f.result.message, 'Both debts have been restored.');
+  assert.equal(f.notifications.at(-1), 'Both debts have been restored.');
 });
 
 test('a lost response remains reachable without outstanding debts and replays the same original key and amounts', async (t) => {
@@ -227,13 +269,83 @@ test('a lost response remains reachable without outstanding debts and replays th
       return { status: 'completed', id: 'batch' };
     });
   f.open('recordNetSettlement', pair);
-  await assert.rejects(f.submit(), /connection closed/);
+  await f.submit();
+  assert.match(f.doc.querySelector('#form-error').textContent, /connection closed/);
   s.expenses = [];
   assert.match(f.offer(), /Check previous operation/);
   assert.equal(netOffersMarkup([], s, { ...f.store, currentUser: { uid: 'alice' } }, labels), '');
   f.open('recordNetSettlement', pair);
-  assert.equal(f.doc.querySelector('button').textContent, 'Check previous operation');
+  assert.equal(f.doc.querySelector('form button').textContent, 'Check previous operation');
   await f.submit();
   assert.deepEqual(calls[1], calls[0]);
   assert.equal(f.offer(), '');
+});
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+for (const outcome of ['success', 'error']) {
+  test(`a late settlement ${outcome} leaves a newer ledger and its submitting dialog alone`, async (t) => {
+    const s = snapshot(),
+      first = deferred(),
+      second = deferred(),
+      sent = [];
+    const f = fixture(t, s, 'bob', (id) => {
+      sent.push(id);
+      return id === s.ledger.id ? first.promise : second.promise;
+    });
+    f.open('recordNetSettlement', pair);
+    const oldForm = f.doc.querySelector('form'),
+      oldSave = f.submit(oldForm);
+    await f.context.selectLedger(f.other.ledger.id);
+    f.open('recordNetSettlement', pair);
+    const currentForm = f.doc.querySelector('form'),
+      currentSave = f.submit(currentForm);
+    const picker = f.doc.querySelector('#language-picker');
+    assert.equal(picker.disabled, true);
+    f.submit(oldForm);
+    if (outcome === 'success') first.resolve({ status: 'completed', id: 'first' });
+    else first.reject(new Error('old write result uncertain'));
+    await oldSave;
+    assert.deepEqual(sent, [s.ledger.id, f.other.ledger.id]);
+    assert.equal(f.state.snapshot, f.other);
+    assert.equal(currentForm.closest('dialog').open, true);
+    assert.equal(currentForm.querySelector('#form-error').hidden, true);
+    assert.equal(picker.disabled, true);
+    assert.deepEqual(f.notifications, []);
+    second.resolve({ status: 'completed', id: 'second' });
+    await currentSave;
+    assert.equal(picker.disabled, false);
+    assert.equal(f.doc.querySelector('dialog').open, false);
+    assert.deepEqual(f.notifications, ['Both debts have been settled.']);
+    if (outcome === 'error') assert.match(f.offer(), /Check previous operation/);
+  });
+}
+
+test('a same-ledger replacement opened during settlement refresh keeps its form and current snapshot', async (t) => {
+  const s = snapshot(),
+    read = deferred(),
+    started = deferred();
+  const f = fixture(t, s, 'bob', async () => ({ status: 'completed', id: 'batch' }));
+  f.store.loadLedger = () => {
+    started.resolve();
+    return read.promise;
+  };
+  f.open('recordNetSettlement', pair);
+  const saving = f.submit();
+  await started.promise;
+  assert.equal(f.doc.querySelector('dialog').open, false);
+  f.context.openDialog('New dialog', '<form><input name="draft" value="in progress"></form>');
+  read.resolve({ ...s, expenses: [] });
+  await saving;
+  assert.equal(f.state.snapshot, s);
+  assert.equal(f.doc.querySelector('dialog').open, true);
+  assert.equal(f.doc.querySelector('[name=draft]').value, 'in progress');
+  assert.deepEqual(f.notifications, []);
 });

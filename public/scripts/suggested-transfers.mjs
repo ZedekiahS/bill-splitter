@@ -118,6 +118,9 @@ registerMessages({
   建议转账: 'Suggested transfers',
   '按所有成员的净额计算，仅用于核对，不会登记还款。':
     'Based on all members’ net balances. This preview does not record repayments.',
+  无法按此金额登记: 'Cannot record this transfer in full',
+  '标出的转账超出这两人之间的直接欠款。需要在账本里结清时，请按下方“待结清”的对象和金额转账。':
+    'The marked transfers exceed the direct debt between those members. To settle the bills in the ledger, follow the names and amounts under Outstanding below.',
   '所有成员的净额均为零。': 'All members have a zero net balance.',
   '最少 {count} 笔转账': ({ count }) =>
     count === 1 ? 'Minimum: 1 transfer' : 'Minimum: {count} transfers',
@@ -134,9 +137,23 @@ export function suggestedTransfersMarkup(groups, { memberName, money, escape }) 
         count,
       })
     : t('所有成员的净额均为零。');
-  const rows = transfers.map(
-    ({ fromMemberId, toMemberId, amountCents }) =>
-      `<li>${escape(memberName(fromMemberId))} → ${escape(memberName(toMemberId))} · ${escape(money(amountCents))}</li>`,
+  const remaining = new Map(
+    groups.map((g) => [JSON.stringify([g.fromMemberId, g.toMemberId]), g.totalCents]),
   );
-  return `<section class="panel"><h2>${t('建议转账')}</h2><p>${summary}</p>${rows.length ? `<ul>${rows.join('')}</ul>` : ''}<p class="muted">${t('按所有成员的净额计算，仅用于核对，不会登记还款。')}</p></section>`;
+  let needsDirectPayments = false;
+  const rows = transfers.map(({ fromMemberId, toMemberId, amountCents }) => {
+    const key = JSON.stringify([fromMemberId, toMemberId]);
+    const available = remaining.get(key) ?? 0;
+    const recordable = amountCents <= available;
+    if (recordable) remaining.set(key, available - amountCents);
+    else needsDirectPayments = true;
+    const warning = recordable ? '' : ` · <strong>${t('无法按此金额登记')}</strong>`;
+    return `<li>${escape(memberName(fromMemberId))} → ${escape(memberName(toMemberId))} · ${escape(money(amountCents))}${warning}</li>`;
+  });
+  const guidance = needsDirectPayments
+    ? t(
+        '标出的转账超出这两人之间的直接欠款。需要在账本里结清时，请按下方“待结清”的对象和金额转账。',
+      )
+    : t('按所有成员的净额计算，仅用于核对，不会登记还款。');
+  return `<section class="panel"><h2>${t('建议转账')}</h2><p>${summary}</p>${rows.length ? `<ul>${rows.join('')}</ul>` : ''}<p class="muted">${guidance}</p></section>`;
 }
