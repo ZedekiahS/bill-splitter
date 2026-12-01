@@ -13,6 +13,13 @@ npm start
 
 打开 `http://127.0.0.1:2801/index.html` 注册。账号、账本和文件存在数据库，浏览器只保留会话 Cookie 和界面偏好。`?demo=1` 是独立的本地体验数据，不能跨设备共享，也不会自动导入账号。
 
+此工作站日常使用 `scripts/start-local.ps1`，已有的 `.local/start.cmd` 也会调用它。拉取更新后再次运行，同一提交会复用 `2801` 上的服务，旧提交会在原端口被替换。遇到无法确认归属的进程时，启动器会报错并保留该进程。可用下面两条命令核对当前目录与运行中服务的提交号。
+
+```powershell
+git rev-parse HEAD
+(Invoke-RestMethod http://127.0.0.1:2801/api/health).revision
+```
+
 本工作站为本项目创建了独立集群 `.local/postgres`，仅监听 `127.0.0.1:55432`；未修改原有 5432 服务。数据库为 `bill_splitter` 和 `bill_splitter_test`。连接保存在被 Git 忽略的 `.env` / `.env.test`，不要上传。若重启电脑后数据库未运行，在仓库目录执行：
 
 ```powershell
@@ -56,6 +63,8 @@ node --env-file=.env.test scripts/lan-preview.mjs
 7. 公网开放前补齐邮箱验证、密码找回投递、服务条款和隐私告知，并按实际运营主体、域名、地区与业务核对备案等上线要求。当前不把“具备部署代码”当作“已可无条件公开运营”。
 
 提供 Dockerfile 作为替代打包方式：构建 `docker build -t bill-splitter .`，先用同一镜像运行 `node server/migrate.mjs`，再启动服务。生产环境变量从部署系统注入；宿主机只映射 `127.0.0.1:2801:2801`，容器内 `HOST=0.0.0.0`。容器的数据库主机名应指向可达的内网数据库，不能直接照抄宿主机回环地址。本次未在此 Windows 工作站执行容器构建或公网 HTTPS 部署。
+
+从已提交的源码构建镜像时可使用 `docker build --build-arg APP_REVISION=$(git rev-parse HEAD) -t bill-splitter .` 将提交号写入镜像。缺少有效提交号的发布包会在健康响应中返回 `revision: null`。
 
 ## 身份、事务与文件
 

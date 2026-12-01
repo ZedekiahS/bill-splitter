@@ -7,9 +7,61 @@ import {get} from 'node:http';
 import {unzip} from './zip-helper.mjs';
 import {errorDiagnostic} from '../server/request-logging.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
+import {spawnSync} from 'node:child_process';
+import {copyFile, mkdir, mkdtemp, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {revision} from '../server/revision.mjs';
 
 const origin='http://localhost';
 const pool={query:async()=>({rows:[]})};
+
+test('healthy responses identify the running revision and still check the database', async t => {
+  const query = t.mock.fn(async () => ({rows:[]}));
+  const app = await buildApp({pool:{query}, origins:[origin]});
+  t.after(() => app.close());
+  const response = await app.inject('/api/health');
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.headers['cache-control'], 'no-store');
+  assert.deepEqual(response.json(), {ok:true, revision});
+  assert.deepEqual(query.mock.calls.map(call => call.arguments), [['SELECT 1']]);
+});
+
+test('packaged revision CLI accepts full build commits and fails closed on unknown versions', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'bill-splitter-revision-'));
+  t.after(() => rm(root, {recursive:true, force:true}));
+  const directory = join(root, 'server');
+  await mkdir(directory);
+  const file = join(directory, 'revision.mjs');
+  await copyFile(new URL('../server/revision.mjs', import.meta.url), file);
+
+  // Run from the real checkout: an unrelated working directory must not identify the package.
+  const run = value => spawnSync(process.execPath, [file], {
+    env:{...process.env, APP_REVISION:value}, encoding:'utf8', windowsHide:true,
+  });
+  for (const sha of ['A'.repeat(40), 'b'.repeat(64)]) {
+    const result = run(sha);
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout.trim(), sha.toLowerCase());
+  }
+  for (const value of ['', 'abc1234', 'g'.repeat(40)]) {
+    const result = run(value);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+  }
+
+  const previous = 'a'.repeat(40);
+  const running = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    const loaded = await import(process.argv[1]);
+    process.env.APP_REVISION = 'b'.repeat(40);
+    console.log(loaded.revision);
+  `, pathToFileURL(file).href], {
+    env:{...process.env, APP_REVISION:previous}, encoding:'utf8', windowsHide:true,
+  });
+  assert.equal(running.status, 0);
+  assert.equal(running.stdout.trim(), previous);
+});
 
 test('an idle database disconnect is logged without exposing the error or client', async t => {
   const db = database('postgresql://localhost/bill_splitter_test');

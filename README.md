@@ -21,6 +21,11 @@ npm run db:migrate
 npm start
 ```
 
+On the Windows workstation with the bundled local PostgreSQL cluster, use
+`scripts/start-local.ps1` to start or update the daily app on port 2801. The
+launcher reuses the running service when it matches the checkout. The `revision`
+field of `GET /api/health` identifies the commit loaded at startup.
+
 Open [Bill Splitter](http://127.0.0.1:2801/index.html) and register with a name,
 email and password. Email is currently an unverified login identifier; email
 verification and email recovery delivery are required before unrestricted public

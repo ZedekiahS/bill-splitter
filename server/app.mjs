@@ -9,6 +9,7 @@ import {exchangeRateService} from './exchange-rates.mjs';
 import {registerStatementLinks} from './statement-links.mjs';
 import {randomUUID} from 'node:crypto';
 import {errorDiagnostic,loggerOptions,installRequestLogging,RequestLogController} from './request-logging.mjs';
+import {revision} from './revision.mjs';
 
 export async function buildApp({pool,origins,production=false,registration=true,trustProxy=false,logger=false}){
   const allowed=new Set(origins);
@@ -48,7 +49,7 @@ export async function buildApp({pool,origins,production=false,registration=true,
     }
   });
   registerStatementLinks(app,pool);
-  app.get('/api/health',async()=>{await pool.query('SELECT 1');return {ok:true};});
+  app.get('/api/health',async()=>{await pool.query('SELECT 1');return {ok:true,revision};});
   const lookupRate=exchangeRateService();
   app.get('/api/exchange-rate',request=>lookupRate(request.query));
   app.get('/api/auth/me',async request=>({user:await auth.current(request)}));
