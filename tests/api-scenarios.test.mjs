@@ -119,6 +119,21 @@ test('a posted foreign charge adjusts settled debts, is idempotent and survives 
  assert.equal(e.history.filter(h=>h.type==='fx-posted').length,2);
 });
 
+test('unusual posted charges require confirmation of the exact amount before balances change',async()=>{
+ const id=await ledger(),fx={currency:'USD',originalAmountCents:10000,rate:'7',rateDate:'2026-10-30',source:'manual'};
+ const expenseId=await command(alice,id,'addExpense',[expense('owner',{owner:70000},70000,{fx})]);
+ const submit=(amountCents,confirmation={})=>post(alice,id,'postFxCharge',[{expenseId,expectedVersion:1,amountCents,reason:'Bank statement',...confirmation}]);
+ for(const amount of [84000,56000,700000,0]){
+   assert.equal((await submit(amount)).status,400);
+   assert.equal((await submit(amount,{confirmedAmountCents:amount+1})).status,400);
+ }
+ const unchanged=(await snapshot(alice,id)).expenses[0];
+ assert.equal(unchanged.version,1);assert.equal(unchanged.fxPosting,undefined);
+ assert.equal((await submit(0,{confirmedAmountCents:0})).status,200);
+ const posted=(await snapshot(alice,id)).expenses[0];
+ assert.equal(posted.fxPosting.amountCents,0);assert.equal(posted.amountCents,70000);
+});
+
 test('one transfer settles multiple bills atomically with concurrency checks and whole-transfer reversal',async()=>{
  const f=await trio();
  const first=await command(alice,f.id,'addExpense',[expense('owner',{[f.b]:3000},3000,{date:'2026-11-01'})]);

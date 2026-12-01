@@ -1,5 +1,11 @@
 import { settlementGroups } from './settlement-plans.mjs';
 
+export function canApproveNetSettlement(ownerUid, uid, from, to, cashCents) {
+  if (uid === ownerUid) return true;
+  if (cashCents > 0) return uid === to.uid;
+  return !from.departedAt && !to.departedAt && (uid === from.uid || uid === to.uid);
+}
+
 // Both directions settle in full. Offset the oldest debts first; explicitly
 // assign the remaining real transfer to the larger direction's later bills.
 export function netSettlementPlan(expenses, memberA, memberB) {

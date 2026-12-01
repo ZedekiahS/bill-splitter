@@ -53,13 +53,20 @@ try {
     $changes = git status --porcelain --untracked-files=all -- server public package.json package-lock.json
     if ($LASTEXITCODE -ne 0 -or $changes) { throw 'Commit the runtime files before starting the daily app.' }
 
+    $runningRevision = $null
     $listenerId = Get-ListenerId
     if ($listenerId) {
         $existing = Get-Process -Id $listenerId
         $null = $existing.Handle
         $info = Get-CimInstance Win32_Process -Filter "ProcessId=$listenerId"
         $managedCommands = @('"{0}" {1}' -f $node, $arguments) + @("$node $arguments")
-        if ($info.ExecutablePath -ne $node -or $managedCommands -notcontains $info.CommandLine.Trim()) {
+        $command = $info.CommandLine.Trim()
+        $tag = [regex]::Match($command, ' --expected-revision=([a-f0-9]{40}|[a-f0-9]{64})$')
+        if ($tag.Success) {
+            $runningRevision = $tag.Groups[1].Value
+            $command = $command.Substring(0, $tag.Index)
+        }
+        if ($info.ExecutablePath -ne $node -or $managedCommands -notcontains $command) {
             throw "Port $port belongs to an unmanaged process (PID $listenerId). Verify its origin before stopping it."
         }
     }
@@ -75,7 +82,9 @@ try {
     if ($existing) {
         $health = Get-Health
         if ($health.ok -ne $true) { throw 'The existing service is unhealthy.' }
-        if ($health.revision -ceq $revision) {
+        # Older managed processes exposed their startup commit through the health response.
+        if (-not $runningRevision) { $runningRevision = $health.revision }
+        if ($runningRevision -ceq $revision) {
             Test-EntryPoints
             Write-Output "Bill Splitter $revision is running at $origin/ (PID $listenerId)."
             return
@@ -83,11 +92,11 @@ try {
     }
 
     $needsMigration = $true
-    if ($existing -and $health.revision -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') {
+    if ($existing -and $runningRevision -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') {
         # A running, managed service already has the schema for its commit.
-        $null = git rev-parse --verify --quiet "$($health.revision)^{commit}"
+        $null = git rev-parse --verify --quiet "$runningRevision^{commit}"
         if ($LASTEXITCODE -eq 0) {
-            git diff --quiet $health.revision $revision -- server/schema.sql server/migrate.mjs server/database.mjs
+            git diff --quiet $runningRevision $revision -- server/schema.sql server/migrate.mjs server/database.mjs
             $needsMigration = $LASTEXITCODE -ne 0
         }
     }
@@ -103,7 +112,7 @@ try {
 
     $env:PORT = "$port"
     $env:HOST = '127.0.0.1'
-    $child = Start-Process -FilePath $node -ArgumentList $arguments -WorkingDirectory $root -WindowStyle Hidden -PassThru
+    $child = Start-Process -FilePath $node -ArgumentList "$arguments --expected-revision=$revision" -WorkingDirectory $root -WindowStyle Hidden -PassThru
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(15)
         do {
@@ -112,8 +121,8 @@ try {
             if ($health -and $health.ok -eq $true) { break }
             Start-Sleep -Milliseconds 250
         } while ([DateTime]::UtcNow -lt $deadline)
-        if ($health.ok -ne $true -or $health.revision -cne $revision -or (Get-ListenerId) -ne $child.Id) {
-            throw 'The started process did not report the expected revision on the daily port.'
+        if ($health.ok -ne $true -or (Get-ListenerId) -ne $child.Id) {
+            throw 'The started process did not pass its health check on the daily port.'
         }
         Test-EntryPoints
         Write-Output "Started Bill Splitter $revision at $origin/ (PID $($child.Id))."

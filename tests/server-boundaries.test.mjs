@@ -8,7 +8,7 @@ import {unzip} from './zip-helper.mjs';
 import {errorDiagnostic} from '../server/request-logging.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
 import {spawnSync} from 'node:child_process';
-import {copyFile, mkdir, mkdtemp, rm} from 'node:fs/promises';
+import {copyFile, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -17,14 +17,14 @@ import {revision} from '../server/revision.mjs';
 const origin='http://localhost';
 const pool={query:async()=>({rows:[]})};
 
-test('healthy responses identify the running revision and still check the database', async t => {
+test('public health checks the database without exposing the commit, including behind a proxy', async t => {
   const query = t.mock.fn(async () => ({rows:[]}));
-  const app = await buildApp({pool:{query}, origins:[origin]});
+  const app = await buildApp({pool:{query}, origins:['https://ledger.example'], production:true, trustProxy:'127.0.0.1'});
   t.after(() => app.close());
-  const response = await app.inject('/api/health');
+  const response = await app.inject({url:'/api/health', headers:{'x-forwarded-for':'127.0.0.1'}});
   assert.equal(response.statusCode, 200);
   assert.equal(response.headers['cache-control'], 'no-store');
-  assert.deepEqual(response.json(), {ok:true, revision});
+  assert.deepEqual(response.json(), {ok:true});
   assert.deepEqual(query.mock.calls.map(call => call.arguments), [['SELECT 1']]);
 });
 
@@ -61,6 +61,28 @@ test('packaged revision CLI accepts full build commits and fails closed on unkno
   });
   assert.equal(running.status, 0);
   assert.equal(running.stdout.trim(), previous);
+
+  // A packaged worktree may still include a .git file pointing at an absent checkout.
+  await writeFile(join(root, '.git'), 'gitdir: missing-checkout\n');
+  const fallback = run(previous);
+  assert.equal(fallback.status, 0);
+  assert.equal(fallback.stdout.trim(), previous);
+  assert.equal(run('invalid').status, 1);
+});
+
+test('the launcher revision must match before the server can connect to its database or listen', () => {
+  const expected = revision ?? 'a'.repeat(40);
+  const wrong = (expected[0] === 'a' ? 'b' : 'a').repeat(40);
+  const start = sha => spawnSync(process.execPath, ['server/start.mjs', '--expected-revision='+sha], {
+    cwd:new URL('../', import.meta.url), env:{...process.env, DATABASE_URL:'', APP_REVISION:expected},
+    encoding:'utf8', windowsHide:true,
+  });
+  const mismatch = start(wrong);
+  assert.equal(mismatch.status, 1);
+  assert.match(mismatch.stderr, /running revision does not match the expected revision/);
+  const match = start(expected);
+  assert.equal(match.status, 1);
+  assert.match(match.stderr, /DATABASE_URL is required/);
 });
 
 test('an idle database disconnect is logged without exposing the error or client', async t => {

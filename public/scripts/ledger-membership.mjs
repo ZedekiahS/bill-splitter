@@ -71,6 +71,11 @@ export function leaveLedger(state, ledgerId, user, at, reviewedTemplates = []) {
   // Resolve legacy history actor names before releasing the account binding.
   for (const id of Object.keys(state.expenses[ledgerId] || {})) ensureHistory(state, ledgerId, id);
   ledger.memberUids = ledger.memberUids.filter((uid) => uid !== user.uid);
+  if (ledger.netApprovals) {
+    ledger.netApprovals = ledger.netApprovals.filter(
+      (approval) => approval.fromMemberId !== memberId && approval.toMemberId !== memberId,
+    );
+  }
   for (const [token, invite] of Object.entries(state.invites)) {
     if (invite.ledgerId !== ledgerId) continue;
     if (invite.memberId === memberId && invite.status === 'accepted') invite.status = 'revoked';

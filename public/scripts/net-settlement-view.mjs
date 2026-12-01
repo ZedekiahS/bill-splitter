@@ -1,5 +1,5 @@
 import { registerMessages, t } from './i18n.mjs';
-import { netSettlementPlan, matchesNetPlan } from './net-settlement.mjs';
+import { canApproveNetSettlement, netSettlementPlan, matchesNetPlan } from './net-settlement.mjs';
 import { paymentGroups } from './settlement-plans.mjs';
 import { paymentSubmission, pendingNetSettlements } from './payment-submission.mjs';
 
@@ -33,9 +33,12 @@ const pairKey = (a, b) => JSON.stringify([a, b].sort());
 
 function canConfirm(snapshot, uid, from, to, cash) {
   if (snapshot.ledger.status === 'archived') return false;
-  return (
-    snapshot.ledger.ownerUid === uid ||
-    snapshot.members.some((m) => m.uid === uid && (m.id === to || (cash === 0 && m.id === from)))
+  return canApproveNetSettlement(
+    snapshot.ledger.ownerUid,
+    uid,
+    snapshot.members.find((m) => m.id === from),
+    snapshot.members.find((m) => m.id === to),
+    cash,
   );
 }
 

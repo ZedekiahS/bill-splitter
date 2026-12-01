@@ -1,4 +1,13 @@
 process.env.TZ ||= 'Asia/Shanghai';
+// The Windows launcher reads this argument from the listening process to identify its commit.
+const expectedPrefix = '--expected-revision=';
+const expected = process.argv.slice(2).find(argument => argument.startsWith(expectedPrefix));
+if (expected !== undefined) {
+  const {revision} = await import('./revision.mjs');
+  if (expected.slice(expectedPrefix.length) !== revision) {
+    throw new Error('The running revision does not match the expected revision.');
+  }
+}
 const {database}=await import('./database.mjs');
 const {buildApp}=await import('./app.mjs');
 const production=process.env.NODE_ENV==='production',port=Number(process.env.PORT||2801);

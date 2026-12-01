@@ -175,7 +175,26 @@ test('the FX posting dialog previews the new debt and replays the exact submissi
     return element.querySelector('form');
   };
   let form = open();
-  form.elements.amount.value = '712';
+  const changeAmount = (value) => {
+    form.elements.amount.value = value;
+    form.elements.amount.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+  };
+  const confirmation = form.querySelector('#fx-confirmation');
+  changeAmount('839.99');
+  assert.equal(confirmation.hidden, true);
+  changeAmount('840');
+  assert.equal(confirmation.hidden, false);
+  assert.equal(form.elements.confirmAmount.required, true);
+  form.elements.confirmAmount.checked = true;
+  changeAmount('840.01');
+  assert.equal(form.elements.confirmAmount.checked, false);
+  form.dispatchEvent(new dom.window.Event('submit'));
+  await assert.rejects(work, /核对并确认/);
+  assert.equal(calls.length, 0);
+  changeAmount('0');
+  assert.match(confirmation.textContent, /归零/);
+  changeAmount('712');
+  assert.equal(confirmation.hidden, true);
   form.elements.reason.value = 'posted';
   form.dispatchEvent(new dom.window.Event('input'));
   assert.match(form.textContent, /Bob → Alice · ¥6\.00/);
@@ -192,6 +211,14 @@ test('the FX posting dialog previews the new debt and replays the exact submissi
   assert.equal(calls[0][1], 'postFxCharge');
   assert.equal(calls[0][2][0].expectedVersion, 2);
   assert.equal(completions.length, 1);
+  form = open();
+  changeAmount('0');
+  form.elements.confirmAmount.checked = true;
+  form.elements.reason.value = 'No charge on the final bank statement';
+  form.dispatchEvent(new dom.window.Event('submit'));
+  await work;
+  assert.equal(calls[2][2][0].confirmedAmountCents, 0);
+  assert.equal(calls[2][2][0].amountCents, 0);
 });
 
 test('conversion rounds half up once in integer cents, including large safe totals', () => {

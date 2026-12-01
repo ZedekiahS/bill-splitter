@@ -18,6 +18,10 @@ function weightedDifference(difference, weights) {
 export const grossExpenseAmount = (expense) =>
   expense.fxPosting?.amountCents ?? expense.amountCents;
 
+export function requiresFxConfirmation(originalCents, postedCents) {
+  return BigInt(Math.abs(postedCents - originalCents)) * 5n >= BigInt(originalCents);
+}
+
 export function applyPostingToPieces(pieces, expense) {
   const { amountCents, memberOrder } = expense.fxPosting;
   const difference = amountCents - expense.amountCents;

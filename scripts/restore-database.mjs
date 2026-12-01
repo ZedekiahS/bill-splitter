@@ -11,7 +11,7 @@ if (!archive || !/^[a-z_][a-z0-9_]{0,62}$/.test(target ?? '') || extra.length) {
 } else {
   try {
     await restore(resolve(archive), target);
-    console.log(`Restored ${target}. Sessions and personal statement links must be issued again.`);
+    console.log(`Restored ${target}. Sign in again and reissue statement links and invitations.`);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
@@ -41,6 +41,7 @@ async function restore(file, database) {
   );
   const directory = await mkdtemp(join(tmpdir(), 'bill-splitter-restore-'));
   const contents = join(directory, 'archive.list');
+  let created = false;
   try {
     await writeFile(contents, entries.filter((line) => !grants.has(line)).join('\n'), {
       mode: 0o600,
@@ -48,6 +49,7 @@ async function restore(file, database) {
     // createdb refuses an existing target; do not use --clean or reconnect to
     // the source named in the archive. Keep libpq credentials out of arguments.
     run('createdb', ['--no-password', '--template=template0', database]);
+    created = true;
     run('pg_restore', [
       '--no-password',
       '--single-transaction',
@@ -60,7 +62,7 @@ async function restore(file, database) {
       file,
     ]);
     // Older archives may predate the sharing table. Run the same SQL as
-    // db:migrate, then verify the access state before allowing cutover.
+    // db:migrate, then expire access before allowing cutover.
     run('psql', [
       '--no-password',
       '--no-psqlrc',
@@ -71,12 +73,15 @@ async function restore(file, database) {
       database,
       '--file',
       fileURLToPath(new URL('../server/schema.sql', import.meta.url)),
-      '--command',
-      `DO $$ BEGIN
-        IF EXISTS (SELECT FROM public.bs_sessions) OR EXISTS (SELECT FROM public.bs_statement_links)
-        THEN RAISE EXCEPTION 'Restored access tokens must be empty'; END IF;
-      END $$`,
+      '--file',
+      fileURLToPath(new URL('./expire-restored-access.sql', import.meta.url)),
     ]);
+  } catch (error) {
+    if (!created) throw error;
+    throw new Error(
+      `${error.message}\nRestore incomplete: keep ${database} offline. Fix the error and retry with a new database name.`,
+      { cause: error },
+    );
   } finally {
     await rm(contents, { force: true });
     await rmdir(directory);

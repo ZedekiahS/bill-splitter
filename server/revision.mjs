@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 const fullCommit = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 
 function readRevision() {
-  // A source checkout identifies itself. Packaged builds may provide the commit instead.
+  // Prefer the checkout. A build may provide its commit when Git is unavailable.
   if (existsSync(new URL('../.git', import.meta.url))) {
     const git = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], {
       cwd: new URL('../', import.meta.url),
@@ -15,7 +15,6 @@ function readRevision() {
     });
     const commit = git.stdout?.trim();
     if (git.status === 0 && fullCommit.test(commit)) return commit.toLowerCase();
-    return null;
   }
   const commit = process.env.APP_REVISION?.trim();
   return fullCommit.test(commit) ? commit.toLowerCase() : null;

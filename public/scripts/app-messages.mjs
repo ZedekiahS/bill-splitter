@@ -7,6 +7,7 @@ export default {
  '请先邀请一位成员加入账本。':'Invite a member to join this ledger first.',
  '接任者可以审批邀请、管理成员和确认结算。移交后，你仍是普通成员。':'The new owner can approve invitations, manage members and confirm settlements. You will stay in the ledger as a regular member.',
  '退出后无法查看新账或附件。你仍可在「我的账号」查看本人旧账的最新待收、待付。':'After you leave, new expenses and attachments will be unavailable. Open My account to see current balances on your earlier expenses.',
+ '退出后收到还款，请联系账本管理员确认收款。':'When you receive a repayment after leaving, ask the ledger owner to confirm it.',
  '请选择已加入且仍在使用账本的其他成员。':'Choose another active member with a linked account.',
  '请先移交账本管理员，再退出账本。':'Transfer ledger ownership before leaving.',
  '这位成员已退出账本。':'This member has left the ledger.',

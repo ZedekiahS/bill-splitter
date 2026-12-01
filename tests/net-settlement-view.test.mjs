@@ -184,6 +184,32 @@ test('signed-in permissions, cash direction and per-bill offsets match the revie
   assert.doesNotMatch(f.offer(), /Review and settle/);
 });
 
+test('after a member leaves, only the owner can record or reverse an equal offset', (t) => {
+  const s = snapshot(1000);
+  Object.assign(s.members[0], { uid: null, departedAt: '2026-11-10T12:00:00Z' });
+  const { store } = fixture(t, s, 'bob', async () => {});
+  const group = journal(netSettlementPlan(s.expenses, 'a', 'b'));
+  for (const [uid, allowed] of [
+    ['bob', false],
+    ['owner', true],
+  ]) {
+    const offer = netOffersMarkup(
+      settlementGroups(s.expenses),
+      s,
+      { ...store, currentUser: { uid } },
+      labels,
+    );
+    assert.equal(offer.includes('data-net-command="recordNetSettlement"'), allowed);
+    assert.equal(
+      netJournalMarkup(group, s, uid, labels).includes('data-net-command="reverseNetSettlement"'),
+      allowed,
+    );
+  }
+  s.expenses[0].amountCents = s.expenses[0].shares.a = 1200;
+  const offer = netOffersMarkup(settlementGroups(s.expenses), s, store, labels);
+  assert.match(offer, /Review and settle/);
+});
+
 test('equal approvals expose withdrawal to the signer, remain reachable after changes, and allow counterpart confirmation', async (t) => {
   const s = snapshot(1000),
     calls = [],

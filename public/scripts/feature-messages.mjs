@@ -1,6 +1,9 @@
 export default {
   '登记实际扣款': 'Record posted charge',
   '原折算金额': 'Originally converted amount',
+  '实际扣款与原折算金额相差至少 20%。我已核对银行账单，确认扣款为 {amount}。': 'The charge differs from the original conversion by at least 20%. I checked my bank statement and confirm the charge is {amount}.',
+  '实际扣款为零会把每个人的消费份额归零。我已核对银行账单，确认没有扣款。': 'A zero charge sets everyone’s expense share to zero. I checked my bank statement and confirm there was no charge.',
+  '请按银行账单核对并确认本次实际扣款金额。': 'Check the posted charge against your bank statement and confirm the amount.',
   '实际扣款总额': 'Total charged in the ledger currency',
   '本次差额': 'Adjustment',
   '调整说明': 'Reason for adjustment',

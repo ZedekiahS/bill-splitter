@@ -78,6 +78,7 @@ test('member controls confirm ownership transfer, leave the ledger and reopen a 
   await addSharedTemplate('Utility bill');
   await f.run('loadData()');
   await f.click('[data-action="leave-ledger"]');
+  assert.match(f.$('#action-dialog').textContent,/ask the ledger owner to confirm/);
   assert.match(f.$('[data-exit-templates]').textContent,/pause.*Utility bill/);
   await addSharedTemplate('Broadband');
   await f.click('#action-dialog [type="submit"]');
@@ -91,6 +92,7 @@ test('member controls confirm ownership transfer, leave the ledger and reopen a 
   await f.click('[data-action="departed-statements"]');
   await f.wait(()=>f.$('[data-departures]')?.textContent.includes('Alex'));
   const text=f.$('[data-departures]').textContent;
+  assert.match(text,/ask the ledger owner to confirm/);
   assert.match(text,/Household/);assert.match(text,/24\.00/);assert.doesNotMatch(text,/Dinner/);
 });
 

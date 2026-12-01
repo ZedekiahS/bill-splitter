@@ -24,7 +24,7 @@ async function fixture(payload={}){
 
 test('restoring a zero final foreign charge keeps real returns and refunds recorded against older posted amounts',async()=>{
  const f=await fixture({fx:{currency:'USD',originalAmountCents:10000,rate:'9',rateDate:'2026-10-01',source:'manual'}});
- const post=async amountCents=>f.a.postFxCharge(f.ledger,{expenseId:f.id,amountCents,expectedVersion:(await f.expense()).version,reason:'Card statement'});
+ const post=async amountCents=>f.a.postFxCharge(f.ledger,{expenseId:f.id,amountCents,confirmedAmountCents:amountCents,expectedVersion:(await f.expense()).version,reason:'Card statement'});
  await f.pay(f.bid,'owner',30000);
  await post(96000);
  const refundId=await f.refund(32000,{[f.bid]:32000});

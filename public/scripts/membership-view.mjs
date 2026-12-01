@@ -20,7 +20,10 @@ export function openMembershipChange({
   const title = t(transfer ? '移交账本管理员' : '退出账本');
   const text = transfer
     ? t('接任者可以审批邀请、管理成员和确认结算。移交后，你仍是普通成员。')
-    : t('退出后无法查看新账或附件。你仍可在「我的账号」查看本人旧账的最新待收、待付。');
+    : [
+        t('退出后无法查看新账或附件。你仍可在「我的账号」查看本人旧账的最新待收、待付。'),
+        t('退出后收到还款，请联系账本管理员确认收款。'),
+      ].join(' ');
   const memberId = snapshot.members.find((m) => m.uid === store.currentUser.uid)?.id;
   let reviewed = transfer ? [] : departureTemplates(snapshot.templates, memberId);
   const pausedMarkup = () =>
@@ -91,7 +94,10 @@ export async function showDepartedStatements(store, openDialog, escape) {
                   : '';
               })
               .join('');
-            return `<section><h3>${escape(statement.title)}</h3><p class="form-hint">${t('退出日期：{date}', { date: escape(date) })}</p>${groups || `<p>${t('没有未结清的往来。')}</p>`}</section>`;
+            const hint = statement.receive.length
+              ? `<p class="form-hint">${t('退出后收到还款，请联系账本管理员确认收款。')}</p>`
+              : '';
+            return `<section><h3>${escape(statement.title)}</h3><p class="form-hint">${t('退出日期：{date}', { date: escape(date) })}</p>${groups || `<p>${t('没有未结清的往来。')}</p>`}${hint}</section>`;
           })
           .join('')
       : `<p>${t('没有已退出的账本。')}</p>`;

@@ -2,7 +2,7 @@ import {nextBudget} from './personal-budget.mjs';
 import {projectData,personalData} from './expense-analytics.mjs';
 import { assertCents, remainingFor, remainingBetween, originalShares, effectiveRefunds, splitShares, validateDate, consumptionShares, previewFxPosting } from "./ledger-core.mjs";
 import {refundData} from './expense-refunds.mjs';
-import {grossExpenseAmount} from './fx-posting.mjs';
+import {grossExpenseAmount,requiresFxConfirmation} from './fx-posting.mjs';
 import {normalizeFx} from './exchange-rate.mjs';
 import { validateExpenseExtras, normalizeSchedule, isScheduledDate, occurrenceId } from "./expense-features.mjs";
 import { expenseVersion, legacyHistory, ensureHistory, appendHistory } from './expense-history.mjs';
@@ -303,6 +303,8 @@ export function createStateStore({read,mutate,user}) {
         if(payload.expectedVersion!==(e.version||1))throw Object.assign(new Error('账单已更新，请重新打开核对实际扣款。'),{statusCode:409});
         const reason=text(payload.reason,'调整说明',300);
         const previousCents=grossExpenseAmount(e),{fxPosting}=previewFxPosting(e,payload.amountCents);
+        if(requiresFxConfirmation(e.amountCents,fxPosting.amountCents)&&payload.confirmedAmountCents!==fxPosting.amountCents)
+          throw new Error('请按银行账单核对并确认本次实际扣款金额。');
         ensureHistory(state,id,payload.expenseId);
         e.fxPosting=fxPosting;
         appendHistory(state,id,payload.expenseId,user,at,{type:'fx-posted',previousCents,postedCents:fxPosting.amountCents,reason});

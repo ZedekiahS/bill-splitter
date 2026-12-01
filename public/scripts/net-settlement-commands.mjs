@@ -2,7 +2,7 @@ import { applyPayment } from './ledger-core.mjs';
 import { calendarDate } from './ledger-time.mjs';
 import { appendHistory, ensureHistory } from './expense-history.mjs';
 import { randomId } from './random-id.mjs';
-import { matchesNetPlan, netSettlementPlan } from './net-settlement.mjs';
+import { canApproveNetSettlement, matchesNetPlan, netSettlementPlan } from './net-settlement.mjs';
 import { paymentGroups } from './settlement-plans.mjs';
 
 const conflict = () =>
@@ -16,10 +16,9 @@ function authorize(state, id, user, at, action, pair, details) {
     members = state.members[id];
   const { fromMemberId, toMemberId, cashCents } = pair;
   const isOwner = ledger.ownerUid === user.uid;
-  const fromUid = members[fromMemberId]?.uid,
-    toUid = members[toMemberId]?.uid;
-  if (!isOwner && user.uid !== toUid && (cashCents !== 0 || user.uid !== fromUid))
-    throw forbidden();
+  const from = members[fromMemberId],
+    to = members[toMemberId];
+  if (!canApproveNetSettlement(ledger.ownerUid, user.uid, from, to, cashCents)) throw forbidden();
   const approvals = ledger.netApprovals || [];
   const index = approvals.findIndex(
     (p) =>
@@ -35,12 +34,9 @@ function authorize(state, id, user, at, action, pair, details) {
     (action === 'record'
       ? matchesNetPlan(details.plan, previous.plan)
       : previous.versions === details.versions);
-  const previousUid = same ? previous.approvedByUid : null;
-  if (
-    isOwner ||
-    cashCents > 0 ||
-    (previousUid && previousUid !== user.uid && [fromUid, toUid].includes(previousUid))
-  ) {
+  const previousUid =
+    same && [from.uid, to.uid].includes(previous.approvedByUid) ? previous.approvedByUid : null;
+  if (isOwner || cashCents > 0 || (previousUid && previousUid !== user.uid)) {
     if (index >= 0) approvals.splice(index, 1);
     return { confirmedByUids: [...new Set([previousUid, user.uid].filter(Boolean))] };
   }
