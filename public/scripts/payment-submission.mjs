@@ -4,14 +4,27 @@ import {randomId} from './random-id.mjs';
 // Session storage also protects closing/reopening the dialog or reloading this tab.
 const pending=new Map();
 const storagePrefix='bill-splitter.pending-payment:';
-export function pendingBatchPayments(store,ledgerId){
+function pendingIdentities(store){
  const identities=new Set(pending.keys());
  if(store.mode==='api')try{
   const storage=globalThis.sessionStorage;
   for(let i=0;i<(storage?.length||0);i++){const key=storage.key(i);if(key?.startsWith(storagePrefix))identities.add(key.slice(storagePrefix.length));}
  }catch{/* In-memory requests remain reachable when session storage is unavailable. */}
+ return identities;
+}
+export function pendingNetSettlements(store,ledgerId){
  const result=[];
- for(const identity of identities)try{
+ for(const identity of pendingIdentities(store))try{
+   const [uid,id,expense,subject,command]=JSON.parse(identity);
+   if(uid!==store.currentUser.uid||id!==ledgerId||expense!==null||
+      !['recordNetSettlement','reverseNetSettlement','withdrawNetSettlement'].includes(command))continue;
+   if(paymentSubmission(store,id,undefined,subject,command).pending)result.push({subject,command});
+ }catch{/* Ignore malformed local entries. */}
+ return result;
+}
+export function pendingBatchPayments(store,ledgerId){
+ const result=[];
+ for(const identity of pendingIdentities(store))try{
   const parts=JSON.parse(identity);if(!Array.isArray(parts)||parts.length!==6)continue;
   const [uid,id,expenseId,from,command,to]=parts;
   if(uid!==store.currentUser.uid||id!==ledgerId||expenseId!==null||command!=='recordPaymentBatch'||typeof from!=='string'||typeof to!=='string'||from===to)continue;

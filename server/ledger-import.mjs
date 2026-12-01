@@ -75,7 +75,7 @@ export function restoreState({data,files},user,{memberId,title}={}){
   const items=list(e.items||[],8).map(row=>({...row,memberIds:list(row.memberIds,50).map(key=>mapped(memberMap,key))}));
   const payload={title:e.title,date:e.date,amountCents:e.amountCents,payerMemberId:mapped(memberMap,e.payerMemberId),shares,items,category:e.category,note:e.note,receipts:receipts(e.receipts)};
   const activeMembers=Object.fromEntries(Object.entries(state.members[id]).map(([key,m])=>[key,{...m,status:'active'}]));
-  const result=expenseData({...payload,receipts:[]},activeMembers,user.uid,now);result.receipts=payload.receipts;
+  const result=expenseData({...payload,fx:e.fx,receipts:[]},activeMembers,user.uid,now,null,currency);result.receipts=payload.receipts;
   if(!['active','reversed'].includes(e.status))invalid();result.status=e.status;
   if(e.returned){result.returned=Object.fromEntries(Object.entries(e.returned).map(([key,value])=>{const member=mapped(memberMap,key);if(member===result.payerMemberId||!Object.hasOwn(originalShares(result),member))invalid();return [member,assertCents(value,true)];}));}
   // Refund/transfer reversals can legitimately leave a member overpaid. Validate
@@ -106,9 +106,13 @@ export function restoreState({data,files},user,{memberId,title}={}){
    const row={id:randomUUID(),type:h.type,actorUid:actor(h.actorUid),actorName:h.actorName==null?null:text(h.actorName,'成员名字',120),at:instant(h.at)};
    for(const key of ['reason','note'])if(h[key]!=null){if(typeof h[key]!=='string'||h[key].length>1000)invalid();row[key]=h[key];}
    if(h.type==='updated'&&(!h.before||!h.after)||h.before&&!h.after)invalid();
-   for(const key of ['before','after'])if(h[key])row[key]=expenseVersion(version(h[key]));
+   for(const key of ['before','after'])if(h[key]){
+     row[key]=expenseVersion(version(h[key]));
+     if(JSON.stringify(row[key].fx)!==JSON.stringify(result.fx)||result.fx&&row[key].date!==result.date)invalid();
+   }
    for(const key of ['fromMemberId','toMemberId'])if(h[key])row[key]=mapped(memberMap,h[key]);
    if(h.paymentId)row.paymentId=mapped(paymentMap,h.paymentId);if(h.batchId)row.batchId=batch(h.batchId);if(h.amountCents!=null)row.amountCents=assertCents(h.amountCents);
+   if(h.netSettlement===true){row.netSettlement=true;row.cashCents=assertCents(h.cashCents,true);}
    if(h.refundId){if(!e.refunds?.some(r=>r.id===h.refundId))invalid();row.refundId=mapped(refundMap,h.refundId);}
    if(h.benefits)row.benefits=Object.fromEntries(Object.entries(h.benefits).map(([key,v])=>[mapped(memberMap,key),assertCents(v,true)]));
    if(h.date)row.date=validateDate(h.date);
@@ -118,12 +122,24 @@ export function restoreState({data,files},user,{memberId,title}={}){
  for(const p of payments){
   if(!['payment','reversal'].includes(p.type))invalid();
   state.payments[id][paymentMap.get(p.id)]={expenseId:mapped(expenseMap,p.expenseId),fromMemberId:mapped(memberMap,p.fromMemberId),toMemberId:mapped(memberMap,p.toMemberId),amountCents:assertCents(p.amountCents),date:validateDate(p.date),note:String(p.note||'').slice(0,300),type:p.type,reversesId:mapped(paymentMap,p.reversesId,true),reversedBy:mapped(paymentMap,p.reversedBy,true),createdByUid:actor(p.createdByUid),createdAt:instant(p.createdAt),...(p.batchId?{batchId:batch(p.batchId)}:{}),...(p.reversesBatchId?{reversesBatchId:batch(p.reversesBatchId)}:{})};
+   if(p.netSettlement!==undefined){
+     if(p.netSettlement!==true||!p.batchId||!p.createdByUid||!Array.isArray(p.confirmedByUids)||
+       ![1,2].includes(p.confirmedByUids.length)||new Set(p.confirmedByUids).size!==p.confirmedByUids.length||
+       !p.confirmedByUids.includes(p.createdByUid)||p.confirmedByUids.some(uid=>typeof uid!=='string'||!uid))invalid();
+     const row=state.payments[id][paymentMap.get(p.id)];
+     Object.assign(row,{netSettlement:true,cashCents:assertCents(p.cashCents,true),
+       netFromMemberId:mapped(memberMap,p.netFromMemberId),confirmedByUids:p.confirmedByUids.map(actor)});
+     if(row.cashCents>row.amountCents||row.fromMemberId===row.toMemberId||
+       ![row.fromMemberId,row.toMemberId].includes(row.netFromMemberId)||
+       (row.fromMemberId!==row.netFromMemberId&&row.cashCents!==0))invalid();
+   }else if(p.cashCents!==undefined||p.netFromMemberId!==undefined||p.confirmedByUids!==undefined)invalid();
  }
  const paid=new Map(),returned=new Map();
  for(const [key,p]of Object.entries(state.payments[id])){
   if(p.type==='payment'&&p.reversesId||p.type==='reversal'&&p.reversedBy)invalid();
   if(p.type==='reversal'){
-   const original=state.payments[id][p.reversesId];if(!original||original.type!=='payment'||original.reversedBy!==key||['expenseId','fromMemberId','toMemberId','amountCents'].some(k=>original[k]!==p[k]))invalid();
+   const original=state.payments[id][p.reversesId];if(!original||original.type!=='payment'||original.reversedBy!==key||['expenseId','fromMemberId','toMemberId','amountCents','netSettlement','netFromMemberId','cashCents'].some(k=>original[k]!==p[k]))invalid();
+   if(p.netSettlement && (p.reversesBatchId!==original.batchId || p.batchId===original.batchId))invalid();
   }else if(p.reversedBy){if(state.payments[id][p.reversedBy]?.type!=='reversal'||state.payments[id][p.reversedBy]?.reversesId!==key)invalid();}
   else{
    const e=state.expenses[id][p.expenseId],isReturn=p.fromMemberId===e.payerMemberId,member=isReturn?p.toMemberId:p.fromMemberId;
@@ -145,8 +161,38 @@ export function restoreState({data,files},user,{memberId,title}={}){
   for(const [member,cents]of Object.entries(v.returned||{}))if(BigInt(cents)>(historicalTransfers.get(JSON.stringify([expenseId,v.payerMemberId,member]))||0n))invalid();
  }
  const groups=new Map();for(const p of Object.values(state.payments[id]))if(p.batchId){
-  const previous=groups.get(p.batchId);if(previous&&(['fromMemberId','toMemberId','type','date','note'].some(key=>p[key]!==previous[key])||Boolean(p.reversedBy)!==Boolean(previous.reversedBy)))invalid();groups.set(p.batchId,p);
+   if(!groups.has(p.batchId))groups.set(p.batchId,[]);groups.get(p.batchId).push(p);
  }
+ for(const entries of groups.values()){
+   const first=entries[0];
+   const same=first.netSettlement?['netSettlement','netFromMemberId','type','date','note','reversesBatchId','createdAt','createdByUid']:
+     ['netSettlement','fromMemberId','toMemberId','type','date','note'];
+   if(entries.some(p=>same.some(key=>p[key]!==first[key])||Boolean(p.reversedBy)!==Boolean(first.reversedBy)))invalid();
+   if(!first.netSettlement)continue;
+   const from=first.netFromMemberId,to=first.fromMemberId===from?first.toMemberId:first.fromMemberId;
+   let forward=0n,reverse=0n,cash=0n;
+   const reversalBatches=new Set();
+   for(const p of entries){
+     if(p.fromMemberId===from&&p.toMemberId===to)forward+=BigInt(p.amountCents);
+     else if(p.fromMemberId===to&&p.toMemberId===from)reverse+=BigInt(p.amountCents);else invalid();
+     if(JSON.stringify(p.confirmedByUids)!==JSON.stringify(first.confirmedByUids))invalid();
+     cash+=BigInt(p.cashCents);
+     if(p.reversedBy)reversalBatches.add(state.payments[id][p.reversedBy].batchId);
+   }
+   if(!reverse||forward!==reverse+cash||forward>BigInt(Number.MAX_SAFE_INTEGER)||reversalBatches.size>1||
+     new Set(entries.map(p=>p.expenseId)).size!==entries.length)invalid();
+ }
+ const documentedNetPayments=new Set();
+ for(const [expenseId,e] of Object.entries(state.expenses[id]))for(const event of e.history){
+   const p=state.payments[id][event.paymentId];
+   if(!event.netSettlement&&!p?.netSettlement)continue;
+   if(!p?.netSettlement||!event.netSettlement||p.expenseId!==expenseId||p.batchId!==event.batchId||
+     p.amountCents!==event.amountCents||p.cashCents!==event.cashCents||
+     p.fromMemberId!==event.fromMemberId||p.toMemberId!==event.toMemberId||
+     event.type!==(p.type==='payment'?'payment':'payment-reversed')||documentedNetPayments.has(event.paymentId))invalid();
+   documentedNetPayments.add(event.paymentId);
+ }
+ for(const [paymentId,p] of Object.entries(state.payments[id]))if(p.netSettlement&&!documentedNetPayments.has(paymentId))invalid();
  for(const template of templates){
   const record=version({...template,date:template.startDate||'2000-01-01',status:'active',repaid:{},receipts:[]});
   const schedule=normalizeSchedule(template);if(!['active','paused','archived'].includes(template.status))invalid();

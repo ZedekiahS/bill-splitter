@@ -19,7 +19,7 @@ local database ending in `_test`, then run `npm run test:api`. The suite migrate
 and **truncates fixture tables** in that database. Non-loopback hosts and other
 database names are rejected. Always use a disposable test database.
 
-The 82 tests use real PostgreSQL transactions through Fastify request injection
+The API tests use real PostgreSQL transactions through Fastify request injection
 and a loopback HTTP listener with independent session cookies.
 Files run sequentially because both reset the same fixture database. Coverage:
 registration, session revocation, CSRF, request limits, authenticated ownership,
@@ -27,7 +27,9 @@ invitation approval, payer restrictions, concurrent idempotent writes, overpayme
 races, reversals, private receipts, recurring duplicate prevention and persistence
 across server instances, three-account consistency, competing claims, all mutation
 commands against outsiders, currency isolation, input rollback, receipt boundaries,
-and recurring lifecycle/races. No Firebase credentials are needed. Browser evidence
+and recurring lifecycle/races. They also cover bilateral settlement approval and
+reversal, guest link expiry and revocation, and foreign-currency backup restoration.
+No Firebase credentials are needed. Browser evidence
 is documented in [the acceptance review](../docs/review/full-acceptance-2026-10-30.md).
 
 ## Calculation and storage suites

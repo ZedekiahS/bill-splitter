@@ -5,6 +5,8 @@ import { authService,HttpError } from './auth.mjs';
 import { ledgerService } from './ledgers.mjs';
 import { exportStream } from './ledger-export.mjs';
 import {importUploads} from './import-uploads.mjs';
+import {exchangeRateService} from './exchange-rates.mjs';
+import {registerStatementLinks} from './statement-links.mjs';
 import {randomUUID} from 'node:crypto';
 import {errorDiagnostic,loggerOptions,installRequestLogging,RequestLogController} from './request-logging.mjs';
 
@@ -39,12 +41,16 @@ export async function buildApp({pool,origins,production=false,registration=true,
         const uploading=pathname==='/api/ledger-import/upload';
         if(!request.headers['content-type']?.startsWith(uploading?'application/octet-stream':'application/json'))throw new HttpError(415,'请求内容无效，请刷新后重试。');
       }
-      if(!pathname.startsWith('/api/auth/')&&pathname!=='/api/health'){
+      const readStatement=request.method==='POST'&&pathname==='/api/statement/view';
+      if(!pathname.startsWith('/api/auth/')&&pathname!=='/api/health'&&pathname!=='/api/exchange-rate'&&!readStatement){
         request.user=await auth.current(request);if(!request.user)throw new HttpError(401,'登录已过期，请重新登录。');
       }
     }
   });
+  registerStatementLinks(app,pool);
   app.get('/api/health',async()=>{await pool.query('SELECT 1');return {ok:true};});
+  const lookupRate=exchangeRateService();
+  app.get('/api/exchange-rate',request=>lookupRate(request.query));
   app.get('/api/auth/me',async request=>({user:await auth.current(request)}));
   app.post('/api/auth/register',(request,reply)=>auth.register(request,reply));
   app.post('/api/auth/login',(request,reply)=>auth.login(request,reply));
@@ -91,7 +97,7 @@ export async function buildApp({pool,origins,production=false,registration=true,
   await app.register(staticFiles,{root:fileURLToPath(new URL('../public/',import.meta.url)),index:'index.html',cacheControl:false,
     // Authorize the normalized path (and final index path) used by the static
     // server, rather than independently interpreting the raw request URL.
-    allowedPath:pathname=>{const path='/'+pathname.replace(/^\/+/, '');return !path.startsWith('/__/')&&(!/\.html$/i.test(path)||['/app.html','/index.html'].includes(path));},
+    allowedPath:pathname=>{const path='/'+pathname.replace(/^\/+/, '');return !path.startsWith('/__/')&&(!/\.html$/i.test(path)||['/app.html','/index.html','/statement.html'].includes(path));},
     setHeaders:reply=>reply.header('Cache-Control','no-cache')});
   return app;
 }

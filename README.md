@@ -3,6 +3,68 @@
 A web app for shared expenses, bill splitting, and repayment records, with a
 shared-ledger interface built in HTML, CSS, and JavaScript.
 
+## Run the application
+
+Use Node.js 22+ and a dedicated PostgreSQL database. The commands below assume
+PostgreSQL is running and you have created the application's database.
+
+```powershell
+npm ci
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Set `DATABASE_URL` in `.env` to your database connection and `PUBLIC_ORIGINS`
+to the address you will open in your browser. Then run
+
+```powershell
+npm run db:migrate
+npm start
+```
+
+Open [Bill Splitter](http://127.0.0.1:2801/index.html) and register with a name,
+email and password. Email is currently an unverified login identifier; email
+verification and email recovery delivery are required before unrestricted public
+registration. WeChat, QQ and phone login are deferred. See [deployment and backup
+instructions](docs/self-hosting.md). No public deployment or old account migration
+is performed by updating this repository.
+
+The optional [local experience](http://127.0.0.1:2801/app.html?demo=1) is independent
+of registered accounts. `node scripts/preview.mjs` is retained only for frontend
+review and cannot serve the new API.
+
+The demo starts with illustrative roommate, trip, and dinner ledgers. Changes
+persist in this browser's `localStorage` under
+`bill-splitter-ledger-demo-v1`; different browser origins, including ports, have
+separate copies. Demo invitations work only in the same browser and origin.
+They demonstrate the claim and approval flow, not cross-device sharing.
+
+## Settling a shared ledger
+
+- In **Settlements**, opposite debts can be cleared together. If Alex owes Bo 30
+  and Bo owes Alex 10, the actual transfer is 20. The net recipient or the owner
+  confirms receipt. Equal debts require both people's approval or the owner's
+  confirmation. Reversal restores both sides of the ledger.
+- **All balances** also shows a suggested transfer plan for the whole group.
+  A suggestion is a preview. The page labels a plan as minimum only when the
+  calculation proves it.
+- Open a settlement statement and choose the personal link option to share a
+  member's current amounts owed and due. The owner can choose a temporary
+  member. Anyone holding the link can view that summary for seven days or
+  until it is revoked. Editing a ledger still requires an account.
+- When entering an expense, open the foreign-currency option to record a
+  purchase in CNY, USD, EUR, GBP, HKD, CAD, AUD, CHF or SGD. The ledger keeps
+  its CNY or USD settlement currency. The app looks up the European Central
+  Bank reference rate for the expense date through Frankfurter, using the last
+  available observation within the previous two weeks on holidays. You can
+  also enter the actual rate charged. The rate, its date and the original
+  amount stay with the entry. The converted total is rounded to the nearest
+  ledger cent before it is split. [Rate provider documentation](https://frankfurter.dev/)
+
+Existing installations need the normal database migration for personal links.
+See the [deployment instructions](docs/self-hosting.md).
+
+## Course archive
+
 The [CSSE280 archive](legacy/csse280/) preserves the five older bill pages,
 their scripts and styles, and their license notices. The current app serves
 files from the top-level `public/` directory. The [first preserved course
@@ -31,8 +93,9 @@ includes the original login page and the version of `main.js` from that time.
 Verification details: [entry flow review](docs/review/entry-flow-2026-11-06.md).
 
 First-time daily entry creates a personal ledger and immediately opens the first
-expense. A self-only personal ledger starts with sharing controls collapsed;
-custom splits and multi-member ledgers keep their full controls. English settlement
+expense. Shared expenses start with the equal split and participants visible.
+Open the split method to choose percentages, amounts or items. A self-only
+personal ledger starts with sharing controls collapsed. English settlement
 exports label zero net balances as **Net balance**, without implying opposing debts
 have been paid. [Personal entry and wording review](docs/review/personal-entry-2026-11-11.md).
 
@@ -93,36 +156,6 @@ Late budget reads retain newer versions, including removed and zero budgets.
 Explicit conflict reloads also use that accepted version for their review notice
 and next save, preserving the amount draft and unfinished report dates.
 See [budget reload consistency and feedback](docs/review/budget-reload-context-2026-11-10.md).
-
-## Run the application
-
-The frontend now uses a self-hosted Node.js API and PostgreSQL. Normal account
-and shared-ledger operation does not require Firebase, Rosefire or Google SDKs.
-Use Node.js 22+ and a dedicated PostgreSQL database (validated on Node 24 / PostgreSQL 18):
-
-```powershell
-npm ci
-# Copy .env.example to .env and configure DATABASE_URL / PUBLIC_ORIGINS.
-npm run db:migrate
-npm start
-```
-
-Open [Bill Splitter](http://127.0.0.1:2801/index.html) and register with a name,
-email and password. Email is currently an unverified login identifier; email
-verification and email recovery delivery are required before unrestricted public
-registration. WeChat, QQ and phone login are deferred. See [deployment and backup
-instructions](docs/self-hosting.md). No public deployment or old account migration
-is performed by updating this repository.
-
-The optional [local experience](http://127.0.0.1:2801/app.html?demo=1) is independent
-of registered accounts. `node scripts/preview.mjs` is retained only for frontend
-review and cannot serve the new API.
-
-The demo starts with illustrative roommate, trip, and dinner ledgers. Changes
-persist in this browser's `localStorage` under
-`bill-splitter-ledger-demo-v1`; different browser origins, including ports, have
-separate copies. Demo invitations work only in the same browser and origin.
-They demonstrate the claim and approval flow, not cross-device sharing.
 
 ## Shared-ledger features
 
@@ -216,8 +249,10 @@ npm test
 npm run test:api
 ```
 
-All 202 local tests and 52 PostgreSQL API tests pass in the November 7 reliability follow-up.
-They cover money, drafts/conflicts, selection and localization, batch repayments,
+GitHub Actions runs both commands on pushes and pull requests, with a fresh
+PostgreSQL database for each job. It also runs `npm run format:check` on the
+new settlement, currency and sharing modules. Use `npm run format` to format
+those files locally. The suites cover money, drafts/conflicts, selection and localization, batch repayments,
 member lifecycle, invitations, time zones, ZIP/JSON restoration and single-use
 account recovery. API suites run sequentially against an isolated disposable
 schema; never run reset fixtures against the phone-preview data.
@@ -320,6 +355,6 @@ CSV/JSON/ZIP 备份保存，旧账单保持未分类。项目统计提供趋势�
 恢复副本默认不纳入，统计范围选择随账号同步。不同币种不会直接相加。
 
 验证、操作路径及限制见 [本轮验收记录](docs/review/project-consumption-2026-11-09.md)。
-净额抵扣、多人减少转账方案与 OCR 不在本轮实现范围内。
+该次验收未涉及净额抵扣、多人转账方案和 OCR。当前结算功能见本文开头。
 
 “我的消费”现在提供概览与按月分组的历史明细，可查看月度同期对比、分类变化及年度回顾；图表和对比金额均可打开对应记录。未结束的月份/年份按同期比较，上期没有记录时不计算变化比例。相关日历、过滤、分页与界面回归后，本地测试共 248 项通过。

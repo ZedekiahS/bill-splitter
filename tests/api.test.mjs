@@ -26,10 +26,54 @@ async function join(f){const token=await command(f.ledger,'createInvite',[f.memb
 const payload=f=>({title:'Dinner',date:'2026-10-29',amountCents:10001,payerMemberId:'owner',shares:{owner:5001,[f.member]:5000},note:'Shared dinner'});
 before(async()=>{
   await migrate(pool);
-  await pool.query('TRUNCATE bs_personal_budgets,bs_requests,bs_receipts,bs_invites,bs_memberships,bs_ledgers,bs_sessions,bs_identities,bs_users,bs_auth_limits');
+  await pool.query('TRUNCATE bs_statement_links,bs_personal_budgets,bs_requests,bs_receipts,bs_invites,bs_memberships,bs_ledgers,bs_sessions,bs_identities,bs_users,bs_auth_limits');
   app=await buildApp({pool,origins:[origin]});alice=await register('Alice');bob=await register('Bob');outsider=await register('Outsider');
 });
 after(async()=>{if(app)await app.close();await pool.end();});
+
+test('a guest statement contains only the selected person’s live outstanding amounts',async()=>{
+  const f=await fixture(),unrelated=await command(f.ledger,'addMember',['Unrelated guest'],alice);
+  await command(f.ledger,'addExpense',[payload(f)],alice);
+  await command(f.ledger,'addExpense',[{...payload(f),title:'Private excursion',shares:{[unrelated]:10001}}],alice);
+  const route=`/api/ledgers/${f.ledger}/statement-links/${f.member}`;
+  const {token,link}=await good('POST',route,{},alice);
+  assert.ok(Date.parse(link.expiresAt)>Date.now());
+  const storage=await pool.query('SELECT token_hash FROM bs_statement_links WHERE link_id=$1',[link.id]);
+  assert.equal(storage.rows[0].token_hash,hash(token));
+  const response=await request('POST','/api/statement/view',{token});
+  assert.equal(response.statusCode,200);assert.equal(response.headers['cache-control'],'no-store');
+  assert.deepEqual(response.json(),{name:'Bob',currency:'CNY',pay:[{name:'Alice',amountCents:5000}],receive:[]});
+  const snapshot=await good('GET',`/api/ledgers/${f.ledger}`,undefined,alice);
+  assert.ok(!JSON.stringify(snapshot).includes(token)&&!JSON.stringify(snapshot).includes(link.id));
+  await command(f.ledger,'recordPayment',[{expenseId:snapshot.expenses.find(e=>e.title==='Dinner').id,fromMemberId:f.member,toMemberId:'owner',expectedVersion:1,expectedRemaining:5000,amountCents:5000,date:'2026-10-29'}],alice);
+  assert.deepEqual((await good('POST','/api/statement/view',{token})).pay,[]);
+});
+
+test('only the ledger owner or the selected member can manage a guest statement',async()=>{
+  const f=await fixture();await join(f);
+  const base=`/api/ledgers/${f.ledger}/statement-links/`,route=base+f.member;
+  assert.equal((await request('POST',route,{})).statusCode,401);
+  assert.equal((await request('POST',route,{},outsider)).statusCode,403);
+  assert.equal((await request('POST',base+'owner',{},bob)).statusCode,403);
+  const {link,token}=await good('POST',route,{},bob);
+  assert.deepEqual(await good('GET',route,undefined,alice),{link});
+  assert.equal((await request('POST',route,{},alice)).statusCode,409);
+  assert.equal((await request('POST',route+'/revoke',{linkId:link.id},outsider)).statusCode,403);
+  await good('POST',route+'/revoke',{linkId:link.id},alice);
+  assert.equal((await request('POST','/api/statement/view',{token})).statusCode,404);
+  assert.deepEqual(await good('GET',route,undefined,bob),{link:null});
+});
+
+test('expired guest links cannot be read and a late revoke cannot affect a replacement',async()=>{
+  const f=await fixture(),route=`/api/ledgers/${f.ledger}/statement-links/${f.member}`;
+  const first=await good('POST',route,{},alice);
+  await pool.query("UPDATE bs_statement_links SET expires_at=now()-interval '1 second' WHERE link_id=$1",[first.link.id]);
+  assert.equal((await request('POST','/api/statement/view',{token:first.token})).statusCode,404);
+  const next=await good('POST',route,{},alice);
+  await good('POST',route+'/revoke',{linkId:first.link.id},alice);
+  assert.equal((await request('POST','/api/statement/view',{token:next.token})).statusCode,200);
+  assert.equal((await request('POST','/api/statement/view',{token:first.token})).statusCode,404);
+});
 
 test('registration stores hashed passwords and opaque HttpOnly sessions',async()=>{
   const {rows}=await pool.query('SELECT password_hash,recovery_hash FROM bs_identities WHERE user_id=$1',[alice.uid]);

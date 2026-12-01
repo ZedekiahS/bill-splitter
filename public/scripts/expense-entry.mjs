@@ -9,6 +9,7 @@ import {completePercentages} from './percentage-entry.mjs';
 import {randomId} from './random-id.mjs';
 import {mountParticipantTools} from './participant-tools.mjs';
 import {continuationOptions,memberEntryMatch,assignItemMember} from './entry-context.mjs';
+import {mountExpenseFx} from './expense-fx.mjs';
 
 export function openExpenseEditor(context, options = {}) {
   const { snapshot, user, isOwner, openDialog, submitForm, errorSlot, formError, onSave, today } = context;
@@ -28,7 +29,7 @@ export function openExpenseEditor(context, options = {}) {
   const editing=Boolean(options.expenseId),financialLocked=editing&&(initial.refunds?.length||Object.values(initial.returned||{}).some(Boolean)||Object.values(initial.repaid||{}).some(value=>value>0));
   const availableMembers=recurring?s.members.filter(m=>Object.hasOwn(initial.shares,m.id)):s.members;
   const recovered=context.draft?.record?.form,continuation=options.continuation;
-  let sharingDetails,memberTools,saveDraft=()=>Promise.resolve(),draftComplete=false,attempt=context.draft?.record?.attempt||null;
+  let sharingDetails,memberTools,fxEditor,saveDraft=()=>Promise.resolve(),draftComplete=false,attempt=context.draft?.record?.attempt||null;
   let splitType=recovered?.splitType||continuation?.splitType||(initial.items?.length?'items':initial.shares?'amount':'equal'), amountDraftInitialized=recovered?.amountDraftInitialized??Boolean(initial.shares||continuation?.splitType==='amount');
   let manualAmount=recovered?.manualAmount??(recovered?.splitType==='items'?'':recovered?.fields?.amount??(initial.amountCents?amountText(initial.amountCents):''));
   let itemDrafts=recovered?.items||(initial.items || []).map(row=>({title:row.title,amount:amountText(row.amountCents),memberIds:[...row.memberIds],category:row.category||''}));
@@ -70,7 +71,17 @@ export function openExpenseEditor(context, options = {}) {
     for(const [selector,checked] of [['#participants-clear',false],['#participants-all',true]])$(selector)?.addEventListener('click',()=>{form.querySelectorAll('[name="participant"]').forEach(row=>row.checked=checked);preview();saveDraft();});
   }
 
-  form.querySelector('.split-choice').insertAdjacentHTML('beforeend',`<button type="button" class="chip" data-split="items" aria-pressed="false">${t('逐项分摊')}</button>`);
+  const splitChoices=form.querySelector('.split-choice');
+  splitChoices.insertAdjacentHTML('beforeend',`<button type="button" class="chip" data-split="items" aria-pressed="false">${t('逐项分摊')}</button>`);
+  let splitSummary;
+  if(!selfOnly()){
+    const details=document.createElement('details');
+    details.className='entry-split-method';
+    details.open=splitType!=='equal';
+    splitSummary=document.createElement('summary');
+    splitChoices.before(details);
+    details.append(splitSummary,splitChoices);
+  }
   const fields=form.querySelector('.entry-fields');
   fields.insertAdjacentHTML('beforeend',`<div id="item-fields" hidden><p class="form-hint">${t('每项单独选择参与人，条目金额自动汇总。')}</p><div id="item-list" class="item-list"></div><button type="button" class="button secondary" id="add-item">${t('添加条目')}</button></div>
     <details class="entry-extras" ${initial.note||editing?'open':''}><summary>${templateMode?t('备注'):t('备注与收据')}</summary><label class="form-field"><span class="field-label">${t('备注（选填）')}</span><textarea name="note" class="form-input" maxlength="1000" rows="3"></textarea></label>${templateMode?'':`<div class="receipt-dropzone" id="receipt-dropzone" tabindex="0" role="group" aria-label="${t('添加截图或收据')}"><label class="form-field"><span class="field-label">${t('添加截图或收据')}</span><input id="receipt-files" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple></label><p class="form-hint">${t('也可以拖入文件，或粘贴截图。')}</p><p class="form-hint">${t('最多 3 份。图片最大 10 MB，超过 2 MB 自动压缩；PDF 最大 2 MB。')}</p></div><div id="receipt-list" class="receipt-list"></div><p id="receipt-status" class="form-hint" role="status"></p>${editing?`<p class="form-hint">${t('移除的附件仍保留在操作历史中。')}</p>`:''}`}</details>`);
@@ -107,7 +118,12 @@ export function openExpenseEditor(context, options = {}) {
     if($('#entry-add-member')&&!addingMember)$('#entry-add-member').textContent=t(itemMode?'添加参与人':'添加并选择');
     $('#percent-fields').hidden=splitType!=='percent';$('#amount-fields').hidden=splitType!=='amount';$('#item-fields').hidden=!itemMode;
     form.querySelector('.participant-fieldset').hidden=itemMode;form.elements.amount.readOnly=itemMode||financialLocked;
-    form.querySelectorAll('[data-split]').forEach(button=>{button.classList.toggle('active',button.dataset.split===splitType);button.setAttribute('aria-pressed',String(button.dataset.split===splitType));});
+    splitChoices.querySelectorAll('[data-split]').forEach(button=>{
+      const active=button.dataset.split===splitType;
+      button.classList.toggle('active',active);
+      button.setAttribute('aria-pressed',String(active));
+      if(active&&splitSummary)splitSummary.textContent=`${t('分摊方式')} · ${button.textContent}`;
+    });
     if(itemMode&&!itemDrafts.length){itemDrafts=[{title:'',amount:'',memberIds:[...form.querySelectorAll('[name="participant"]:checked')].map(input=>input.value)}];renderItems();}
   }
   $('#add-item').addEventListener('click',()=>{itemDrafts=readItemDrafts();if(itemDrafts.length>=8)return;itemDrafts.push({title:'',amount:'',memberIds:[...form.querySelectorAll('[name="participant"]:checked')].map(input=>input.value)});renderItems();$('#item-list').lastElementChild.querySelector('input').focus();preview();saveDraft();});
@@ -210,9 +226,10 @@ export function openExpenseEditor(context, options = {}) {
   function calculate() {
     if(splitType==='items') {
       const result=itemizedShares(readItemDrafts().map(row=>({title:row.title,amountCents:parseMoney(row.amount),memberIds:row.memberIds,category:row.category||undefined})));
+      if(fxEditor?.active()&&fxEditor.amount()!==result.amountCents)throw new Error('条目合计必须等于换算后的记账金额。');
       return {amount:result.amountCents,shares:result.shares,ids:Object.keys(result.shares),items:result.items};
     }
-    const data=new FormData(form),amount=parseMoney(data.get('amount')),ids=[...form.querySelectorAll('[name="participant"]:checked')].map(input=>input.value);
+    const amount=fxEditor?.active()?fxEditor.amount():parseMoney(form.elements.amount.value),ids=[...form.querySelectorAll('[name="participant"]:checked')].map(input=>input.value);
     // Preserve a percentage bill's implicit payer remainder when only metadata changes.
     // An implicit payer remainder may sit outside the explicitly selected shares.
     if(editing&&splitType==='amount'&&amount===initial.amountCents&&form.elements.payer.value===initial.payerMemberId){
@@ -240,7 +257,9 @@ export function openExpenseEditor(context, options = {}) {
     const chosen=[...form.querySelectorAll('[name="participant"]:checked')].map(input=>input.value);
     memberTools?.updateCurrent();
     if($('#participant-count'))$('#participant-count').textContent=t('已选 {count} 人',{count:chosen.length});
-    if(splitType==='items') {try{form.elements.amount.value=amountText(calculate().amount);}catch{form.elements.amount.value='';}}
+    const fxActive=fxEditor?.active();
+    form.elements.amount.readOnly=Boolean(fxActive||splitType==='items'||financialLocked);
+    if(fxActive||splitType==='items') {try{form.elements.amount.value=amountText(fxActive?fxEditor.amount():calculate().amount);}catch{form.elements.amount.value='';}}
     form.querySelectorAll('[data-percent-member]').forEach(e=>{e.hidden=!chosen.includes(e.dataset.percentMember);e.querySelector('input').disabled=financialLocked||e.hidden||splitType!=='percent';});
     form.querySelectorAll('[data-amount-member]').forEach(e=>{e.hidden=!chosen.includes(e.dataset.amountMember);e.querySelector('input').disabled=financialLocked||e.hidden||splitType!=='amount';});
     form.querySelectorAll('[data-percent-result]').forEach(e=>{e.textContent='—';});
@@ -294,7 +313,6 @@ export function openExpenseEditor(context, options = {}) {
     }
     if(splitType!=='items')manualAmount=form.elements.amount.value;
     splitType=button.dataset.split;
-    form.querySelectorAll('[data-split]').forEach(b=>{b.classList.toggle('active',b===button);b.setAttribute('aria-pressed',String(b===button));});
     updateMode();$('#form-error').hidden=true;preview();saveDraft();
   }));
   if(!editing&&!templateMode&&!recurring)saveButton.insertAdjacentHTML('beforebegin',`<button type="submit" class="button secondary" name="continueEntry" value="yes">${t('保存并继续记')}</button>`);
@@ -305,6 +323,7 @@ export function openExpenseEditor(context, options = {}) {
     if(memberTools&&!memberTools.readyToSave()){if(sharingDetails)sharingDetails.open=true;return;}
     const {amount,shares,items=[]}=calculate();
     const payload={title:data.get('title').trim(),date:data.get('date')||today,amountCents:amount,payerMemberId:form.elements.payer.value,shares,items,category:data.get('category'),note:data.get('note').trim(),receipts};
+    if(fxEditor?.active())payload.fx=fxEditor.metadata(amount);
     if(editing){payload.expectedVersion=initial.version||1;payload.changeReason=data.get('changeReason');payload.receipts=receipts.map(file=>file.id?{id:file.id}:file);}
     if(templateMode){payload.frequency=data.get('frequency');payload.startDate=payload.frequency==='none'?null:data.get('startDate');}
     if(recurring){payload.sourceTemplateId=initial.id;payload.sourceDate=options.occurrence.date;}
@@ -328,6 +347,7 @@ export function openExpenseEditor(context, options = {}) {
     for(const attribute of ['data-percent','data-share-amount'])form.querySelectorAll(`[${attribute}]`).forEach(input=>{input.value=recovered[attribute]?.[input.getAttribute(attribute)]??'';});
     if(templateMode)form.elements.frequency.dispatchEvent(new Event('change'));
   }
+  fxEditor=mountExpenseFx({form,ledgerCurrency:s.ledger.currency,initial,editing,templateMode,recovered:recovered?.fxDraft,changed:()=>{preview();saveDraft();},lookup:context.lookupExchangeRate});
   updateMode();
   if(assignmentMember&&form.querySelector('.entry-member-add'))form.querySelector('.entry-member-add').open=true;
   if(financialLocked)form.querySelectorAll('[name="payer"],[name="participant"],[data-split],[data-percent],[data-share-amount],[data-item-title],[data-item-amount],[data-item-member],[data-remove-item],#add-item').forEach(input=>input.disabled=true);
@@ -379,7 +399,7 @@ export function openExpenseEditor(context, options = {}) {
     for(const selector of ['.participant-fieldset','.entry-member-add','.participant-shortcuts','.split-choice','#percent-fields','#amount-fields','#item-fields']){const node=form.querySelector(selector);if(node)sharingFields.append(node);}
     sharingDetails.open=!simpleSharing()||Boolean(recovered?.participantTools?.batchNames?.trim()||recovered?.participantTools?.groupName?.trim()||Object.keys(recovered?.participantTools?.groupEdits||{}).length);sharingDetails.addEventListener('toggle',updateSharing);updateSharing();
   }
-  const capture=()=>({splitType,manualAmount:splitType==='items'?manualAmount:form.elements.amount.value,assignmentMember,participantTools:memberTools?.capture(),percentEdited:[...percentEdited],amountDraftInitialized,items:readItemDrafts(),receipts,
+  const capture=()=>({splitType,manualAmount:splitType==='items'?manualAmount:form.elements.amount.value,assignmentMember,participantTools:memberTools?.capture(),percentEdited:[...percentEdited],amountDraftInitialized,items:readItemDrafts(),receipts,fxDraft:fxEditor?.capture?.(),
     fields:Object.fromEntries(['amount','title','category','payer','date','note','changeReason','frequency','startDate'].filter(name=>form.elements[name]).map(name=>[name,form.elements[name].value])),
     participants:[...form.querySelectorAll('[name="participant"]:checked')].map(input=>input.value),
     'data-percent':draftValues('data-percent'),'data-share-amount':draftValues('data-share-amount')});

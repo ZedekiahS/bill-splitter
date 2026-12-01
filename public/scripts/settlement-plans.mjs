@@ -31,5 +31,12 @@ export function paymentGroups(payments){
     if(!groups.has(key))groups.set(key,{...payment,id:key,entries:[]});
     groups.get(key).entries.push(payment);
   }
-  return [...groups.values()].map(row=>({...row,amountCents:sum(row.entries.map(p=>p.amountCents)),reversedBy:row.entries.every(p=>p.reversedBy)?row.entries[0].reversedBy:null}));
+  return [...groups.values()].map(row=>{
+    const reversedBy=row.entries.every(p=>p.reversedBy)?row.entries[0].reversedBy:null;
+    if(!row.netSettlement)return {...row,amountCents:sum(row.entries.map(p=>p.amountCents)),reversedBy};
+    const from=row.netFromMemberId;
+    return {...row,fromMemberId:from,toMemberId:from===row.fromMemberId?row.toMemberId:row.fromMemberId,
+      amountCents:sum(row.entries.map(p=>p.cashCents)),
+      offsetCents:sum(row.entries.filter(p=>p.fromMemberId!==from).map(p=>p.amountCents)),reversedBy};
+  });
 }

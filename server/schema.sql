@@ -51,3 +51,9 @@ CREATE TABLE IF NOT EXISTS bs_personal_budgets (
  amount_cents bigint CHECK (amount_cents BETWEEN 0 AND 9007199254740991),
  version integer NOT NULL CHECK (version > 0), PRIMARY KEY(user_id,month,currency)
 );
+
+CREATE TABLE IF NOT EXISTS bs_statement_links (
+  ledger_id uuid NOT NULL REFERENCES bs_ledgers(id) ON DELETE CASCADE,
+  member_id text NOT NULL, link_id uuid NOT NULL, token_hash text NOT NULL UNIQUE,
+  expires_at timestamptz NOT NULL, PRIMARY KEY(ledger_id, member_id)
+);

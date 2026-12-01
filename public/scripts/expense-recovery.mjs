@@ -47,5 +47,11 @@ export function resolveExpenseDraft(record,latest,groups,choices={}){
     }else if(group.key==='receipts')form.receipts=structuredClone(source.receipts);
     else form.fields[group.key]=source.fields[group.key];
   }
+  if(latest.fx){
+    // FX fixes the booked amount and purchase date throughout later corrections.
+    form.fields.date=latest.date;
+    form.fields.amount=amountText(latest.amountCents);
+    delete form.fxDraft;
+  }
   return {...record,attempt:null,form,title:form.fields.title,options:{...record.options,initial:structuredClone(latest)}};
 }

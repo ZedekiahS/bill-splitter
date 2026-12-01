@@ -28,7 +28,12 @@ function scheduledSync(f){
  f.context.scheduler=scheduler;vm.runInContext('autoSync=scheduler',f.context);scheduler.start();
  return {async poll(){assert.ok(task,'automatic sync must remain scheduled');const fn=task;task=null;await fn();},get delay(){return delay;},stop:()=>scheduler.stop()};
 }
-async function fixture(){
+async function fixture(today='2026-11-09'){
+ const timestamp=new Date(`${today}T12:00:00`).getTime();
+ class ReportDate extends Date {
+  constructor(...args){super(...(args.length ? args : [timestamp]));}
+  static now(){return timestamp;}
+ }
  const dom=new JSDOM(html,{url:'http://localhost/app.html#personal'}),w=dom.window;w.HTMLElement.prototype.scrollIntoView=()=>{};w.scrollTo=({top})=>{w.scrollY=top;};
  w.document.querySelector('.topbar-actions').insertAdjacentHTML('beforeend','<button data-action="ledger-options"></button>');
  let revision=1,reads=0;
@@ -37,11 +42,25 @@ async function fixture(){
  const add=(id,amount,date='2026-11-09')=>{snapshot.expenses.push({id,title:id,date,status:'active',payerMemberId:'other',amountCents:amount,category:'food',shares:{me:amount},repaid:{}});revision++;};
  add('first',1000);
  const store={currentUser:{uid:'me'},listUpdates:async()=>{reads++;return [{id:'a',revision}];},listLedgers:async()=>[structuredClone(ledger)],loadLedger:async()=>structuredClone(snapshot),personalConsumption:async()=>personalData([snapshot],'me')};
- const context=vm.createContext({createDialogLifecycle,refundMessages,expenseDebts,remainingBetween,refundedTotal,netExpenseAmount,URL,URLSearchParams,location:w.location,history:w.history,document:w.document,window:w,setTimeout:w.setTimeout.bind(w),clearTimeout:w.clearTimeout.bind(w),registerMessages,t,translateError,formatMoney,analyticsMessages,messages:{},featureMessages:{},accountMessages:{},categories,consumptionRows,mountConsumption,translatePage(){},calendarDate:()=> '2026-11-09',createDraftStore:()=>({}),store});
+ const context=vm.createContext({Date:ReportDate,createDialogLifecycle,refundMessages,expenseDebts,remainingBetween,refundedTotal,netExpenseAmount,URL,URLSearchParams,location:w.location,history:w.history,document:w.document,window:w,setTimeout:w.setTimeout.bind(w),clearTimeout:w.clearTimeout.bind(w),registerMessages,t,translateError,formatMoney,analyticsMessages,messages:{},featureMessages:{},accountMessages:{},categories,consumptionRows,mountConsumption,translatePage(){},calendarDate:()=>today,createDraftStore:()=>({}),store});
  vm.runInContext(source,context);vm.runInContext("state.store=store;state.starting=false;",context);
  await vm.runInContext('loadData()',context);await tick();
  return {dom,context,snapshot,add,touch:()=>revision++,get reads(){return reads;},sync:()=>vm.runInContext('syncChanges()',context),root:w.document};
 }
+test('the December report includes only December expenses until the period changes to all time',async()=>{
+ const f=await fixture('2026-12-01');
+ try{
+  const total=()=>f.root.querySelector('.report-total strong').textContent;
+  assert.equal(f.root.querySelector('[data-report-filter="period"]').value,'month');
+  assert.equal(total(),formatMoney(0));
+  f.add('december',2000,'2026-12-01');
+  await f.sync();
+  assert.equal(total(),formatMoney(2000));
+  const period=f.root.querySelector('[data-report-filter="period"]');
+  period.value='all';period.onchange();
+  assert.equal(total(),formatMoney(3000));
+ }finally{f.dom.window.close();}
+});
 test('committed category focus allows remote updates while retaining filter, focus and reading position',async()=>{
  const f=await fixture();try{
   let select=f.root.querySelector('[data-report-filter="category"]');select.value='food';select.onchange();select=f.root.querySelector('[data-report-filter="category"]');select.focus();f.dom.window.scrollY=420;

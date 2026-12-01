@@ -1,0 +1,3 @@
+legacy/
+.local/
+package-lock.json

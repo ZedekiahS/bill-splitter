@@ -2,11 +2,14 @@ import {nextBudget} from './personal-budget.mjs';
 import {projectData,personalData} from './expense-analytics.mjs';
 import { assertCents, remainingFor, remainingBetween, originalShares, effectiveRefunds, splitShares, validateDate, consumptionShares } from "./ledger-core.mjs";
 import {refundData} from './expense-refunds.mjs';
+import {normalizeFx} from './exchange-rate.mjs';
 import { validateExpenseExtras, normalizeSchedule, isScheduledDate, occurrenceId } from "./expense-features.mjs";
 import { expenseVersion, legacyHistory, ensureHistory, appendHistory } from './expense-history.mjs';
 import {randomId as newId} from './random-id.mjs';
 import {prepareMemberBatch,groupData,nameKey} from './participant-groups.mjs';
 import {repaymentPlan} from './settlement-plans.mjs';
+import {applyPayment} from './ledger-core.mjs';
+import {recordNet,reverseNet,withdrawNet} from './net-settlement-commands.mjs';
 import {calendarDate,timeZone} from './ledger-time.mjs';
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
@@ -40,8 +43,13 @@ function receiver(ledger, expense, payer, user) {
   if (ledger.ownerUid !== user.uid && payer?.uid !== user.uid) throw new Error("只有收款人或账本管理员可以确认或撤销记录。");
   if (expense.status !== "active") throw new Error("这笔费用已撤销。");
 }
-function expenseData(payload, members, uid, createdAt, previous=null) {
+function expenseData(payload, members, uid, createdAt, previous=null, ledgerCurrency) {
   const amountCents = assertCents(payload.amountCents);
+  const fx = normalizeFx(payload.fx === undefined ? previous?.fx : payload.fx, ledgerCurrency, payload.date, amountCents);
+  if (previous && (Boolean(fx) !== Boolean(previous.fx) ||
+      fx && (payload.date !== previous.date || Object.keys(fx).some(key => fx[key] !== previous.fx[key])))) {
+    throw new Error('已入账的原币金额、汇率和消费日期不能修改。');
+  }
   const payerMemberId = payload.payerMemberId;
   const shares = { ...payload.shares };
   if (!Object.hasOwn(members, payerMemberId)) throw new Error("请选择账本中的付款人。");
@@ -53,6 +61,7 @@ function expenseData(payload, members, uid, createdAt, previous=null) {
   if (total > BigInt(amountCents)) throw new Error("分摊金额不能超过总额。");
   return {
     title: text(payload.title, "费用名称"), date: validateDate(payload.date), amountCents, payerMemberId, shares,
+    ...(fx ? {fx} : {}),
     repaid: Object.fromEntries(entries.map(([id]) => [id, 0])), status: "active", createdByUid: uid,
     createdAt, lastPaymentId: null, reversedAt: null,
     ...validateExpenseExtras({ ...payload, amountCents, shares }),
@@ -95,13 +104,6 @@ function paymentData(expenseId, expense, payload, uid, createdAt) {
   return { expenseId, fromMemberId, toMemberId, amountCents,
     date: validateDate(payload.date || today()), note: String(payload.note || "").trim().slice(0, 300),
     type: "payment", reversesId: null, reversedBy: null, createdByUid: uid, createdAt };
-}
-function applyPayment(expense,payment,sign=1){
-  const returning=payment.fromMemberId===expense.payerMemberId,key=returning?payment.toMemberId:payment.fromMemberId;
-  const amounts=returning?(expense.returned||={}):expense.repaid;
-  const next=BigInt(amounts[key]||0)+BigInt(sign)*BigInt(payment.amountCents);
-  if(next<0n||next>BigInt(Number.MAX_SAFE_INTEGER))throw new Error('账本合计超出支持范围。');
-  amounts[key]=Number(next);
 }
 function requireInvite(invite) {
   if (!invite || invite.status !== "open" || expiryMillis(invite.expiresAt) <= Date.now()) throw new Error("邀请已失效、过期或被认领。");
@@ -220,7 +222,7 @@ export function createStateStore({read,mutate,user}) {
       });},
       async addExpense(id, payload) { return mutate((state, user, createdAt) => {
         const ledger = state.ledgers[id]; writable(ledger, user);
-        const data = expenseData(payload, state.members[id], user.uid, createdAt);
+        const data = expenseData(payload, state.members[id], user.uid, createdAt, null, ledger.currency);
         if (ledger.ownerUid !== user.uid && state.members[id][data.payerMemberId].uid !== user.uid) throw new Error("只能记录由自己垫付的费用。");
         requireSource(payload);
         const expenseId = newId();
@@ -246,7 +248,7 @@ export function createStateStore({read,mutate,user}) {
           if(file?.id){const versions=[previous,...(previous.history||[]).flatMap(event=>[event.before,event.after].filter(Boolean))];const old=versions.flatMap(version=>version.receipts||[]).find(row=>row.id===file.id);if(!old||retained.has(file.id))throw new Error('收据不属于这笔账单或已重复选择。');retained.add(file.id);return structuredClone(old);}
           return {...validateExpenseExtras({receipts:[file]}).receipts[0],id:newId()};
         });
-        const next=expenseData({...payload,receipts:[],sourceTemplateId:previous.sourceTemplateId,sourceDate:previous.sourceDate},state.members[id],previous.createdByUid,previous.createdAt,previous);
+        const next=expenseData({...payload,receipts:[],sourceTemplateId:previous.sourceTemplateId,sourceDate:previous.sourceDate},state.members[id],previous.createdByUid,previous.createdAt,previous,state.ledgers[id].currency);
         if(state.ledgers[id].ownerUid!==user.uid&&state.members[id][next.payerMemberId].uid!==user.uid)throw new Error('只能记录由自己垫付的费用。');
         next.receipts=receipts;
         if(previous.refunds?.some(r=>next.date>r.date))throw new Error('消费日期不能晚于已记录的退款日期。');
@@ -301,6 +303,15 @@ export function createStateStore({read,mutate,user}) {
         const reason=text(payload.reason,'撤销原因',300);r.status='reversed';r.reversedAt=at;r.reversedByUid=user.uid;r.reverseReason=reason;
         appendHistory(state,id,expenseId,user,at,{type:'refund-reversed',refundId:r.id,amountCents:r.amountCents,toMemberId:r.toMemberId,benefits:r.benefits,reason});
       });},
+      async recordNetSettlement(id,plan){return mutate((state,user,at)=>{
+        writable(state.ledgers[id],user);return recordNet(state,id,user,at,plan);
+      });},
+      async reverseNetSettlement(id,payload){return mutate((state,user,at)=>{
+        writable(state.ledgers[id],user);return reverseNet(state,id,user,at,payload);
+      });},
+      async withdrawNetSettlement(id,payload){return mutate((state,user)=>{
+        writable(state.ledgers[id],user);return withdrawNet(state,id,user,payload);
+      });},
       async recordPaymentBatch(id,payload) {return mutate((state,user,createdAt)=>{
         writable(state.ledgers[id],user);
         const expenses=rows(state.expenses[id]);
@@ -322,6 +333,7 @@ export function createStateStore({read,mutate,user}) {
       });},
       async reversePaymentBatch(id,batchId) {return mutate((state,user,createdAt)=>{
         const payments=Object.entries(state.payments[id]||{}).filter(([,p])=>p.batchId===batchId);
+        if(payments.some(([,p])=>p.netSettlement))throw new Error('请整笔撤销双向净额结算。');
         if(!payments.length||payments.some(([,p])=>p.type!=='payment'||p.reversedBy))throw new Error('这条还款记录不可再次撤销。');
         for(const [,p]of payments){const e=state.expenses[id][p.expenseId];receiver(state.ledgers[id],e,state.members[id][p.toMemberId],user);}
         const reversalBatchId=newId();

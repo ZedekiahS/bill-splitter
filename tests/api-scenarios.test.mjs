@@ -8,6 +8,7 @@ import {splitShares,memberBalances,settlementText,remainingFor} from '../public/
 import {itemizedShares,dueOccurrences} from '../public/scripts/expense-features.mjs';
 import {unzip} from './zip-helper.mjs';
 import {repaymentPlan} from '../public/scripts/settlement-plans.mjs';
+import {netSettlementPlan} from '../public/scripts/net-settlement.mjs';
 import {ledgerExport} from '../public/scripts/ledger-export.mjs';
 import {calendarDate} from '../public/scripts/ledger-time.mjs';
 import {createApiStore} from '../public/scripts/api-store.mjs';
@@ -48,7 +49,7 @@ const pdf=()=>{const bytes=Buffer.from('%PDF-1.4\nSynthetic scenario receipt\n%%
 
 before(async()=>{
   await migrate(pool);
-  await pool.query('TRUNCATE bs_personal_budgets,bs_requests,bs_receipts,bs_invites,bs_memberships,bs_ledgers,bs_sessions,bs_identities,bs_users,bs_auth_limits');
+  await pool.query('TRUNCATE bs_statement_links,bs_personal_budgets,bs_requests,bs_receipts,bs_invites,bs_memberships,bs_ledgers,bs_sessions,bs_identities,bs_users,bs_auth_limits');
   app=await buildApp({pool,origins:[origin]});base=await app.listen({host:'127.0.0.1',port:0});
   alice=await register('小周');bob=await register('小林');chen=await register('安安');outsider=await register('小林');
 });
@@ -83,6 +84,47 @@ test('one transfer settles multiple bills atomically with concurrency checks and
  const stale={...payload,amountCents:1000};stale.allocations=repaymentPlan(restored.expenses,stale);
  await command(alice,f.id,'recordPayment',[{expenseId:first,fromMemberId:f.b,amountCents:100}]);
  assert.equal((await post(alice,f.id,'recordPaymentBatch',[stale])).status,409);
+});
+
+test('bilateral net cash enforces receiver permissions, serializes replay, and restores both debts on reversal',async()=>{
+ const f=await trio();
+ await command(chen,f.id,'addExpense',[expense(f.c,{[f.b]:3000},3000)]);
+ await command(bob,f.id,'addExpense',[expense(f.b,{[f.c]:1000},1000)]);
+ const plan=netSettlementPlan((await consistent(f)).expenses,f.c,f.b);
+ assert.deepEqual([plan.fromMemberId,plan.toMemberId,plan.cashCents,plan.offsetCents],[f.b,f.c,2000,1000]);
+ assert.equal((await post(bob,f.id,'recordNetSettlement',[plan])).status,403);
+ assert.equal((await post(outsider,f.id,'recordNetSettlement',[plan])).status,403);
+ const key=randomUUID();
+ const [first,replay]=await Promise.all([1,2].map(()=>command(chen,f.id,'recordNetSettlement',[plan],key)));
+ assert.deepEqual(first,replay);assert.equal(first.status,'completed');
+ assert.equal((await post(alice,f.id,'recordNetSettlement',[plan])).status,409);
+ const s=await consistent(f);assert.equal(s.payments.length,2);
+ assert.ok(memberBalances(s).every(row=>row.balanceCents===0));
+ assert.equal((await post(bob,f.id,'reverseNetSettlement',[{batchId:first.id}])).status,403);
+ assert.equal((await post(alice,f.id,'reversePaymentBatch',[first.id])).status,400);
+ await command(chen,f.id,'reverseNetSettlement',[{batchId:first.id}]);
+ const restored=await consistent(f);
+ assert.equal(netSettlementPlan(restored.expenses,f.b,f.c).cashCents,2000);
+});
+
+test('equal offsets serialize two distinct approvals and never count simultaneous duplicate clicks as consent',async()=>{
+ const f=await trio();
+ await command(chen,f.id,'addExpense',[expense(f.c,{[f.b]:2000},2000)]);
+ await command(bob,f.id,'addExpense',[expense(f.b,{[f.c]:2000},2000)]);
+ const plan=netSettlementPlan((await consistent(f)).expenses,f.b,f.c);
+ const pending=await Promise.all([1,2].map(()=>command(bob,f.id,'recordNetSettlement',[plan])));
+ assert.deepEqual(pending[0],pending[1]);assert.equal(pending[0].status,'pending');
+ assert.equal((await consistent(f)).payments.length,0);
+ assert.equal((await post(chen,f.id,'withdrawNetSettlement',[{approvalId:pending[0].id}])).status,403);
+ await command(bob,f.id,'withdrawNetSettlement',[{approvalId:pending[0].id}]);
+ const results=await Promise.all([bob,chen].map(user=>command(user,f.id,'recordNetSettlement',[plan])));
+ assert.deepEqual(results.map(r=>r.status).sort(),['completed','pending']);
+ const completed=results.find(r=>r.status==='completed'),s=await consistent(f);
+ assert.equal(s.payments.length,2);
+ assert.ok(s.payments.every(p=>p.cashCents===0&&p.confirmedByUids.length===2));
+ const reversals=await Promise.all([bob,chen].map(user=>command(user,f.id,'reverseNetSettlement',[{batchId:completed.id}])));
+ assert.deepEqual(reversals.map(r=>r.status).sort(),['completed','pending']);
+ assert.equal(netSettlementPlan((await consistent(f)).expenses,f.b,f.c).offsetCents,2000);
 });
 
 test('inactive members retain old balances and access but cannot enter new expenses or active templates',async()=>{
@@ -978,4 +1020,53 @@ test('acceptance sample 3: partial 80 repayment then 300 and 150 refunds reverse
  await command(alice,f.id,'recordPayment',[{expenseId:bill,fromMemberId:f.c,amountCents:5000}]);
  const s=await consistent(f);assert.deepEqual(expenseDebts(s.expenses[0]),[]);assert.equal(netExpenseAmount(s.expenses[0]),15000);assert.equal(s.payments.length,3);
  for(const user of [alice,bob,chen]){const report=await good(user,'GET','/api/personal-consumption');assert.equal(report.rows.filter(r=>r.ledgerId===f.id).reduce((sum,r)=>sum+r.amountCents,0),5000);}
+});
+
+test('foreign expenses preserve the original quote across older clients, history and a restored backup',async()=>{
+ const id=await ledger();
+ const fx={currency:'USD',originalAmountCents:100,rate:'7.125',rateDate:'2026-11-06',source:'ECB'};
+ // The Saturday purchase uses Friday's quote. 100 original cents × 7.125 rounds to 713 ledger cents.
+ const purchase=expense('owner',{owner:713},713,{title:'Weekend fare',date:'2026-11-07',fx});
+ const rejected=await post(alice,id,'addExpense',[{...purchase,amountCents:712,shares:{owner:712}}]);
+ assert.equal(rejected.status,400);
+ assert.equal((await post(alice,id,'addExpense',[{...purchase,fx:{...fx,rateDate:'2026-11-08'}}])).status,400);
+ assert.equal((await snapshot(alice,id)).expenses.length,0);
+ const expenseId=await command(alice,id,'addExpense',[purchase]);
+ const read=async()=>(await snapshot(alice,id)).expenses.find(row=>row.id===expenseId);
+ const created=await read();
+ assert.equal(created.amountCents,713);assert.deepEqual(created.fx,fx);assert.deepEqual(created.history[0].after.fx,fx);
+
+ // A client that predates FX submits the saved ledger amount and omits fx entirely.
+ const olderEdit=expense('owner',{owner:713},713,{title:purchase.title,date:purchase.date,note:'Receipt checked',expectedVersion:created.version,changeReason:'Add note'});
+ await command(alice,id,'updateExpense',[expenseId,olderEdit]);
+ const corrected=await read();
+ assert.equal(corrected.note,olderEdit.note);assert.deepEqual(corrected.fx,fx);assert.equal(corrected.history.length,2);
+ for(const event of corrected.history)for(const version of [event.before,event.after].filter(Boolean)){
+  assert.deepEqual(version.fx,fx);assert.equal(version.amountCents,713);assert.equal(version.date,purchase.date);
+ }
+ const edit={...olderEdit,expectedVersion:corrected.version};
+ // Each alternative still converts to 713, isolating changes to immutable provenance.
+ for(const replacement of [null,{...fx,rate:'7.126'},{...fx,originalAmountCents:125,rate:'5.704'},
+  {...fx,currency:'GBP'},{...fx,rateDate:'2026-11-05'},{...fx,rateDate:purchase.date,source:'manual'}]){
+  assert.equal((await post(alice,id,'updateExpense',[expenseId,{...edit,fx:replacement}])).status,400);
+ }
+ assert.equal((await post(alice,id,'updateExpense',[expenseId,{...edit,date:'2026-11-08'}])).status,400);
+ const unchanged=await read();assert.deepEqual(unchanged,corrected);
+
+ const response=await fetch(base+`/api/ledgers/${id}/export`,{headers:{cookie:alice.cookie}});
+ assert.equal(response.status,200);
+ const bytes=Buffer.from(await response.arrayBuffer()),files=await unzip(bytes);
+ const exported=JSON.parse(files.get('ledger.json')),exportedBill=exported.expenses[0];
+ assert.deepEqual(exportedBill.fx,fx);
+ assert.deepEqual(exportedBill.history.map(event=>event.after.fx),[fx,fx]);
+ const csv=files.get('expenses.csv').toString();
+ assert.match(csv,/original_currency/);assert.match(csv,/7\.125/);assert.match(csv,/ECB/);
+ const imported=await good(alice,'POST','/api/ledger-import',{format:'zip',content:bytes.toString('base64'),memberId:'owner'});
+ const copy=(await snapshot(alice,imported)).expenses[0];
+ assert.deepEqual(copy.fx,fx);assert.equal(copy.amountCents,713);assert.equal(copy.note,olderEdit.note);
+ assert.deepEqual(copy.history[0].after.fx,fx);assert.deepEqual(copy.history[1].before.fx,fx);assert.deepEqual(copy.history[1].after.fx,fx);
+
+ const tampered=structuredClone(exported);
+ tampered.expenses[0].history[0].after.fx.rate='7.126';
+ assert.equal((await request(alice,'POST','/api/ledger-import/preview',{format:'json',content:JSON.stringify(tampered)})).status,400);
 });

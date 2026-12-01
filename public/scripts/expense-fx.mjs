@@ -1,0 +1,214 @@
+import { formatMoney, parseMoney } from './ledger-core.mjs';
+import { t } from './i18n.mjs';
+import {
+  convertToLedgerCents,
+  expenseCurrencies,
+  lookupExchangeRate,
+  normalizeFx,
+} from './exchange-rate.mjs';
+
+const escapeText = (value) =>
+  String(value ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
+const rateLabel = (fx) =>
+  t(fx.source === 'ECB' ? '欧洲央行参考汇率 · {date}' : '手动汇率 · {date}', { date: fx.rateDate });
+
+export function fxDetailsMarkup(expense, ledgerCurrency) {
+  if (!expense.fx) return '';
+  const fx = expense.fx;
+  return `<p class="form-hint">${t('原币金额')} · ${escapeText(formatMoney(fx.originalAmountCents, fx.currency))} (${escapeText(fx.currency)}) · 1 ${escapeText(fx.currency)} = ${escapeText(fx.rate)} ${escapeText(ledgerCurrency)} · ${escapeText(rateLabel(fx))}</p>`;
+}
+
+export function mountExpenseFx({
+  form,
+  ledgerCurrency,
+  initial,
+  editing,
+  templateMode,
+  recovered,
+  changed,
+  lookup = lookupExchangeRate,
+}) {
+  const ledgerInput = form.elements.amount,
+    dateInput = form.elements.date;
+  const amountField = ledgerInput.closest('label');
+  if (templateMode) {
+    if (initial.fx)
+      amountField.insertAdjacentHTML(
+        'afterend',
+        `<p class="form-hint">${t('模板以账本币种保存金额。记账时可按当日汇率填写外币。')}</p>`,
+      );
+    return;
+  }
+  if (editing) {
+    if (!initial.fx) return;
+    dateInput.value = initial.date;
+    dateInput.readOnly = true;
+    amountField.insertAdjacentHTML(
+      'afterend',
+      fxDetailsMarkup(initial, ledgerCurrency) +
+        `<p class="form-hint">${t('已入账的原币金额、汇率和账单日期保留原值。')}</p>`,
+    );
+    return { active: () => true, amount: () => initial.amountCents, metadata: () => initial.fx };
+  }
+  const currencyOptions = [
+    ledgerCurrency,
+    ...expenseCurrencies.filter((code) => code !== ledgerCurrency),
+  ]
+    .map((code) => `<option value="${escapeText(code)}">${escapeText(code)}</option>`)
+    .join('');
+  amountField.insertAdjacentHTML(
+    'afterend',
+    `<details class="entry-fx"><summary>${t('外币金额与汇率')}</summary>
+    <label class="form-field"><span>${t('付款币种')}</span><select class="form-select" name="fxCurrency">${currencyOptions}</select></label>
+    <div data-fx-fields hidden>
+      <label class="form-field"><span>${t('原币金额')}</span><input class="form-input" name="fxOriginal" inputmode="decimal"></label>
+      <label class="form-field"><span data-fx-rate-label></span><input class="form-input" name="fxRate" inputmode="decimal"></label>
+      <button type="button" class="text-link" data-fx-lookup>${t('按账单日期查询参考汇率')}</button>
+      <p class="form-hint" role="status" data-fx-status></p>
+      <p class="form-hint">${t('逐项和按金额分摊时，请用账本币种 {currency} 填写各项金额。', { currency: escapeText(ledgerCurrency) })}</p>
+    </div></details>`,
+  );
+  const panel = form.querySelector('.entry-fx');
+  const { fxCurrency: currency, fxOriginal: original, fxRate: rate } = form.elements;
+  const status = panel.querySelector('[data-fx-status]');
+  let source = recovered?.source || 'ECB',
+    rateDate = recovered?.rateDate || '';
+  let requestedDate = recovered?.requestedDate || '',
+    lookupSequence = 0;
+  let previousAmount = recovered?.previousAmount ?? ledgerInput.value;
+  let selectedCurrency = expenseCurrencies.includes(recovered?.currency)
+    ? recovered.currency
+    : ledgerCurrency;
+  const active = () => selectedCurrency !== ledgerCurrency;
+  function displayStatus() {
+    status.textContent = rateDate && rate.value ? rateLabel({ source, rateDate }) : '';
+  }
+  function displayFields() {
+    panel.querySelector('[data-fx-fields]').hidden = !active();
+    panel.querySelector('[data-fx-rate-label]').textContent = t('汇率：1 {from} 折合多少 {to}', {
+      from: currency.value,
+      to: ledgerCurrency,
+    });
+  }
+  async function requestRate(keepCurrent = false) {
+    const seq = ++lookupSequence;
+    const date = dateInput.value,
+      from = currency.value;
+    const previous =
+      keepCurrent && requestedDate === date && rateDate && rate.value
+        ? { rate: rate.value, rateDate, source }
+        : null;
+    requestedDate = date;
+    if (!previous) {
+      rateDate = '';
+      source = 'ECB';
+      rate.value = '';
+    }
+    status.textContent = date && active() ? t('正在查询参考汇率…') : '';
+    changed();
+    if (!date || !active()) return;
+    try {
+      const quote = await lookup({ date, from, to: ledgerCurrency });
+      if (
+        seq !== lookupSequence ||
+        !form.isConnected ||
+        date !== dateInput.value ||
+        from !== currency.value
+      )
+        return;
+      rate.value = quote.rate;
+      rateDate = quote.rateDate;
+      source = quote.source;
+      displayStatus();
+    } catch {
+      if (
+        seq !== lookupSequence ||
+        !form.isConnected ||
+        date !== dateInput.value ||
+        from !== currency.value
+      )
+        return;
+      if (previous) {
+        rate.value = previous.rate;
+        rateDate = previous.rateDate;
+        source = previous.source;
+        status.textContent = t('参考汇率暂不可用，已保留现有汇率。') + ' ' + rateLabel(previous);
+      } else status.textContent = t('参考汇率暂不可用。请手动填写，或稍后重试。');
+    }
+    changed();
+  }
+  currency.value = selectedCurrency;
+  original.value = recovered?.original || '';
+  rate.value = recovered?.rate || '';
+  panel.open = active();
+  displayFields();
+  displayStatus();
+  currency.addEventListener('change', () => {
+    if (!active()) previousAmount = ledgerInput.value;
+    selectedCurrency = currency.value;
+    displayFields();
+    if (active()) void requestRate();
+    else {
+      lookupSequence++;
+      rateDate = '';
+      requestedDate = '';
+      rate.value = '';
+      original.value = '';
+      ledgerInput.value = previousAmount;
+      displayStatus();
+      changed();
+    }
+  });
+  dateInput.addEventListener('change', () => {
+    if (active() && requestedDate !== dateInput.value) void requestRate();
+  });
+  rate.addEventListener('input', () => {
+    lookupSequence++;
+    source = 'manual';
+    requestedDate = dateInput.value;
+    rateDate = dateInput.value;
+    displayStatus();
+  });
+  panel.querySelector('[data-fx-lookup]').addEventListener('click', () => void requestRate(true));
+  // Resume an interrupted lookup only after the editor has finished restoring its draft.
+  if (active() && (!rate.value || requestedDate !== dateInput.value)) {
+    queueMicrotask(() => {
+      if (form.isConnected && active() && !lookupSequence) void requestRate();
+    });
+  }
+  function amount() {
+    if (!rate.value || !original.value || !rateDate || requestedDate !== dateInput.value)
+      throw new Error('请填写原币金额和汇率。');
+    return convertToLedgerCents(parseMoney(original.value), rate.value);
+  }
+  function metadata(cents) {
+    const fx = {
+      currency: currency.value,
+      originalAmountCents: parseMoney(original.value),
+      rate: rate.value,
+      rateDate,
+      source,
+    };
+    return normalizeFx(fx, ledgerCurrency, dateInput.value, cents);
+  }
+  return {
+    active,
+    amount,
+    metadata,
+    capture: () =>
+      active()
+        ? {
+            currency: currency.value,
+            original: original.value,
+            rate: rate.value,
+            rateDate,
+            source,
+            requestedDate,
+            previousAmount,
+          }
+        : undefined,
+  };
+}

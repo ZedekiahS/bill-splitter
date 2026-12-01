@@ -28,7 +28,9 @@ People sharing expenses. The current implementation targets friends, roommates a
 - New expense drafts support continuous participant entry and percentage remainder completion. Manually edited percentages are preserved; unedited participants split the remainder. Existing legacy drafts keep their explicit shares.
 - Template-derived and successive new-expense drafts are isolated. Stale correction drafts compare with the latest version and preserve independent edits; overlapping content is reviewed explicitly. Payment locks still apply.
 - New expense and repayment dates use the device calendar. Recurring due dates and schedule starts use the ledger time zone on both client and server. Existing ledgers default to Shanghai; new ledgers use the creator device time zone; stored dates stay literal.
-- Money uses integer cents. A ledger has one currency. No cross-currency balance aggregation.
+- Money uses integer cents. A ledger has one settlement currency. A foreign
+  expense retains its original amount, conversion rate, source and rate date.
+  Reports and repayments use the rounded amount in the ledger currency.
 - Saved-expense corrections require payer/owner permission and a reason. Effective repayments lock financial fields until reversed; metadata and receipts remain editable. Conflicting versions never silently overwrite.
 - Expense history preserves creation, corrections, payment confirmations and reversals with actors/times and attachment versions. Unknown legacy facts remain unknown. This is expense history, not a ledger-membership administration audit.
 - Up to three private attachments per expense, each stored at up to 2 MiB. Images up to 10 MiB can be compressed locally; no OCR or server-side original-image archive.
@@ -60,7 +62,7 @@ The user permits a new palette suitable for the use case. Future background cust
 - Expense lookup combines title/note search, member/role, inclusive dates and status. Member detail exposes paid/shared/received/repaid and gross outstanding amounts.
 - A real repayment can allocate to multiple expenses in oldest-date order. The receiver/owner confirms the displayed allocation; concurrent changes require fresh review. Reversal applies to the whole transfer. Opposite-direction debts are never silently netted.
 - Overview shows actionable local drafts, due periods and pending invitation claims only when present. Reissuing an invite revokes earlier links; declined/revoked/expired outcomes have recovery paths.
-- Joint payers, optional delegated payment entry, netting and OCR remain separately scoped enhancements rather than defects in the accepted three-stage repair plan.
+- Joint payers, optional delegated payment entry and OCR remain separately scoped enhancements.
 
 - Single-expense receipt confirmation checks the displayed recipient, expense version and outstanding amount. A changed direction or balance requires explicit review while preserving amount, date and note.
 - Quick outstanding and detailed status filters use one status value. New template drafts are isolated by their source expense, separate from an empty new template.
@@ -83,7 +85,11 @@ The user permits a new palette suitable for the use case. Future background cust
   or alter financial shares or repayments.
 - Project overview distinguishes total spending, my actual consumption, upfront
   payments and gross outstanding directions. Personal settlement statements contain
-  only my counterparties and source bills; no opposite-direction netting is performed.
+  only my counterparties and source bills. A revocable seven-day guest link
+  shows only the chosen member's amounts and counterparties. Explicit
+  bilateral settlements distinguish offset amounts from cash received. Either
+  the net recipient or the owner can confirm. Equal offsets require both
+  members' approval or the owner. Reversals use the same approval rules.
 - Project reports show daily/monthly/yearly trends, categories and member consumption;
   the global My spending view adds cross-ledger totals and project comparisons. Click
   a chart to inspect its contributing expenses. Consumption uses effective expenses,

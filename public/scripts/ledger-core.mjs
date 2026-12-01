@@ -4,6 +4,14 @@ export function assertCents(value, allowZero = false) {
   return value;
 }
 
+export function applyPayment(expense,payment,sign=1){
+  const returning=payment.fromMemberId===expense.payerMemberId,key=returning?payment.toMemberId:payment.fromMemberId;
+  const amounts=returning?(expense.returned||={}):expense.repaid;
+  const next=BigInt(amounts[key]||0)+BigInt(sign)*BigInt(payment.amountCents);
+  if(next<0n||next>BigInt(Number.MAX_SAFE_INTEGER))throw new Error('账本合计超出支持范围。');
+  amounts[key]=Number(next);
+}
+
 function decimalUnits(value) {
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(value).trim());
   if (!match) throw new Error("请输入最多两位小数的有效数字。");
@@ -140,8 +148,9 @@ export function memberBalances({ members, expenses, payments }) {
   }
   for (const payment of payments) {
     if (payment.type !== "payment" || payment.reversedBy || !active.has(payment.expenseId)) continue;
-    add(payment.fromMemberId, "repaidCents", payment.amountCents);
-    add(payment.toMemberId, "receivedCents", payment.amountCents);
+    const cash=payment.netSettlement?payment.cashCents:payment.amountCents;
+    add(payment.fromMemberId, "repaidCents", cash);
+    add(payment.toMemberId, "receivedCents", cash);
   }
   for (const row of result.values()) {
     const balance = BigInt(row.paidCents) - (refunds.get(row.memberId)||0n) - BigInt(row.shareCents) + BigInt(row.repaidCents) - BigInt(row.receivedCents);

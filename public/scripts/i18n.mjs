@@ -3,6 +3,11 @@ let language = 'zh-CN';
 try { if (globalThis.localStorage?.getItem(STORAGE_KEY) === 'en') language = 'en'; } catch {}
 
 const messages = Object.assign(Object.create(null), {
+  '双向净额结算':'Bilateral net settlement','撤销双向净额结算':'Reversed net settlement',
+  '抵扣 {offset}，实际转账 {cash}':'Offset {offset}, actual transfer {cash}',
+  '当前账号不能确认这笔净额结算。':'This account cannot confirm this net settlement.',
+  '请整笔撤销双向净额结算。':'Reverse the entire net settlement.',
+  '请选择要撤销的双向净额结算。':'Select a net settlement to reverse.',
   'Bill Splitter · 共同账本': 'Bill Splitter · Shared ledgers',
   '跳到主要内容': 'Skip to content', '一起记，轻松分。': 'Keep track. Share fairly.',
   '主导航': 'Main navigation', '移动导航': 'Mobile navigation', '我的账本': 'My ledgers',
