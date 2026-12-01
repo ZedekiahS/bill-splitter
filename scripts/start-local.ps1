@@ -82,8 +82,19 @@ try {
         }
     }
 
-    & $node --env-file=.env server/migrate.mjs
-    if ($LASTEXITCODE -ne 0) { throw 'Database migration failed.' }
+    $needsMigration = $true
+    if ($existing -and $health.revision -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$') {
+        # A running, managed service already has the schema for its commit.
+        $null = git rev-parse --verify --quiet "$($health.revision)^{commit}"
+        if ($LASTEXITCODE -eq 0) {
+            git diff --quiet $health.revision $revision -- server/schema.sql server/migrate.mjs server/database.mjs
+            $needsMigration = $LASTEXITCODE -ne 0
+        }
+    }
+    if ($needsMigration) {
+        & $node --env-file=.env server/migrate.mjs
+        if ($LASTEXITCODE -ne 0) { throw 'Database migration failed.' }
+    }
     if ($existing) {
         if ($existing.HasExited -or (Get-ListenerId) -ne $listenerId) { throw 'The listener changed during startup.' }
         $existing.Kill()
@@ -92,11 +103,11 @@ try {
 
     $env:PORT = "$port"
     $env:HOST = '127.0.0.1'
-    $child = Start-Process -FilePath $node -ArgumentList $arguments -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $localDir 'web.log') -RedirectStandardError (Join-Path $localDir 'web-error.log')
+    $child = Start-Process -FilePath $node -ArgumentList $arguments -WorkingDirectory $root -WindowStyle Hidden -PassThru
     try {
         $deadline = [DateTime]::UtcNow.AddSeconds(15)
         do {
-            if ($child.HasExited) { throw 'Startup failed. Check .local/web-error.log.' }
+            if ($child.HasExited) { throw "The web service exited during startup (code $($child.ExitCode))." }
             try { $health = Get-Health } catch { $health = $null }
             if ($health -and $health.ok -eq $true) { break }
             Start-Sleep -Milliseconds 250
