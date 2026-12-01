@@ -90,3 +90,8 @@ JSON 和完整 ZIP 保留这些组合；恢复时为组合与成员重新分配�
 - 新版本支持无退款的旧备份；含退款的备份应由支持退款的版本恢复，旧应用不保证可读。
 
 个人月度预算为账号私有设置，不属于共同账本，不包含在任何账本 CSV、JSON 或 ZIP 中。完整服务器数据库备份应包含 `bs_personal_budgets` 表。
+## 外币实际扣款
+
+已核对的外币账单保留原始 `amountCents`、`fx` 和分摊，另外保存 `fxPosting.amountCents`（账本币实际总扣款）。`fxPosting.memberOrder` 保存余数相等时的分配顺序，导入后成员 ID 会随账本重映射。未登记实际扣款的旧账继续使用原金额。
+
+每次登记在操作历史中保存 `fx-posted`、调整前后的账本币金额、原因、操作者和时间。退款记录中的可选 `postingBasisCents` 表示该退款登记时的实际扣款。恢复按该金额验证历史退款，再核对当前有效退款及真实转账。费用 CSV 的 `posted_amount_cents` 和操作历史 CSV 的 `previous_charge_cents`、`posted_charge_cents` 保留这些金额。

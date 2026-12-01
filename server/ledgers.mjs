@@ -6,13 +6,17 @@ import { randomUUID } from 'node:crypto';
 import { createStateStore } from '../public/scripts/ledger-domain.mjs';
 import { receiptBlob } from '../public/scripts/receipt-files.mjs';
 import { transaction } from './database.mjs';
+import {departedStatements} from '../public/scripts/ledger-membership.mjs';
 import { HttpError,hash } from './auth.mjs';
 import {readImport,restoreState} from './ledger-import.mjs';
 export const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 function id(value){if(!uuid(value))throw new HttpError(400,'请求内容无效，请刷新后重试。');return value;}
 function engine(state,user){return createStateStore({user,read:()=>state,mutate:fn=>fn(state,user,new Date().toISOString())});}
-const commandNames=new Set(['updateProject','setAnalyticsInclusion','setLedgerTimeZone','setMemberStatus','revokeInvite','rejectClaim','setLedgerStatus','renameMember','removeMember','addMember','addMembers','saveParticipantGroup','deleteParticipantGroup','addExpense','updateExpense','saveTemplate','setTemplateStatus','skipOccurrence','recordRefund','reverseRefund','recordNetSettlement','reverseNetSettlement','withdrawNetSettlement','recordPaymentBatch','reversePaymentBatch','recordPayment','reversePayment','reverseExpense','createInvite']);
+const commandNames=new Set(['updateProject','setAnalyticsInclusion','setLedgerTimeZone','setMemberStatus','transferOwnership','leaveLedger','revokeInvite','rejectClaim','setLedgerStatus','renameMember','removeMember','addMember','addMembers','saveParticipantGroup','deleteParticipantGroup','addExpense','updateExpense','saveTemplate','setTemplateStatus','skipOccurrence','postFxCharge','recordRefund','reverseRefund','recordNetSettlement','reverseNetSettlement','withdrawNetSettlement','recordPaymentBatch','reversePaymentBatch','recordPayment','reversePayment','reverseExpense','createInvite']);
 const empty=()=>({ledgers:{},members:{},expenses:{},payments:{},templates:{},occurrences:{},invites:{},claims:{}});
+// The membership index also locates a former member's private settlement statement.
+const currentMembership = `JOIN bs_memberships m ON m.ledger_id=l.id
+  AND (l.body->'ledgers'->(l.id::text)->'memberUids') ? (m.user_id::text)`;
 
 export function ledgerService(pool){
   async function load(client,ledgerId,user,{lock=false,invite=false}={}){
@@ -34,7 +38,7 @@ export function ledgerService(pool){
         version.receipts[index]=stored;savedFiles.set(receiptId,stored);
       }
     }
-    await client.query('UPDATE bs_ledgers SET body=$2,updated_at=now(),revision=revision+1 WHERE id=$1',[ledgerId,state]);
+    await client.query('UPDATE bs_ledgers SET body=$2,owner_id=$3,updated_at=now(),revision=revision+1 WHERE id=$1',[ledgerId,state,state.ledgers[ledgerId].ownerUid]);
     for(const uid of state.ledgers[ledgerId].memberUids)await client.query('INSERT INTO bs_memberships(ledger_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[ledgerId,uid]);
     for(const token of Object.keys(state.invites))await client.query('INSERT INTO bs_invites(id,ledger_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[token,ledgerId]);
   }
@@ -82,9 +86,14 @@ export function ledgerService(pool){
       await client.query('INSERT INTO bs_ledgers(id,owner_id,body) VALUES($1,$2,$3)',[ledgerId,user.uid,state]);
       await save(client,ledgerId,state);return ledgerId;
     });},
-    async personalConsumption(user){const {rows}=await pool.query('SELECT l.body FROM bs_ledgers l JOIN bs_memberships m ON m.ledger_id=l.id WHERE m.user_id=$1',[user.uid]);const snapshots=await Promise.all(rows.map(({body})=>engine(body,user).loadLedger(Object.keys(body.ledgers)[0])));return {...personalData(snapshots,user.uid),budgets:await budgets(user)};},
-    async updates(user){const {rows}=await pool.query('SELECT l.id,l.revision::text AS revision FROM bs_ledgers l JOIN bs_memberships m ON m.ledger_id=l.id WHERE m.user_id=$1 ORDER BY l.id',[user.uid]);const privateRows=await budgets(user);if(privateRows.length)rows.push({id:'personal-budgets',revision:JSON.stringify(privateRows)});return rows;},
-    async list(user){const {rows}=await pool.query('SELECT l.id,l.body->\'ledgers\'->l.id::text AS ledger FROM bs_ledgers l JOIN bs_memberships m ON m.ledger_id=l.id WHERE m.user_id=$1 ORDER BY l.updated_at DESC',[user.uid]);return rows.map(row=>({...row.ledger,id:row.id}));},
+    async personalConsumption(user){const {rows}=await pool.query(`SELECT l.body FROM bs_ledgers l ${currentMembership} WHERE m.user_id=$1`,[user.uid]);const snapshots=await Promise.all(rows.map(({body})=>engine(body,user).loadLedger(Object.keys(body.ledgers)[0])));return {...personalData(snapshots,user.uid),budgets:await budgets(user)};},
+    async updates(user){const {rows}=await pool.query(`SELECT l.id,l.revision::text AS revision FROM bs_ledgers l ${currentMembership} WHERE m.user_id=$1 ORDER BY l.id`,[user.uid]);const privateRows=await budgets(user);if(privateRows.length)rows.push({id:'personal-budgets',revision:JSON.stringify(privateRows)});return rows;},
+    async list(user){const {rows}=await pool.query(`SELECT l.id,l.body->'ledgers'->l.id::text AS ledger FROM bs_ledgers l ${currentMembership} WHERE m.user_id=$1 ORDER BY l.updated_at DESC`,[user.uid]);return rows.map(row=>({...row.ledger,id:row.id}));},
+    async departedStatements(user){
+      const {rows}=await pool.query(`SELECT l.id,l.body FROM bs_ledgers l JOIN bs_memberships m ON m.ledger_id=l.id
+        WHERE m.user_id=$1 AND l.body ? 'departures' ORDER BY l.id`,[user.uid]);
+      return rows.flatMap(({id,body})=>departedStatements(body,id,user.uid));
+    },
     async get(user,ledgerId){const state=await load(pool,ledgerId,user);return engine(state,user).loadLedger(ledgerId);},
     async create(user,payload,key){return write(user,key,'create',payload,async client=>{
       const state=empty(),ledgerId=await engine(state,user).createLedger({...payload,ownerName:user.displayName});
@@ -96,6 +105,7 @@ export function ledgerService(pool){
       return write(user,key,ledgerId,body,async client=>{
         const state=await load(client,ledgerId,user,{lock:true});
         const result=await engine(state,user)[body.type](ledgerId,...body.args);
+        if(body.type==='leaveLedger')await client.query('DELETE FROM bs_statement_links WHERE ledger_id=$1 AND member_id=$2',[ledgerId,result]);
         await save(client,ledgerId,state);return result;
       });
     },
@@ -110,7 +120,7 @@ export function ledgerService(pool){
     },
     async receipt(user,ledgerId,receiptId){
       id(ledgerId);id(receiptId);
-      const {rows}=await pool.query(`SELECT r.name,r.mime,r.bytes FROM bs_receipts r JOIN bs_memberships m ON m.ledger_id=r.ledger_id WHERE r.id=$1 AND r.ledger_id=$2 AND m.user_id=$3`,[receiptId,ledgerId,user.uid]);
+      const {rows}=await pool.query(`SELECT r.name,r.mime,r.bytes FROM bs_receipts r JOIN bs_ledgers l ON l.id=r.ledger_id ${currentMembership} WHERE r.id=$1 AND r.ledger_id=$2 AND m.user_id=$3`,[receiptId,ledgerId,user.uid]);
       if(!rows.length)throw new HttpError(403,'暂时没有访问权限。请确认已加入账本，再刷新重试。');return rows[0];
     },
   };

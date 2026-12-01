@@ -37,7 +37,8 @@ export function createApiStore(user){
   store.savePersonalBudget=(payload,key)=>apiRequest('/api/personal-budget',{method:'POST',body:payload,idempotencyKey:key});
   store.personalConsumption=()=>apiRequest('/api/personal-consumption');
   store.listUpdates=()=>apiRequest('/api/ledger-updates');
-  for(const type of ['updateProject','setAnalyticsInclusion','setLedgerTimeZone','setMemberStatus','revokeInvite','rejectClaim','setLedgerStatus','renameMember','removeMember','addMember','addMembers','saveParticipantGroup','deleteParticipantGroup','addExpense','updateExpense','saveTemplate','setTemplateStatus','skipOccurrence','recordRefund','reverseRefund','recordNetSettlement','reverseNetSettlement','withdrawNetSettlement','recordPaymentBatch','reversePaymentBatch','recordPayment','reversePayment','reverseExpense','createInvite']){
+  store.departedStatements=()=>apiRequest('/api/departed-statements');
+  for(const type of ['updateProject','setAnalyticsInclusion','setLedgerTimeZone','setMemberStatus','transferOwnership','leaveLedger','revokeInvite','rejectClaim','setLedgerStatus','renameMember','removeMember','addMember','addMembers','saveParticipantGroup','deleteParticipantGroup','addExpense','updateExpense','saveTemplate','setTemplateStatus','skipOccurrence','postFxCharge','recordRefund','reverseRefund','recordNetSettlement','reverseNetSettlement','withdrawNetSettlement','recordPaymentBatch','reversePaymentBatch','recordPayment','reversePayment','reverseExpense','createInvite']){
     store[type]=(id,...args)=>post(`/api/ledgers/${encodeURIComponent(id)}/commands`,{type,args});
   }
   return store;

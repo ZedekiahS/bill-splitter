@@ -70,12 +70,19 @@ export function restoreState({data,files},user,{memberId,title}={}){
   if(!attachmentMap.has(file.path))attachmentMap.set(file.path,{id:randomUUID(),name:file.name,type:file.type,size:file.size,...(bytes.importPath?{importPath:bytes.importPath}:{dataUrl:`data:${file.type};base64,${bytes.toString('base64')}`})});
   const result=attachmentMap.get(file.path);if(file.name!==result.name||file.type!==result.type)invalid();return {...result};
  });}
- function version(e){
+ function version(e,postingAmounts){
   const shares=Object.fromEntries(Object.entries(e.shares||{}).map(([key,value])=>[mapped(memberMap,key),value]));
   const items=list(e.items||[],8).map(row=>({...row,memberIds:list(row.memberIds,50).map(key=>mapped(memberMap,key))}));
   const payload={title:e.title,date:e.date,amountCents:e.amountCents,payerMemberId:mapped(memberMap,e.payerMemberId),shares,items,category:e.category,note:e.note,receipts:receipts(e.receipts)};
   const activeMembers=Object.fromEntries(Object.entries(state.members[id]).map(([key,m])=>[key,{...m,status:'active'}]));
   const result=expenseData({...payload,fx:e.fx,receipts:[]},activeMembers,user.uid,now,null,currency);result.receipts=payload.receipts;
+  if(e.fxPosting!=null){
+   if(!result.fx||!postingAmounts?.has(e.fxPosting.amountCents))invalid();
+   const memberOrder=list(e.fxPosting.memberOrder,51).map(key=>mapped(memberMap,key));
+   const original=originalShares(result);
+   if(memberOrder.length!==Object.keys(original).length||new Set(memberOrder).size!==memberOrder.length||memberOrder.some(key=>!Object.hasOwn(original,key)))invalid();
+   result.fxPosting={amountCents:assertCents(e.fxPosting.amountCents,true),memberOrder};
+  }
   if(!['active','reversed'].includes(e.status))invalid();result.status=e.status;
   if(e.returned){result.returned=Object.fromEntries(Object.entries(e.returned).map(([key,value])=>{const member=mapped(memberMap,key);if(member===result.payerMemberId||!Object.hasOwn(originalShares(result),member))invalid();return [member,assertCents(value,true)];}));}
   // Refund/transfer reversals can legitimately leave a member overpaid. Validate
@@ -85,29 +92,44 @@ export function restoreState({data,files},user,{memberId,title}={}){
    const ids=new Set();result.refunds=list(e.refunds).map(r=>{
     const rid=mapped(refundMap,r.id);if(ids.has(rid)||!['active','reversed'].includes(r.status))invalid();ids.add(rid);
     const benefits=Object.fromEntries(Object.entries(r.benefits||{}).map(([key,v])=>[mapped(memberMap,key),v]));
-    const clean=refundData({...result,status:'active',refunds:[]},{...r,toMemberId:mapped(memberMap,r.toMemberId),benefits});
+    const basis={...result,status:'active',refunds:[]};
+    if(r.postingBasisCents==null)delete basis.fxPosting;
+    else {
+     if(!result.fxPosting||!postingAmounts.has(r.postingBasisCents))invalid();
+     basis.fxPosting={...result.fxPosting,amountCents:assertCents(r.postingBasisCents)};
+    }
+    const clean=refundData(basis,{...r,toMemberId:mapped(memberMap,r.toMemberId),benefits});
     const allocations=list(r.allocations,400).map(row=>({itemIndex:row.itemIndex,memberId:mapped(memberMap,row.memberId),amountCents:assertCents(row.amountCents)}));
-    const sums={},keys=new Set(),pieces=expensePieces({...result,refunds:[]});
+    const sums={},keys=new Set(),pieces=expensePieces(basis);
     for(const row of allocations){const key=JSON.stringify([row.itemIndex,row.memberId]),piece=pieces.find(p=>p.itemIndex===row.itemIndex);if(keys.has(key)||!piece||row.amountCents>(piece.shares[row.memberId]||0)||clean.itemIndex!==null&&row.itemIndex!==clean.itemIndex)invalid();keys.add(key);sums[row.memberId]=(sums[row.memberId]||0)+row.amountCents;}
     if(Object.keys(sums).some(key=>!Object.hasOwn(benefits,key))||Object.entries(benefits).some(([key,v])=>(sums[key]||0)!==v))invalid();
     return {...clean,id:rid,allocations,status:r.status,createdByUid:actor(r.createdByUid),createdAt:instant(r.createdAt),...(r.status==='reversed'?{reversedAt:instant(r.reversedAt),reversedByUid:actor(r.reversedByUid),reverseReason:text(r.reverseReason,'撤销原因',300)}:{})};
    });
    expensePieces(result);if(result.status==='reversed'&&effectiveRefunds(result).length)invalid();
   }
-  if(Object.values(result.returned||{}).some(Boolean)&&(!result.refunds?.length||result.status==='reversed'))invalid();
+  if(Object.values(result.returned||{}).some(Boolean)&&(!result.refunds?.length&&!result.fxPosting||result.status==='reversed'))invalid();
   return result;
  }
  const batch=id=>{if(!id)return null;if(typeof id!=='string')invalid();if(!batchMap.has(id))batchMap.set(id,randomUUID());return batchMap.get(id);};
  for(const e of expenses){
-  const result=version(e);if(!Number.isSafeInteger(e.version||1)||(e.version||1)<1)invalid();
+  const postings=list(e.history||[]).filter(event=>event.type==='fx-posted');
+  const postingAmounts=new Set();
+  let previous=e.amountCents;
+  for(const event of postings){
+   if(!e.fx||event.previousCents!==previous||typeof event.reason!=='string'||!event.reason.trim()||event.reason.length>300)invalid();
+   previous=assertCents(event.postedCents,true);
+   postingAmounts.add(previous);
+  }
+  if(Boolean(e.fxPosting)!==Boolean(postings.length)||e.fxPosting&&previous!==e.fxPosting.amountCents)invalid();
+  const result=version(e,postingAmounts);if(!Number.isSafeInteger(e.version||1)||(e.version||1)<1)invalid();
   Object.assign(result,{createdByUid:actor(e.createdByUid),createdAt:instant(e.createdAt),version:e.version||1,updatedAt:e.updatedAt?instant(e.updatedAt):null,reversedAt:e.reversedAt?instant(e.reversedAt):null,lastPaymentId:mapped(paymentMap,e.lastPaymentId,true),sourceTemplateId:mapped(templateMap,e.sourceTemplateId,true),sourceDate:e.sourceDate?validateDate(e.sourceDate):null});
   result.history=list(e.history||[]).map(h=>{
-   if(!['created','updated','payment','payment-reversed','reversed','refund','refund-reversed'].includes(h.type))invalid();
+   if(!['created','updated','payment','payment-reversed','reversed','refund','refund-reversed','fx-posted'].includes(h.type))invalid();
    const row={id:randomUUID(),type:h.type,actorUid:actor(h.actorUid),actorName:h.actorName==null?null:text(h.actorName,'成员名字',120),at:instant(h.at)};
    for(const key of ['reason','note'])if(h[key]!=null){if(typeof h[key]!=='string'||h[key].length>1000)invalid();row[key]=h[key];}
    if(h.type==='updated'&&(!h.before||!h.after)||h.before&&!h.after)invalid();
    for(const key of ['before','after'])if(h[key]){
-     row[key]=expenseVersion(version(h[key]));
+     row[key]=expenseVersion(version(h[key],postingAmounts));
      if(JSON.stringify(row[key].fx)!==JSON.stringify(result.fx)||result.fx&&row[key].date!==result.date)invalid();
    }
    for(const key of ['fromMemberId','toMemberId'])if(h[key])row[key]=mapped(memberMap,h[key]);
@@ -116,6 +138,7 @@ export function restoreState({data,files},user,{memberId,title}={}){
    if(h.refundId){if(!e.refunds?.some(r=>r.id===h.refundId))invalid();row.refundId=mapped(refundMap,h.refundId);}
    if(h.benefits)row.benefits=Object.fromEntries(Object.entries(h.benefits).map(([key,v])=>[mapped(memberMap,key),assertCents(v,true)]));
    if(h.date)row.date=validateDate(h.date);
+   if(h.type==='fx-posted'){row.previousCents=h.previousCents;row.postedCents=h.postedCents;}
    return row;
   });state.expenses[id][expenseMap.get(e.id)]=result;
  }
@@ -143,7 +166,7 @@ export function restoreState({data,files},user,{memberId,title}={}){
   }else if(p.reversedBy){if(state.payments[id][p.reversedBy]?.type!=='reversal'||state.payments[id][p.reversedBy]?.reversesId!==key)invalid();}
   else{
    const e=state.expenses[id][p.expenseId],isReturn=p.fromMemberId===e.payerMemberId,member=isReturn?p.toMemberId:p.fromMemberId;
-   if(e.status!=='active'||p.fromMemberId===p.toMemberId||!Object.hasOwn(originalShares(e),member)||!isReturn&&e.payerMemberId!==p.toMemberId||isReturn&&!e.refunds?.length)invalid();
+   if(e.status!=='active'||p.fromMemberId===p.toMemberId||!Object.hasOwn(originalShares(e),member)||!isReturn&&e.payerMemberId!==p.toMemberId||isReturn&&!e.refunds?.length&&!e.fxPosting)invalid();
    const token=p.expenseId+':'+member,map=isReturn?returned:paid;map.set(token,(map.get(token)||0n)+BigInt(p.amountCents));
   }
  }

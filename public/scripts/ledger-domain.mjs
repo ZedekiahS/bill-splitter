@@ -1,7 +1,8 @@
 import {nextBudget} from './personal-budget.mjs';
 import {projectData,personalData} from './expense-analytics.mjs';
-import { assertCents, remainingFor, remainingBetween, originalShares, effectiveRefunds, splitShares, validateDate, consumptionShares } from "./ledger-core.mjs";
+import { assertCents, remainingFor, remainingBetween, originalShares, effectiveRefunds, splitShares, validateDate, consumptionShares, previewFxPosting } from "./ledger-core.mjs";
 import {refundData} from './expense-refunds.mjs';
+import {grossExpenseAmount} from './fx-posting.mjs';
 import {normalizeFx} from './exchange-rate.mjs';
 import { validateExpenseExtras, normalizeSchedule, isScheduledDate, occurrenceId } from "./expense-features.mjs";
 import { expenseVersion, legacyHistory, ensureHistory, appendHistory } from './expense-history.mjs';
@@ -11,6 +12,7 @@ import {repaymentPlan} from './settlement-plans.mjs';
 import {applyPayment} from './ledger-core.mjs';
 import {recordNet,reverseNet,withdrawNet} from './net-settlement-commands.mjs';
 import {calendarDate,timeZone} from './ledger-time.mjs';
+import {transferOwnership,leaveLedger,departedStatements} from './ledger-membership.mjs';
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
 const withId = (id, value) => ({ ...value, id });
@@ -28,7 +30,7 @@ function readable(ledger, user) {
   if (!ledger || !ledger.memberUids.includes(user.uid)) throw new Error("你还不是该账本成员。认领申请须由管理员批准。");
 }
 function requireActive(ledger) {
-  if(ledger.status==="archived")throw new Error("账本已归档，请由创建者恢复后再修改。");
+  if(ledger.status==="archived")throw new Error("账本已归档，请由管理员恢复后再修改。");
 }
 function writable(ledger, user) {
   readable(ledger,user);
@@ -134,6 +136,9 @@ export function createStateStore({read,mutate,user}) {
       async setAnalyticsInclusion(id,included){return mutate((state,user)=>{const ledger=state.ledgers[id];readable(ledger,user);if(typeof included!=='boolean')throw new Error('统计范围无效。');(ledger.analyticsInclusions||={})[user.uid]=included;});},
       async updateProject(id,payload){return mutate((state,user,at)=>{const ledger=state.ledgers[id];owner(ledger,user);if(payload.expectedVersion!==(ledger.projectVersion||1))throw Object.assign(new Error('账本设置已更新，请重新打开后修改。'),{statusCode:409});const next=projectData(payload),title=text(payload.title,'账本名称');Object.assign(ledger,next,{title,projectVersion:(ledger.projectVersion||1)+1});});},
       async listLedgers() { const uid = me().uid; return rows(read().ledgers).filter(ledger => ledger.memberUids.includes(uid)); },
+      async departedStatements() { const state=read(); return Object.keys(state.departures||{}).flatMap(id=>departedStatements(state,id,me().uid)); },
+      async transferOwnership(id, memberId) { return mutate((state,user)=>{owner(state.ledgers[id],user);transferOwnership(state,id,user,memberId);}); },
+      async leaveLedger(id,reviewedTemplates) { return mutate((state,user,at)=>{readable(state.ledgers[id],user);return leaveLedger(state,id,user,at,reviewedTemplates);}); },
       async loadLedger(id) {
         const state = read(), ledger = state.ledgers[id], user = me(); readable(ledger, user);
         const invites = ledger.ownerUid === user.uid ? rows(state.invites).filter(invite => invite.ledgerId === id) : [];
@@ -195,7 +200,8 @@ export function createStateStore({read,mutate,user}) {
       });},
       async setMemberStatus(id,memberId,status){return mutate((state,user,at)=>{
         const ledger=state.ledgers[id];owner(ledger,user);const member=state.members[id]?.[memberId];
-        if(!member||member.uid===ledger.ownerUid||!['active','inactive'].includes(status))throw new Error('不能停用账本创建者，或成员状态无效。');
+        if(member?.departedAt)throw new Error('这位成员已退出账本。');
+        if(!member||member.uid===ledger.ownerUid||!['active','inactive'].includes(status))throw new Error('不能停用账本管理员，或成员状态无效。');
         if((member.status||'active')===status)return;
         if(status==='inactive'&&Object.values(state.templates[id]||{}).some(t=>t.status==='active'&&(t.payerMemberId===memberId||Object.hasOwn(t.shares,memberId))))throw new Error('请先暂停或修改包含这位成员的模板。');
         member.status=status;(member.statusHistory||=[]).push({status,at,actorUid:user.uid});
@@ -203,7 +209,8 @@ export function createStateStore({read,mutate,user}) {
       });},
       async renameMember(id,memberId,name,expectedName) {return mutate((state,user,at)=>{
         const ledger=state.ledgers[id];writable(ledger,user);const member=state.members[id]?.[memberId];
-        if(!member||member.uid||ledger.ownerUid!==user.uid&&member.createdByUid!==user.uid)throw new Error('只有创建者或添加人可以修改临时成员。');
+        if(member?.departedAt)throw new Error('这位成员已退出账本。');
+        if(!member||member.uid||ledger.ownerUid!==user.uid&&member.createdByUid!==user.uid)throw new Error('只有账本管理员或添加人可以修改临时成员。');
         if(member.name!==expectedName)throw new Error('成员名字已更新，请重新打开后修改。');
         const next=text(name,'成员名字',40);if(next===member.name)return;
         for(const expenseId of Object.keys(state.expenses[id]||{}))ensureHistory(state,id,expenseId);
@@ -212,7 +219,8 @@ export function createStateStore({read,mutate,user}) {
       });},
       async removeMember(id,memberId) {return mutate((state,user)=>{
         const ledger=state.ledgers[id];writable(ledger,user);const member=state.members[id]?.[memberId];
-        if(!member||member.uid||ledger.ownerUid!==user.uid&&member.createdByUid!==user.uid)throw new Error('只有创建者或添加人可以修改临时成员。');
+        if(member?.departedAt)throw new Error('这位成员已退出账本。');
+        if(!member||member.uid||ledger.ownerUid!==user.uid&&member.createdByUid!==user.uid)throw new Error('只有账本管理员或添加人可以修改临时成员。');
         // Include reversed expenses, historical versions and templates: references must remain valid.
         const uses=expense=>expense.payerMemberId===memberId||Object.hasOwn(expense.shares||{},memberId)||expense.items?.some(row=>row.memberIds.includes(memberId));
         const used=Object.values(state.expenses[id]||{}).some(e=>uses(e)||e.history?.some(event=>[event.before,event.after].some(version=>version&&uses(version))))||Object.values(state.templates[id]||{}).some(uses)||Object.values(state.payments[id]||{}).some(p=>p.fromMemberId===memberId||p.toMemberId===memberId)||Object.values(state.invites).some(invite=>invite.ledgerId===id&&invite.memberId===memberId);
@@ -254,11 +262,13 @@ export function createStateStore({read,mutate,user}) {
         if(previous.refunds?.some(r=>next.date>r.date))throw new Error('消费日期不能晚于已记录的退款日期。');
         const financial=record=>JSON.stringify([record.amountCents,record.payerMemberId,Object.entries(originalShares(record)).sort(([a],[b])=>a.localeCompare(b)),(record.items||[]).map(({category,...item})=>item)]);
         const financialChanged=financial(next)!==financial(previous);
+        if(financialChanged&&previous.fxPosting)throw new Error('已有实际扣款记录，不能更改原始分摊。');
         if(financialChanged&&Object.values(previous.repaid).some(value=>value!==0))throw new Error('已有收款记录。请先撤销相关收款，再更改金额、垫付人或分摊。');
         if(financialChanged&&(previous.refunds?.length||Object.values(previous.returned||{}).some(Boolean)))throw new Error('已有退款记录，不能更改原金额、垫付人或分摊。');
         if(!financialChanged)next.shares=structuredClone(previous.shares);
         next.repaid=Object.fromEntries(Object.keys(next.shares).map(key=>[key,previous.repaid[key]||0]));
         if(previous.refunds)next.refunds=structuredClone(previous.refunds);
+        if(previous.fxPosting)next.fxPosting=structuredClone(previous.fxPosting);
         if(previous.returned)next.returned=structuredClone(previous.returned);
         const before=expenseVersion(previous),after=expenseVersion(next);
         if(JSON.stringify(before)===JSON.stringify(after))throw new Error('没有需要保存的更改。');
@@ -287,6 +297,17 @@ export function createStateStore({read,mutate,user}) {
         if (state.occurrences[id][key]) throw new Error("这期账单已经处理，请刷新账本。");
         state.occurrences[id][key] = occurrenceData(templateId, date, "skipped", null, user, timestamp); return key;
       }); },
+      async postFxCharge(id,payload){return mutate((state,user,at)=>{
+        const e=state.expenses[id]?.[payload.expenseId];if(!e)throw new Error('费用不存在。');
+        receiver(state.ledgers[id],e,state.members[id][e.payerMemberId],user);
+        if(payload.expectedVersion!==(e.version||1))throw Object.assign(new Error('账单已更新，请重新打开核对实际扣款。'),{statusCode:409});
+        const reason=text(payload.reason,'调整说明',300);
+        const previousCents=grossExpenseAmount(e),{fxPosting}=previewFxPosting(e,payload.amountCents);
+        ensureHistory(state,id,payload.expenseId);
+        e.fxPosting=fxPosting;
+        appendHistory(state,id,payload.expenseId,user,at,{type:'fx-posted',previousCents,postedCents:fxPosting.amountCents,reason});
+        return payload.expenseId;
+      });},
       async recordRefund(id,payload){return mutate((state,user,at)=>{
         const e=state.expenses[id]?.[payload.expenseId];if(!e)throw new Error('费用不存在。');
         receiver(state.ledgers[id],e,state.members[id][e.payerMemberId],user);

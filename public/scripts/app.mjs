@@ -1,6 +1,8 @@
 import {createDialogLifecycle} from './dialog-lifecycle.mjs';
 import {openLedgerCreation} from './ledger-creation.mjs';
 import {openRefundEditor} from './refund-entry.mjs';
+import {openFxPosting} from './fx-posting-view.mjs';
+import {grossExpenseAmount} from './fx-posting.mjs';
 import refundMessages from './refund-messages.mjs';
 import {categories,projectTypes,consumptionRows,checkedSum} from './expense-analytics.mjs';
 import {mountConsumption} from './consumption-view.mjs';
@@ -20,6 +22,7 @@ import { historyMarkup } from './expense-history-view.mjs';
 import {fxDetailsMarkup} from './expense-fx.mjs';
 import featureMessages from './feature-messages.mjs';
 import {settlementGroups,repaymentPlan,paymentGroups} from './settlement-plans.mjs';
+import {openMembershipChange,showDepartedStatements} from './membership-view.mjs';
 import {mountStatementLinks} from './statement-links.mjs';
 import {suggestedTransfersMarkup} from './suggested-transfers.mjs';
 import {netOffersMarkup,netJournalMarkup,openNetSettlement} from './net-settlement-view.mjs';
@@ -291,7 +294,7 @@ function sortedExpenses(){return [...state.snapshot.expenses].sort(newestFirst);
 function sortedPayments(){return [...state.snapshot.payments].sort(newestFirst);}
 function overview() {
   const s=state.snapshot, totals=myTotals(), active=activeExpenses();
-  const mineSpent=checkedSum(consumptionRows(s,{uid:state.store.currentUser.uid,personal:true}).map(r=>r.amountCents)),paid=checkedSum(active.filter(e=>e.payerMemberId===mine()?.id).map(e=>e.amountCents));
+  const mineSpent=checkedSum(consumptionRows(s,{uid:state.store.currentUser.uid,personal:true}).map(r=>r.amountCents)),paid=checkedSum(active.filter(e=>e.payerMemberId===mine()?.id).map(grossExpenseAmount));
   if(s.ledger.projectType==='personal'&&s.members.length===1)return heading(escape(s.ledger.title),t('个人日常'),`<button class="button secondary" data-view="project-stats">${t('项目统计')}</button>`+newExpenseButton())+`<section id="pending-tasks" class="pending-tasks" hidden></section><div class="report-total"><div><span>${t('我的实际消费')}</span><strong>${money(mineSpent)}</strong></div><button class="text-link" data-view="personal">${t('我的消费')}</button></div><section class="panel"><div class="section-heading"><h2>${t('最近账单')}</h2><button class="text-link" data-view="expenses">${t('查看全部')}</button></div>${expenseRows(sortedExpenses().slice(0,5))}</section>`;
   const effective=paymentGroups(sortedPayments()).filter(p=>p.type==='payment'&&!p.reversedBy).slice(0,3);
   const memberList=s.members.slice(0,4).map(m=>`<div class="member-row">${avatar(m.name)}<div class="member-info"><strong>${escape(m.name)}${m.uid===state.store.currentUser.uid?` <span class="me-label">${t('我')}</span>`:''}</strong><small>${m.uid?t('已加入'):t('临时成员')}</small></div><span class="member-amount">${balanceLabel(m.id)}</span></div>`).join('');
@@ -383,8 +386,9 @@ function settlementsView() {
 }
 function membersView() {
   const claims=(state.snapshot.claims || []).filter(c=>c.status==='pending'&&state.snapshot.invites.some(i=>i.id===c.inviteToken&&i.status==='open'&&Date.parse(i.expiresAt)>Date.now()));
-  return heading(t('一起记，才能一起算清。'),t('先用名字添加伙伴，邀请认领后再连接到本人账号。'),!archived()?`<button class="button secondary" data-action="new-member">${icon('plus')}${t('添加成员')}</button>${newExpenseButton()}`:'')+
-    `<div class="overview-grid"><section class="panel">${state.snapshot.members.map(m=>`<div class="member-row spacious">${avatar(m.name)}<div class="member-info"><strong>${escape(m.name)}${m.uid===state.store.currentUser.uid?` <span class="me-label">${t('我')}</span>`:''}</strong><small>${m.status==='inactive'?t('已停用'):m.uid===state.snapshot.ledger.ownerUid?t('账本创建者'):m.uid?t('已认领 · 可共同记账'):t('临时成员 · 认领前由账本创建者代记')}</small></div><button class="text-link" data-member-detail="${escape(m.id)}">${t('查看往来')}</button>${!m.uid&&!archived()&&(owner()||m.createdByUid===state.store.currentUser.uid)?`<button class="text-link" data-edit-member="${escape(m.id)}">${t('编辑')}</button>`:''}${m.uid?`<span class="badge success">${t('已加入')}</span>`:owner()&&!archived()&&m.status!=='inactive'?`<button class="button secondary small-button" data-invite-member="${escape(m.id)}">${t('邀请认领')}</button>`:`<span class="badge neutral">${t('待认领')}</span>`}</div>`).join('')}</section><aside class="side-column"><section class="panel"><div class="section-heading"><h2>${t('认领申请')}</h2><span class="count-label">${claims.length}</span></div>${owner()?claims.length?claims.map(c=>{const invite=state.snapshot.invites.find(i=>i.id===c.inviteToken);return `<div class="claim-row"><p>${t('{name}申请认领「{member}」', {name:`<strong>${escape(c.displayName)}</strong>`,member:escape(invite?.memberName || t('成员'))})}</p><button class="button primary full-width" data-approve="${escape(c.inviteToken)}" data-uid="${escape(c.uid)}">${t('核对本人后批准')}</button><button class="text-link" data-reject-claim="${escape(c.inviteToken)}" data-uid="${escape(c.uid)}">${t('拒绝申请')}</button></div>`;}).join(''):`<p class="muted">${t('伙伴通过邀请链接申请后，会在这里等待你的确认。')}</p>`:`<p class="muted">${t('认领申请由账本创建者核对与批准。')}</p>`}</section></aside></div>`;
+  const membershipAction=owner()?(archived()?'':`<button class="button secondary" data-action="transfer-ownership">${t('移交账本管理员')}</button>`):`<button class="button secondary" data-action="leave-ledger">${t('退出账本')}</button>`;
+  return heading(t('一起记，才能一起算清。'),t('先用名字添加伙伴，邀请认领后再连接到本人账号。'),membershipAction+(!archived()?`<button class="button secondary" data-action="new-member">${icon('plus')}${t('添加成员')}</button>${newExpenseButton()}`:''))+
+    `<div class="overview-grid"><section class="panel">${state.snapshot.members.map(m=>`<div class="member-row spacious">${avatar(m.name)}<div class="member-info"><strong>${escape(m.name)}${m.uid===state.store.currentUser.uid?` <span class="me-label">${t('我')}</span>`:''}</strong><small>${m.departedAt?t('已退出'):m.status==='inactive'?t('已停用'):m.uid===state.snapshot.ledger.ownerUid?t('账本管理员'):m.uid?t('已认领 · 可共同记账'):t('临时成员 · 认领前由账本管理员代记')}</small></div><button class="text-link" data-member-detail="${escape(m.id)}">${t('查看往来')}</button>${!m.departedAt&&!m.uid&&!archived()&&(owner()||m.createdByUid===state.store.currentUser.uid)?`<button class="text-link" data-edit-member="${escape(m.id)}">${t('编辑')}</button>`:''}${m.departedAt?'':m.uid?`<span class="badge success">${t('已加入')}</span>`:owner()&&!archived()&&m.status!=='inactive'?`<button class="button secondary small-button" data-invite-member="${escape(m.id)}">${t('邀请认领')}</button>`:`<span class="badge neutral">${t('待认领')}</span>`}</div>`).join('')}</section><aside class="side-column"><section class="panel"><div class="section-heading"><h2>${t('认领申请')}</h2><span class="count-label">${claims.length}</span></div>${owner()?claims.length?claims.map(c=>{const invite=state.snapshot.invites.find(i=>i.id===c.inviteToken);return `<div class="claim-row"><p>${t('{name}申请认领「{member}」', {name:`<strong>${escape(c.displayName)}</strong>`,member:escape(invite?.memberName || t('成员'))})}</p><button class="button primary full-width" data-approve="${escape(c.inviteToken)}" data-uid="${escape(c.uid)}">${t('核对本人后批准')}</button><button class="text-link" data-reject-claim="${escape(c.inviteToken)}" data-uid="${escape(c.uid)}">${t('拒绝申请')}</button></div>`;}).join(''):`<p class="muted">${t('伙伴通过邀请链接申请后，会在这里等待你的确认。')}</p>`:`<p class="muted">${t('认领申请由账本管理员核对与批准。')}</p>`}</section></aside></div>`;
 }
 
 function openDialog(title,body,footer='',wide=false,options={}) {
@@ -450,7 +454,7 @@ async function newExpense(options={},resumeRecord=null) {
   if(pending)record=pending;
   if(record)options=record.options;
   const verifying=store.mode==='api'&&Boolean(record?.attempt?.key);
-  if(archived()&&!verifying){toast(t('账本已归档，请由创建者恢复后再修改。'));return;}
+  if(archived()&&!verifying){toast(t('账本已归档，请由管理员恢复后再修改。'));return;}
   if(options.expenseId&&!verifying){
     try{snapshot=await store.loadLedger(id);}catch(error){toast(errorMessage(error));return;}
     if(!operation.isCurrent()||state.store!==store||state.snapshot?.ledger.id!==id)return;
@@ -501,7 +505,7 @@ ${shares}`;
 
 function expenseExtras(expense) {
   const items=expense.items || [],attachments=receiptMarkup(expense.receipts);
-  return (expense.fx?fxDetailsMarkup(expense,state.snapshot.ledger.currency):'')+`<p class="form-hint">${t('分类')} · ${t(categories[expense.category||'uncategorized'])}</p>${expense.sourceDate?`<p class="form-hint">${t('周期账单 · {date}',{date:escape(expense.sourceDate)})}</p>`:''}${items.length?`<section class="detail-items"><h3>${t(expense.refunds?.length?'原消费明细':'消费明细')}</h3>${items.map(item=>`<div class="detail-item"><strong>${escape(item.title)}</strong><strong>${money(item.amountCents)}</strong><small>${t(categories[item.category??expense.category??'uncategorized'])} · ${item.memberIds.map(id=>escape(memberName(id))).join('、')}</small></div>`).join('')}</section>`:''}${expense.note?`<section class="detail-note"><h3>${t('备注')}</h3><p>${escape(expense.note)}</p></section>`:''}${attachments?`<section class="receipt-gallery"><h3>${t('收据')}</h3>${attachments}</section>`:''}`;
+  return (expense.fx?fxDetailsMarkup(expense,state.snapshot.ledger.currency):'')+`<p class="form-hint">${t('分类')} · ${t(categories[expense.category||'uncategorized'])}</p>${expense.sourceDate?`<p class="form-hint">${t('周期账单 · {date}',{date:escape(expense.sourceDate)})}</p>`:''}${items.length?`<section class="detail-items"><h3>${t(expense.fxPosting||expense.refunds?.length?'原消费明细':'消费明细')}</h3>${items.map(item=>`<div class="detail-item"><strong>${escape(item.title)}</strong><strong>${money(item.amountCents)}</strong><small>${t(categories[item.category??expense.category??'uncategorized'])} · ${item.memberIds.map(id=>escape(memberName(id))).join('、')}</small></div>`).join('')}</section>`:''}${expense.note?`<section class="detail-note"><h3>${t('备注')}</h3><p>${escape(expense.note)}</p></section>`:''}${attachments?`<section class="receipt-gallery"><h3>${t('收据')}</h3>${attachments}</section>`:''}`;
 }
 function showExpense(id) {
   const e=state.snapshot.expenses.find(e=>e.id===id);if(!e)return;
@@ -509,10 +513,12 @@ function showExpense(id) {
   const pending=[...state.snapshot.members.map(m=>paymentSubmission(state.store,ledgerId,e.id,m.id).pending),...state.snapshot.members.filter(m=>m.id!==e.payerMemberId).map(m=>paymentSubmission(state.store,ledgerId,e.id,e.payerMemberId,'recordPayment',m.id).pending)].filter(Boolean);
   const pendingMarkup=pending.map(({payload:p})=>`<div class="payment-record"><p>${t('上次收款结果待核实')} · ${escape(memberName(p.fromMemberId))} → ${escape(memberName(p.toMemberId))} · ${money(p.amountCents)}</p><button class="button secondary" data-payment="${escape(e.id)}" data-member="${escape(p.fromMemberId)}" ${p.fromMemberId===e.payerMemberId?`data-to="${escape(p.toMemberId)}"`:''}>${t('核实上次收款')}</button></div>`).join('');
   const shares=Object.entries(consumptionShares(e)).map(([memberId,cents])=>`<div class="member-row">${avatar(memberName(memberId))}<div class="member-info"><strong>${escape(memberName(memberId))}${memberId===e.payerMemberId?t(' · 垫付人'):''}</strong><small>${t('实际承担')}</small></div><strong>${money(cents)}</strong></div>`).join('');
-  const debts=expenseDebts(e).map(d=>`<div class="member-row"><div class="member-info"><strong>${escape(memberName(d.fromMemberId))} → ${escape(memberName(d.toMemberId))}</strong><small>${t(d.fromMemberId===e.payerMemberId?'退款返还':'待付')}</small></div><strong>${money(d.amountCents)}</strong>${!pending.some(p=>p.payload.fromMemberId===d.fromMemberId&&p.payload.toMemberId===d.toMemberId)&&canReceive(e,d.toMemberId)?`<button class="button secondary small-button" data-payment="${escape(e.id)}" data-member="${escape(d.fromMemberId)}" ${d.fromMemberId===e.payerMemberId?`data-to="${escape(d.toMemberId)}"`:''}>${t('记录收款')}</button>`:''}</div>`).join('');
+  const debts=expenseDebts(e).map(d=>`<div class="member-row"><div class="member-info"><strong>${escape(memberName(d.fromMemberId))} → ${escape(memberName(d.toMemberId))}</strong><small>${t(d.fromMemberId===e.payerMemberId?(e.fxPosting?'多付返还':'退款返还'):'待付')}</small></div><strong>${money(d.amountCents)}</strong>${!pending.some(p=>p.payload.fromMemberId===d.fromMemberId&&p.payload.toMemberId===d.toMemberId)&&canReceive(e,d.toMemberId)?`<button class="button secondary small-button" data-payment="${escape(e.id)}" data-member="${escape(d.fromMemberId)}" ${d.fromMemberId===e.payerMemberId?`data-to="${escape(d.toMemberId)}"`:''}>${t('记录收款')}</button>`:''}</div>`).join('');
   const refunds=(e.refunds||[]).map(r=>`<div class="payment-record"><div class="journal-row"><div><strong>${escape(r.date)} · ${t('商家退款')} ${r.status==='reversed'?`<span class="badge neutral">${t('已撤销')}</span>`:''}</strong><small>${t('退款收款人')} ${escape(memberName(r.toMemberId))}${r.note?' · '+escape(r.note):''}</small></div><strong>${money(r.amountCents)}</strong>${r.status==='active'&&canReceive(e)?`<button class="text-link" data-reverse-refund="${escape(r.id)}" data-refund-expense="${escape(e.id)}">${t('撤销')}</button>`:''}</div><p>${Object.entries(r.benefits).filter(([,v])=>v).map(([key,v])=>`${escape(memberName(key))} −${money(v)}`).join(' · ')}</p></div>`).join('');
   const pendingRefund=paymentSubmission(state.store,ledgerId,e.id,'refund','recordRefund').pending;
-  openDialog(escape(e.title),`${e.refunds?.length?`<p class="detail-meta">${t('净消费')}</p>`:''}<div class="detail-amount">${money(netExpenseAmount(e))}</div>${e.refunds?.length?`<p class="detail-meta">${t('原消费')} ${money(e.amountCents)} · ${t('累计退款')} ${money(refundedTotal(e))}</p>`:''}<div class="detail-meta">${escape(dateText(e.date))} · ${t('{name}垫付',{name:escape(memberName(e.payerMemberId))})} ${statusFor(e)}</div><h3>${t('每个人的份额')}</h3>${shares}${debts?`<h3>${t('待结清')}</h3>${debts}`:''}${pendingMarkup}${pendingRefund?`<p role="status">${t('退款保存结果待核实，请核实后再记录下一笔。')}</p>`:''}${refunds?`<h3>${t('退款记录')}</h3>${refunds}`:''}${expenseExtras(e)}${errorSlot()}`,`${archived()?'':`<button class="text-link" data-template-from-expense="${escape(e.id)}">${t('存为模板')}</button>`}<button class="text-link" data-expense-history="${escape(e.id)}">${t('操作历史')}</button>${e.status==='active'&&canReceive(e)?`<button class="button secondary" data-refund="${escape(e.id)}" ${!pendingRefund&&netExpenseAmount(e)===0?'disabled':''}>${t(pendingRefund?'核实上次退款':'记录退款')}</button><button class="button secondary" data-edit-expense="${escape(e.id)}">${t('补充与更正')}</button><button class="text-link danger-link" data-reverse-expense="${escape(e.id)}">${t('撤销这笔账单')}</button>`:''}<button class="button secondary" data-action="close-dialog">${t('完成')}</button>`);
+  const pendingFx=e.fx&&paymentSubmission(state.store,ledgerId,e.id,'fx','postFxCharge').pending;
+  const postingButton=e.fx&&(pendingFx||e.status==='active'&&canReceive(e))?`<button class="button secondary" data-fx-posting="${escape(e.id)}">${t(pendingFx?'核实上次操作':'登记实际扣款')}</button>`:'';
+  openDialog(escape(e.title),`${e.refunds?.length?`<p class="detail-meta">${t('净消费')}</p>`:''}<div class="detail-amount">${money(netExpenseAmount(e))}</div>${e.refunds?.length?`<p class="detail-meta">${t(e.fxPosting?'实际扣款总额':'原消费')} ${money(grossExpenseAmount(e))} · ${t('累计退款')} ${money(refundedTotal(e))}</p>`:''}<div class="detail-meta">${escape(dateText(e.date))} · ${t('{name}垫付',{name:escape(memberName(e.payerMemberId))})} ${statusFor(e)}</div><h3>${t('每个人的份额')}</h3>${shares}${debts?`<h3>${t('待结清')}</h3>${debts}`:''}${pendingMarkup}${pendingRefund?`<p role="status">${t('退款保存结果待核实，请核实后再记录下一笔。')}</p>`:''}${refunds?`<h3>${t('退款记录')}</h3>${refunds}`:''}${expenseExtras(e)}${errorSlot()}`,`${postingButton}${archived()?'':`<button class="text-link" data-template-from-expense="${escape(e.id)}">${t('存为模板')}</button>`}<button class="text-link" data-expense-history="${escape(e.id)}">${t('操作历史')}</button>${e.status==='active'&&canReceive(e)?`<button class="button secondary" data-refund="${escape(e.id)}" ${!pendingRefund&&netExpenseAmount(e)===0?'disabled':''}>${t(pendingRefund?'核实上次退款':'记录退款')}</button><button class="button secondary" data-edit-expense="${escape(e.id)}">${t('补充与更正')}</button><button class="text-link danger-link" data-reverse-expense="${escape(e.id)}">${t('撤销这笔账单')}</button>`:''}<button class="button secondary" data-action="close-dialog">${t('完成')}</button>`);
   dialogRefresh=()=>{const top=$('.dialog-body').scrollTop;showExpense(id);$('.dialog-body').scrollTop=top;};
 }
 function refundDialog(expenseId){
@@ -576,7 +582,7 @@ function showMemberDetail(memberId){
   const incoming=groups.filter(row=>row.toMemberId===memberId).reduce((n,row)=>n+row.totalCents,0),outgoing=groups.filter(row=>row.fromMemberId===memberId).reduce((n,row)=>n+row.totalCents,0);
   const metrics=[[t('实际承担'),totals.shareCents],[t('已垫付'),totals.paidCents],[t('已收回'),totals.receivedCents],[t('已偿还'),totals.repaidCents],[t('待收回'),incoming],[t('待支付'),outgoing]];
   const merchantRefunds=activeExpenses().filter(e=>e.payerMemberId===memberId).reduce((n,e)=>n+refundedTotal(e),0);if(merchantRefunds)metrics.splice(2,0,[t('已收商家退款'),merchantRefunds]);
-  openDialog(t('{name}的账目',{name:escape(m.name)}),`<dl class="member-totals">${metrics.map(([label,value])=>`<div><dt>${label}</dt><dd>${money(value)}</dd></div>`).join('')}</dl><h3>${t('与伙伴的往来')}</h3>${groups.length?groups.map(row=>`<div class="settlement-line"><span>${escape(memberName(row.fromMemberId))} → ${escape(memberName(row.toMemberId))}</span><strong>${money(row.totalCents)}</strong></div>`).join(''):`<p class="muted">${t('没有待结往来')}</p>`}<div class="form-actions">${owner()&&!archived()&&m.uid!==state.snapshot.ledger.ownerUid?`<button class="button secondary" data-member-status="${m.status==='inactive'?'active':'inactive'}" data-member-id="${escape(m.id)}">${m.status==='inactive'?t('恢复成员'):t('停用成员')}</button>`:''}<button class="button primary" id="member-expenses">${t('查看相关账单')}</button></div>`);
+  openDialog(t('{name}的账目',{name:escape(m.name)}),`<dl class="member-totals">${metrics.map(([label,value])=>`<div><dt>${label}</dt><dd>${money(value)}</dd></div>`).join('')}</dl><h3>${t('与伙伴的往来')}</h3>${groups.length?groups.map(row=>`<div class="settlement-line"><span>${escape(memberName(row.fromMemberId))} → ${escape(memberName(row.toMemberId))}</span><strong>${money(row.totalCents)}</strong></div>`).join(''):`<p class="muted">${t('没有待结往来')}</p>`}<div class="form-actions">${owner()&&!archived()&&!m.departedAt&&m.uid!==state.snapshot.ledger.ownerUid?`<button class="button secondary" data-member-status="${m.status==='inactive'?'active':'inactive'}" data-member-id="${escape(m.id)}">${m.status==='inactive'?t('恢复成员'):t('停用成员')}</button>`:''}<button class="button primary" id="member-expenses">${t('查看相关账单')}</button></div>`);
   $('#member-expenses').addEventListener('click',()=>{closeDialog();state.view='expenses';state.expenseTab='records';state.search='';state.filter='all';state.expenseFilters={memberId,memberRole:'any',from:'',to:'',status:'all'};location.hash='expenses';render();});
   dialogRefresh=()=>showMemberDetail(memberId);
 }
@@ -630,7 +636,7 @@ async function invitationDialog(memberId) {
 }
 async function refreshSnapshotOnly(){const generation=++dataGeneration;loadingData++;try{const snapshot=await state.store.loadLedger(state.snapshot.ledger.id);if(generation===dataGeneration)state.snapshot=snapshot;}finally{loadingData=Math.max(0,loadingData-1);}}
 async function showInvitation(token) {
-  try{state.invitation=await state.store.getInvite(token);}catch(error){state.invitation=null;$('#main-content').innerHTML=`<section class="panel invite-page"><h1>${t('无法使用这份邀请')}</h1><p>${escape(errorMessage(error))}</p><p>${t('请向账本创建者索取新的邀请链接。')}</p><a class="button secondary" href="app.html">${t('返回我的账本')}</a></section>`;return;}
+  try{state.invitation=await state.store.getInvite(token);}catch(error){state.invitation=null;$('#main-content').innerHTML=`<section class="panel invite-page"><h1>${t('无法使用这份邀请')}</h1><p>${escape(errorMessage(error))}</p><p>${t('请向账本管理员索取新的邀请链接。')}</p><a class="button secondary" href="app.html">${t('返回我的账本')}</a></section>`;return;}
   const invite=state.invitation;
   if(invite.alreadyMember||invite.status==='accepted'&&invite.acceptedUid===state.store.currentUser.uid){
     state.inviteAccepted=true;state.claimSubmitted=false;params.delete('invite');
@@ -643,10 +649,10 @@ async function showInvitation(token) {
 function renderInvitation(token) {
   $('#primary-nav').innerHTML='';$('#mobile-nav').innerHTML='';
   const invite=state.invitation;
-  $('#main-content').innerHTML=`<div class="invite-page"><span class="invite-emblem">${icon('people')}</span><h1>${t('这是你们共同的账本。')}</h1><p>${t('你受邀认领「{member}」，加入 {ledger}。', {member:`<strong>${escape(invite.memberName)}</strong>`,ledger:escape(invite.ledgerTitle)})}</p><section class="panel"><h2>${t('先确认是你本人')}</h2><p>${t('申请认领后，账本创建者会核对你的账号。批准前，你无法查看账目。')}</p><form id="claim-form"><label class="form-field"><span class="field-label">${t('向创建者说明你的称呼')}</span><input class="form-input" name="name" maxlength="40" value="${escape(state.store.currentUser.displayName || '')}" required></label>${errorSlot()}<button type="submit" class="button primary full-width">${t('提交认领申请')}</button></form></section>${demo?'':`<a class="text-link" href="app.html">${t('返回我的账本')}</a>`}</div>`;
-  if(invite.claimStatus==='rejected'){$('#claim-form').innerHTML=`<p>${t('认领申请未通过，请联系账本创建者核对身份。')}</p>`;return;}
-  if(state.claimSubmitted){$('#claim-form').innerHTML=`<div class="notice"><h3>${t('认领申请已提交')}</h3><p>${t('请等待账本创建者确认。批准后，用同一账号打开账本即可。')}</p></div>`;return;}
-  $('#claim-form').addEventListener('submit',event=>submitForm(event,async data=>{await state.store.claimInvite(token,{displayName:data.get('name').trim()});state.claimSubmitted=true;$('#claim-form').innerHTML=`<div class="notice"><h3>${t('认领申请已提交')}</h3><p>${t('请等待账本创建者确认。批准后，用同一账号打开账本即可。')}</p></div>`; }));
+  $('#main-content').innerHTML=`<div class="invite-page"><span class="invite-emblem">${icon('people')}</span><h1>${t('这是你们共同的账本。')}</h1><p>${t('你受邀认领「{member}」，加入 {ledger}。', {member:`<strong>${escape(invite.memberName)}</strong>`,ledger:escape(invite.ledgerTitle)})}</p><section class="panel"><h2>${t('先确认是你本人')}</h2><p>${t('申请认领后，账本管理员会核对你的账号。批准前，你无法查看账目。')}</p><form id="claim-form"><label class="form-field"><span class="field-label">${t('向创建者说明你的称呼')}</span><input class="form-input" name="name" maxlength="40" value="${escape(state.store.currentUser.displayName || '')}" required></label>${errorSlot()}<button type="submit" class="button primary full-width">${t('提交认领申请')}</button></form></section>${demo?'':`<a class="text-link" href="app.html">${t('返回我的账本')}</a>`}</div>`;
+  if(invite.claimStatus==='rejected'){$('#claim-form').innerHTML=`<p>${t('认领申请未通过，请联系账本管理员核对身份。')}</p>`;return;}
+  if(state.claimSubmitted){$('#claim-form').innerHTML=`<div class="notice"><h3>${t('认领申请已提交')}</h3><p>${t('请等待账本管理员确认。批准后，用同一账号打开账本即可。')}</p></div>`;return;}
+  $('#claim-form').addEventListener('submit',event=>submitForm(event,async data=>{await state.store.claimInvite(token,{displayName:data.get('name').trim()});state.claimSubmitted=true;$('#claim-form').innerHTML=`<div class="notice"><h3>${t('认领申请已提交')}</h3><p>${t('请等待账本管理员确认。批准后，用同一账号打开账本即可。')}</p></div>`; }));
 }
 async function copyText(text, success=t('已复制。')) {
   try {await navigator.clipboard.writeText(text);toast(success);}catch {formError(t('浏览器未允许复制，请选中文本手动复制。'));const field=$('#statement-text')||$('#invite-url');field?.focus();field?.select();}
@@ -659,7 +665,7 @@ function shareDialog(personal=false) {
   const content=()=>personal?personalStatement():settlementText(state.snapshot,getLanguage());
   const text=content();
   openDialog(t('分享前，先看一眼'),`<p class="muted">${t('结算单包含本账本成员姓名和金额。确认分享范围后，再发给你的伙伴。')}</p><label class="sr-only" for="statement-text">${t('结算单内容')}</label><textarea class="statement" id="statement-text" readonly rows="13">${escape(text)}</textarea>${errorSlot()}<div class="form-actions"><button class="button secondary" id="download-statement">${t('下载文本')}</button><button class="button primary" id="copy-statement">${t('复制结算单')}</button></div>`);
-  if(!demo)mountStatementLinks($('#statement-text').parentNode.querySelector('.form-actions'),state.snapshot.ledger.id,owner()?state.snapshot.members:state.snapshot.members.filter(member=>member.uid===state.store.currentUser.uid),mine()?.id);
+  if(!demo)mountStatementLinks($('#statement-text').parentNode.querySelector('.form-actions'),state.snapshot.ledger.id,state.snapshot.members.filter(member=>!member.departedAt&&(owner()||member.uid===state.store.currentUser.uid)),mine()?.id);
   dialogRefresh=()=>{$('#statement-text').value=content();};
   $('#copy-statement').addEventListener('click',()=>copyText($('#statement-text').value,t('结算单已复制，可以粘贴到聊天中。')));
   $('#download-statement').addEventListener('click',()=>{const url=URL.createObjectURL(new Blob([$('#statement-text').value],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=`${state.snapshot.ledger.title.replace(/[\\/:*?"<>|]/g,'-')}${t('-结算单.txt')}`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast(t('结算单已下载。'));});
@@ -743,7 +749,7 @@ function recoveryCodeDialog(){
 }
 function accountDialog() {
   if(!state.store){showSignIn();return;}
-  openDialog(t('我的账号'),`<p>${demo?t('登录后，可以用自己的账号加入共同账本。'):t('已登录：{account}', {account:escape(state.store.currentUser.email || state.store.currentUser.displayName || t('我的账号'))})}</p><div class="form-actions">${demo?`<a class="button primary" href="index.html">${t('登录账号')}</a>`:`<button class="button secondary" data-action="recovery-code">${t('设置恢复码')}</button><button class="button primary" id="sign-out">${t('退出登录')}</button>`}</div>`);
+  openDialog(t('我的账号'),`<p>${demo?t('登录后，可以用自己的账号加入共同账本。'):t('已登录：{account}', {account:escape(state.store.currentUser.email || state.store.currentUser.displayName || t('我的账号'))})}</p><div class="form-actions"><button class="button secondary" data-action="departed-statements">${t('已退出账本的结算')}</button>${demo?`<a class="button primary" href="index.html">${t('登录账号')}</a>`:`<button class="button secondary" data-action="recovery-code">${t('设置恢复码')}</button><button class="button primary" id="sign-out">${t('退出登录')}</button>`}</div>`);
   $('#sign-out')?.addEventListener('click',async event=>{
     const button=event.currentTarget;button.disabled=true;
     ++dataGeneration;autoSync?.stop();
@@ -773,6 +779,7 @@ document.addEventListener('click', async event => {
   if (el.dataset.ledger) {await selectLedger(el.dataset.ledger);return;}
   if (el.dataset.expense) {showExpense(el.dataset.expense);return;}
   if(el.dataset.refund){refundDialog(el.dataset.refund);return;}
+  if(el.dataset.fxPosting){openFxPosting(state,el.dataset.fxPosting,{openDialog,submitForm,finishSave,canReceive,escape});return;}
   if(el.dataset.reverseRefund){reverseRefundDialog(el.dataset.refundExpense,el.dataset.reverseRefund);return;}
   if (el.dataset.payment) {paymentDialog(el.dataset.payment,el.dataset.member,el.dataset.to);return;}
   if (el.dataset.inviteMember) {el.disabled=true;await invitationDialog(el.dataset.inviteMember);el.disabled=false;return;}
@@ -804,6 +811,16 @@ document.addEventListener('click', async event => {
   if(action==='project-settings')projectSettings();
   if(action==='personal-ledger')await personalLedger();
   if(action==='my-statement')shareDialog(true);
+  if(action==='departed-statements')await showDepartedStatements(state.store,openDialog,escape);
+  if(action==='transfer-ownership'||action==='leave-ledger')openMembershipChange({
+    store:state.store,snapshot:state.snapshot,transfer:action==='transfer-ownership',escape,openDialog,errorSlot,submitForm,finishSave,
+    onLeft:id=>{
+      state.ledgers=state.ledgers.filter(row=>row.id!==id);
+      if(state.snapshot?.ledger.id!==id)return;
+      closeReceiptViewer();state.snapshot=null;state.search='';state.filter='all';state.expenseFilters={memberId:'',memberRole:'any',from:'',to:'',status:'all'};state.expenseTab='records';
+      const url=new URL(location.href);url.searchParams.delete('ledger');history.replaceState(null,'',url);render();
+    }
+  });
   if(action==='ledger-options')ledgerOptions();
   if(action==='archived-ledgers')showArchivedLedgers();
   if(action==='archive-ledger')changeLedgerStatus('archived');

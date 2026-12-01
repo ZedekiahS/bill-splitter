@@ -54,6 +54,46 @@ async function fixture(language='zh-CN'){
  return {store,context,run,$,input,click,wait,drafts,w};
 }
 
+test('member controls confirm ownership transfer, leave the ledger and reopen a private departure statement',async()=>{
+  const f=await fixture('en'), ledger=await f.store.createLedger({title:'Household',currency:'CNY'});
+  const other=await f.store.addMember(ledger,'Alex'), token=await f.store.createInvite(ledger,other);
+  f.store.currentUser.uid='alex';
+  await f.store.claimInvite(token);
+  f.store.currentUser.uid='self';
+  await f.store.approveClaim(token,'alex');
+  await f.store.addExpense(ledger,{date:'2026-11-10',title:'Dinner',amountCents:2400,payerMemberId:'owner',shares:{[other]:2400}});
+  await f.run("state.view='members';loadData()");
+  await f.click('[data-action="transfer-ownership"]');
+  assert.equal((await f.store.loadLedger(ledger)).ledger.ownerUid,'self');
+  f.$('[name="newOwner"]').value=other;
+  await f.click('#action-dialog [type="submit"]');
+  await f.wait(()=>f.$('[data-action="leave-ledger"]'));
+  assert.equal((await f.store.loadLedger(ledger)).ledger.ownerUid,'alex');
+  const addSharedTemplate = async title => {
+    f.store.currentUser.uid='alex';
+    try {
+      await f.store.saveTemplate(ledger,{title,frequency:'monthly',startDate:'2026-01-01',amountCents:100,payerMemberId:other,shares:{owner:100}});
+    } finally { f.store.currentUser.uid='self'; }
+  };
+  await addSharedTemplate('Utility bill');
+  await f.run('loadData()');
+  await f.click('[data-action="leave-ledger"]');
+  assert.match(f.$('[data-exit-templates]').textContent,/pause.*Utility bill/);
+  await addSharedTemplate('Broadband');
+  await f.click('#action-dialog [type="submit"]');
+  await f.wait(()=>f.$('[data-exit-templates]')?.textContent.includes('Broadband'));
+  assert.match(f.$('#form-error').textContent,/Review the updated list/);
+  assert.equal((await f.store.listLedgers()).length,1);
+  await f.click('#action-dialog [type="submit"]');
+  await f.wait(()=>f.$('#main-content').textContent.includes('No shared ledgers') || !f.run('state.snapshot'));
+  assert.deepEqual(await f.store.listLedgers(),[]);
+  await f.run('accountDialog()');
+  await f.click('[data-action="departed-statements"]');
+  await f.wait(()=>f.$('[data-departures]')?.textContent.includes('Alex'));
+  const text=f.$('[data-departures]').textContent;
+  assert.match(text,/Household/);assert.match(text,/24\.00/);assert.doesNotMatch(text,/Dinner/);
+});
+
 test('reopening a committed correction with a lost response verifies before resolving version conflicts',async()=>{
  const f=await fixture(),id=await f.store.createLedger({title:'Trip',currency:'CNY'});
  const eid=await f.store.addExpense(id,{title:'Lunch',amountCents:600,payerMemberId:'owner',shares:{owner:600},date:'2026-11-11'});

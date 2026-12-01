@@ -26,11 +26,19 @@ People sharing expenses. The current implementation targets friends, roommates a
   account access; invitation creation and claim approval remain owner-only.
 - Temporary member names can be corrected by the ledger owner or original adding member. Removal requires no current/historical expense, template, payment or invitation reference; claimed accounts are excluded. The owner can deactivate used members while retaining history, balances and existing read access; active templates must be paused or edited first.
 - New expense drafts support continuous participant entry and percentage remainder completion. Manually edited percentages are preserved; unedited participants split the remainder. Existing legacy drafts keep their explicit shares.
+- An owner can hand the ledger to an active member with a linked account. A
+  departing member loses access to the shared ledger and keeps a personal
+  statement limited to expenses they participated in before leaving. Later
+  payments, refunds and final card charges on those expenses update that statement.
 - Template-derived and successive new-expense drafts are isolated. Stale correction drafts compare with the latest version and preserve independent edits; overlapping content is reviewed explicitly. Payment locks still apply.
 - New expense and repayment dates use the device calendar. Recurring due dates and schedule starts use the ledger time zone on both client and server. Existing ledgers default to Shanghai; new ledgers use the creator device time zone; stored dates stay literal.
 - Money uses integer cents. A ledger has one settlement currency. A foreign
   expense retains its original amount, conversion rate, source and rate date.
   Reports and repayments use the rounded amount in the ledger currency.
+  When the bank posts the charge, the payer or owner can record the actual
+  total with a reason. A positive or negative difference is split in integer
+  cents according to each person's original share. Previously recorded
+  payments continue to count toward the updated balance.
 - Saved-expense corrections require payer/owner permission and a reason. Effective repayments lock financial fields until reversed; metadata and receipts remain editable. Conflicting versions never silently overwrite.
 - Expense history preserves creation, corrections, payment confirmations and reversals with actors/times and attachment versions. Unknown legacy facts remain unknown. This is expense history, not a ledger-membership administration audit.
 - Up to three private attachments per expense, each stored at up to 2 MiB. Images up to 10 MiB can be compressed locally; no OCR or server-side original-image archive.
@@ -41,7 +49,7 @@ People sharing expenses. The current implementation targets friends, roommates a
 - Saved ledgers have a versioned export structure: CSV details, JSON records and
   ZIP with current/historical attachment files. Export excludes authentication and
   invitation secrets. ZIP/JSON restore creates an independent ledger after financial and attachment validation; one selected member binds to the importer, others require new invitations. Export is not a database backup.
-- Only the ledger creator can archive/restore the shared ledger. Archive blocks
+- Only the current ledger owner can archive/restore the shared ledger. Archive blocks
   all financial, member and template writes on the server while preserving read
   and export access and all unpaid balances. Restoration reveals unconfirmed
   recurring periods again, including periods that elapsed while archived.

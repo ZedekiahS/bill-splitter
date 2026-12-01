@@ -22,6 +22,26 @@ async function fixture(payload={}){
  return {a,b,c,bid,cid,ledger,id,snapshot,expense,pay,refund};
 }
 
+test('restoring a zero final foreign charge keeps real returns and refunds recorded against older posted amounts',async()=>{
+ const f=await fixture({fx:{currency:'USD',originalAmountCents:10000,rate:'9',rateDate:'2026-10-01',source:'manual'}});
+ const post=async amountCents=>f.a.postFxCharge(f.ledger,{expenseId:f.id,amountCents,expectedVersion:(await f.expense()).version,reason:'Card statement'});
+ await f.pay(f.bid,'owner',30000);
+ await post(96000);
+ const refundId=await f.refund(32000,{[f.bid]:32000});
+ await assert.rejects(post(0),/退款/);
+ await f.a.reverseRefund(f.ledger,f.id,{refundId,expectedVersion:(await f.expense()).version,reason:'Merchant refund was voided'});
+ await post(0);
+ await f.pay('owner',f.bid,30000);
+ const {data}=ledgerExport(await f.snapshot());
+ const restored=restoreState({data,files:new Map()},{uid:'restored',displayName:'Restored'},{memberId:'owner'});
+ const copy=Object.values(restored.state.expenses[restored.id])[0];
+ assert.equal(netExpenseAmount(copy),0);
+ assert.deepEqual(expenseDebts(copy),[]);
+ assert.equal(copy.refunds[0].postingBasisCents,96000);
+ assert.equal(copy.history.at(-2).postedCents,0);
+ assert.equal(Object.values(copy.returned)[0],30000);
+});
+
 for(const amount of [4000,10000])test(`batch return response loss and reopen keeps one original ${amount} payment despite remote changes`,async()=>{
  const f=await fixture();await f.pay(f.bid,'owner',30000);await f.pay(f.cid,'owner',30000);await f.refund(30000);
  const calls=[],results=new Map();let lose=true;

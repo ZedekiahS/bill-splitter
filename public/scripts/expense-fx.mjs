@@ -18,7 +18,10 @@ const rateLabel = (fx) =>
 export function fxDetailsMarkup(expense, ledgerCurrency) {
   if (!expense.fx) return '';
   const fx = expense.fx;
-  return `<p class="form-hint">${t('原币金额')} · ${escapeText(formatMoney(fx.originalAmountCents, fx.currency))} (${escapeText(fx.currency)}) · 1 ${escapeText(fx.currency)} = ${escapeText(fx.rate)} ${escapeText(ledgerCurrency)} · ${escapeText(rateLabel(fx))}</p>`;
+  const posting = expense.fxPosting
+    ? `<p class="detail-meta">${t('原折算金额')} ${formatMoney(expense.amountCents, ledgerCurrency)} · ${t('实际扣款总额')} ${formatMoney(expense.fxPosting.amountCents, ledgerCurrency)}</p>`
+    : '';
+  return `<p class="form-hint">${t('原币金额')} · ${escapeText(formatMoney(fx.originalAmountCents, fx.currency))} (${escapeText(fx.currency)}) · 1 ${escapeText(fx.currency)} = ${escapeText(fx.rate)} ${escapeText(ledgerCurrency)} · ${escapeText(rateLabel(fx))}</p>${posting}`;
 }
 
 export function mountExpenseFx({
