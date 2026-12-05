@@ -3926,3 +3926,17 @@ dialog.wide-dialog.personal-entry-dialog {
 .payment-code-slot:empty {
   display: none;
 }
+
+/* Joint payers in the expense form */
+.joint-toggle {
+  justify-self: start;
+  margin: -4px 0 8px;
+}
+.joint-payers {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  margin-bottom: 12px;
+}

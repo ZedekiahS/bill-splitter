@@ -44,6 +44,7 @@ const ASSETS = [
   '/scripts/fx-posting-view.mjs',
   '/scripts/fx-posting.mjs',
   '/scripts/i18n.mjs',
+  '/scripts/joint-payers.mjs',
   '/scripts/ledger-core.mjs',
   '/scripts/ledger-creation.mjs',
   '/scripts/ledger-domain.mjs',

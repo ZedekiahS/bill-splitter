@@ -49,6 +49,8 @@ const commandNames = new Set([
   'saveParticipantGroup',
   'deleteParticipantGroup',
   'addExpense',
+  'addJointExpense',
+  'reverseJointExpense',
   'updateExpense',
   'saveTemplate',
   'setTemplateStatus',

@@ -694,6 +694,49 @@ export function openExpenseEditor(context, options = {}) {
     }
   }
   $('#receipt-files')?.addEventListener('change', (event) => addReceipts([...event.target.files]));
+  // Joint payers: several members paid parts of this bill (new bills only).
+  let jointMode = false;
+  if (!editing && !templateMode && !recurring) {
+    form.elements.payer
+      .closest('.form-grid')
+      .insertAdjacentHTML(
+        'afterend',
+        `<button type="button" class="text-link joint-toggle" data-joint-toggle aria-expanded="false">${t('多人一起付款')}</button><div class="joint-payers" id="joint-payers" hidden><p class="form-hint">${t('填写每个人实际付了多少，合计等于总额。每个人的份额会按付款比例拆到各付款人名下。')}</p>${activeMembers.map((m) => `<label class="amount-field"><span>${escape(m.name)}</span><span class="split-input-unit"><input class="form-input" inputmode="decimal" placeholder="0.00" data-joint-amount="${escape(m.id)}" aria-label="${escape(t('{name}付了多少', { name: m.name }))}"><span>${escape(s.ledger.currency)}</span></span></label>`).join('')}<p class="split-summary" id="joint-summary" role="status"></p></div>`,
+      );
+    const toggle = form.querySelector('[data-joint-toggle]'),
+      panel = $('#joint-payers');
+    const jointAmounts = () => {
+      const result = {};
+      for (const input of panel.querySelectorAll('[data-joint-amount]'))
+        if (input.value.trim()) result[input.dataset.jointAmount] = parseMoney(input.value.trim());
+      return result;
+    };
+    const summarize = () => {
+      let text = '';
+      try {
+        const paid = Object.values(jointAmounts()).reduce((sum, cents) => sum + cents, 0);
+        const total = calculate().amount;
+        text = t('已填 {paid} / 总额 {total}', { paid: money(paid), total: money(total) });
+      } catch {}
+      $('#joint-summary').textContent = text;
+    };
+    toggle.addEventListener('click', () => {
+      jointMode = !jointMode;
+      panel.hidden = !jointMode;
+      toggle.setAttribute('aria-expanded', String(jointMode));
+      toggle.textContent = t(jointMode ? '改回一个人付款' : '多人一起付款');
+      form.elements.payer.disabled = jointMode;
+      form.elements.payer.closest('.form-field').hidden = jointMode;
+      if (jointMode) {
+        const payer = panel.querySelector(`[data-joint-amount="${form.elements.payer.value}"]`);
+        payer?.focus();
+      }
+      summarize();
+    });
+    panel.addEventListener('input', summarize);
+    form.elements.amount.addEventListener('input', () => jointMode && summarize());
+    context.jointPayers = () => (jointMode ? jointAmounts() : null);
+  }
   // Smart entry passes the photographed receipt along with its recognized fields.
   if (!recovered && context.initialFiles?.length) addReceipts(context.initialFiles);
   const dropzone = $('#receipt-dropzone');
@@ -1052,6 +1095,15 @@ export function openExpenseEditor(context, options = {}) {
       receipts,
     };
     if (fxEditor?.active()) payload.fx = fxEditor.metadata(amount);
+    const payers = context.jointPayers?.();
+    if (payers) {
+      if (payload.fx || items.length) throw new Error('共同付款暂不支持外币、消费条目或周期账单。');
+      if (Object.keys(payers).length < 2) throw new Error('共同付款请选择 2–10 位付款人。');
+      if (Object.values(payers).reduce((sum, cents) => sum + cents, 0) !== amount)
+        throw new Error('各付款人的金额合计需要等于账单总额。');
+      payload.payers = payers;
+      payload.payerMemberId = Object.keys(payers)[0];
+    }
     if (editing) {
       payload.expectedVersion = initial.version || 1;
       payload.changeReason = data.get('changeReason');

@@ -122,6 +122,8 @@ export function createApiStore(user) {
     'saveParticipantGroup',
     'deleteParticipantGroup',
     'addExpense',
+    'addJointExpense',
+    'reverseJointExpense',
     'updateExpense',
     'saveTemplate',
     'setTemplateStatus',

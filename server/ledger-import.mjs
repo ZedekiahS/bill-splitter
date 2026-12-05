@@ -368,6 +368,33 @@ export function restoreState({ data, files }, user, { memberId, title } = {}) {
     if (!batchMap.has(id)) batchMap.set(id, randomUUID());
     return batchMap.get(id);
   };
+  // Parts of one joint-payer bill share a new id after import.
+  const joints = new Map();
+  const joint = (value) => {
+    if (typeof value?.id !== 'string' || value.id.length > 100) invalid();
+    if (!joints.has(value.id)) joints.set(value.id, randomUUID());
+    if (
+      !Number.isSafeInteger(value.count) ||
+      value.count < 2 ||
+      value.count > 10 ||
+      !Number.isSafeInteger(value.index) ||
+      value.index < 0 ||
+      value.index >= value.count
+    )
+      invalid();
+    return {
+      id: joints.get(value.id),
+      index: value.index,
+      count: value.count,
+      totalCents: assertCents(value.totalCents),
+      payers: Object.fromEntries(
+        Object.entries(value.payers || {}).map(([key, cents]) => [
+          mapped(memberMap, key),
+          assertCents(cents),
+        ]),
+      ),
+    };
+  };
   for (const e of expenses) {
     const postings = list(e.history || []).filter((event) => event.type === 'fx-posted');
     const postingAmounts = new Set();
@@ -464,6 +491,7 @@ export function restoreState({ data, files }, user, { memberId, title } = {}) {
       }
       return row;
     });
+    if (e.joint) result.joint = joint(e.joint);
     state.expenses[id][expenseMap.get(e.id)] = result;
   }
   for (const p of payments) {

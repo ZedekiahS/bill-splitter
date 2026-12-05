@@ -23,6 +23,7 @@ import {
 } from './expense-features.mjs';
 import { expenseVersion, legacyHistory, ensureHistory, appendHistory } from './expense-history.mjs';
 import { randomId as newId } from './random-id.mjs';
+import { normalizePayers, splitJoint } from './joint-payers.mjs';
 import { prepareMemberBatch, groupData, nameKey } from './participant-groups.mjs';
 import { repaymentPlan } from './settlement-plans.mjs';
 import { applyPayment } from './ledger-core.mjs';
@@ -609,10 +610,97 @@ export function createStateStore({ read, mutate, user }) {
         return expenseId;
       });
     },
+    // One bill paid by several members, saved as linked per-payer parts.
+    async addJointExpense(id, payload) {
+      return mutate((state, user, createdAt) => {
+        const ledger = state.ledgers[id];
+        writable(ledger, user);
+        const members = state.members[id];
+        const amountCents = assertCents(payload?.amountCents);
+        const payers = normalizePayers(payload.payers, amountCents, members);
+        if (payload.fx || payload.items?.length || payload.sourceTemplateId)
+          throw fail('共同付款暂不支持外币、消费条目或周期账单。');
+        const shares = { ...payload.shares };
+        const allocated = Object.values(shares).reduce(
+          (sum, cents) => sum + assertCents(cents, true),
+          0,
+        );
+        if (allocated !== amountCents) throw fail('共同付款需要把总额全部分给参与成员。');
+        if (
+          ledger.ownerUid !== user.uid &&
+          !payers.some(([memberId]) => members[memberId].uid === user.uid)
+        )
+          throw fail('只能记录自己参与付款的费用。', 403);
+        const jointId = newId(),
+          parts = splitJoint(payers, shares);
+        state.expenses[id] ||= {};
+        parts.forEach((part, index) => {
+          const data = expenseData(
+            {
+              ...payload,
+              amountCents: part.amountCents,
+              payerMemberId: part.payerMemberId,
+              shares: part.shares,
+              receipts: index === 0 ? payload.receipts : [],
+            },
+            members,
+            user.uid,
+            createdAt,
+            null,
+            ledger.currency,
+          );
+          data.receipts = data.receipts.map((file) => ({ ...file, id: newId() }));
+          data.version = 1;
+          data.joint = {
+            id: jointId,
+            index,
+            count: parts.length,
+            totalCents: amountCents,
+            payers: Object.fromEntries(payers),
+          };
+          const expenseId = newId();
+          state.expenses[id][expenseId] = data;
+          ensureHistory(state, id, expenseId);
+        });
+        return jointId;
+      });
+    },
+    async reverseJointExpense(id, jointId) {
+      return mutate((state, user, timestamp) => {
+        const parts = Object.entries(state.expenses[id] || {}).filter(
+          ([, e]) => e.joint?.id === jointId && e.status === 'active',
+        );
+        if (!parts.length) throw fail('费用不存在。');
+        const ledger = state.ledgers[id];
+        writable(ledger, user);
+        if (
+          ledger.ownerUid !== user.uid &&
+          !parts.some(([, e]) => state.members[id][e.payerMemberId]?.uid === user.uid)
+        )
+          throw fail('只有账本管理员或付款人可以撤销这笔共同付款。', 403);
+        for (const [, expense] of parts) {
+          if (Object.values(expense.repaid).some((value) => value !== 0))
+            throw fail('请先撤销关联的还款确认，再撤销费用。');
+          if (
+            effectiveRefunds(expense).length ||
+            Object.values(expense.returned || {}).some(Boolean)
+          )
+            throw fail('请先撤销关联的退款和返还记录，再撤销费用。');
+        }
+        for (const [expenseId, expense] of parts) {
+          ensureHistory(state, id, expenseId);
+          expense.status = 'reversed';
+          expense.reversedAt = timestamp;
+          appendHistory(state, id, expenseId, user, timestamp, { type: 'reversed' });
+        }
+        return parts.length;
+      });
+    },
     async updateExpense(id, expenseId, payload) {
       return mutate((state, user, timestamp) => {
         const previous = state.expenses[id]?.[expenseId];
         if (!previous) throw fail('费用不存在。');
+        if (previous.joint) throw fail('共同付款的账单不能单独更正，请整笔撤销后重新记录。');
         receiver(state.ledgers[id], previous, state.members[id][previous.payerMemberId], user);
         if (!Number.isSafeInteger(payload.expectedVersion) || payload.expectedVersion < 1)
           throw fail('请重新打开账单后再更正。');
@@ -1018,6 +1106,7 @@ export function createStateStore({ read, mutate, user }) {
       return mutate((state, user, timestamp) => {
         const expense = state.expenses[id]?.[expenseId];
         if (!expense) throw fail('费用不存在。');
+        if (expense.joint) throw fail('这是共同付款的一部分，请整笔撤销。');
         receiver(state.ledgers[id], expense, state.members[id][expense.payerMemberId], user);
         if (Object.values(expense.repaid).some((value) => value !== 0))
           throw fail('请先撤销关联的还款确认，再撤销费用。');

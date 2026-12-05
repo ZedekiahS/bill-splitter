@@ -3386,3 +3386,121 @@ test('foreign expenses preserve the original quote across older clients, history
     400,
   );
 });
+
+test('joint payers: one bill paid by two members balances exactly and reverses as a whole', async () => {
+  const { id, b, c } = await trio();
+  const jointId = await command(alice, id, 'addJointExpense', [
+    {
+      title: '火锅',
+      date: '2026-11-30',
+      amountCents: 36800,
+      payers: { owner: 20000, [b]: 16800 },
+      shares: { owner: 12267, [b]: 12267, [c]: 12266 },
+      category: 'food',
+    },
+  ]);
+  const view = await snapshot(alice, id);
+  const parts = view.expenses.filter((e) => e.joint?.id === jointId);
+  assert.equal(parts.length, 2);
+  assert.deepEqual(
+    parts.map((e) => [e.payerMemberId, e.amountCents]).sort(),
+    [
+      ['owner', 20000],
+      [b, 16800],
+    ].sort(),
+  );
+  for (const part of parts)
+    assert.equal(
+      Object.values(part.shares).reduce((n, v) => n + v, 0),
+      part.amountCents,
+    );
+  for (const [member, share] of [
+    ['owner', 12267],
+    [b, 12267],
+    [c, 12266],
+  ])
+    assert.equal(
+      parts.reduce((n, e) => n + (e.shares[member] || 0), 0),
+      share,
+    );
+  const balances = Object.fromEntries(
+    memberBalances(view).map((m) => [m.memberId, m.balanceCents]),
+  );
+  assert.equal(balances.owner, 20000 - 12267);
+  assert.equal(balances[b], 16800 - 12267);
+  assert.equal(balances[c], -12266);
+
+  // Parts cannot be edited or reversed one at a time.
+  const part = parts[0];
+  assert.equal(
+    (
+      await request(alice, 'POST', `/api/ledgers/${id}/commands`, {
+        type: 'reverseExpense',
+        args: [part.id],
+      })
+    ).status,
+    400,
+  );
+  // An outsider to the payment (chen) cannot record a joint bill for others.
+  assert.equal(
+    (
+      await request(chen, 'POST', `/api/ledgers/${id}/commands`, {
+        type: 'addJointExpense',
+        args: [
+          {
+            title: 'x',
+            date: '2026-11-30',
+            amountCents: 200,
+            payers: { owner: 100, [b]: 100 },
+            shares: { owner: 100, [c]: 100 },
+          },
+        ],
+      })
+    ).status,
+    403,
+  );
+  for (const bad of [
+    { payers: { owner: 36800 } },
+    { payers: { owner: 20000, [b]: 10000 } },
+    { shares: { owner: 100 } },
+  ])
+    assert.equal(
+      (
+        await request(alice, 'POST', `/api/ledgers/${id}/commands`, {
+          type: 'addJointExpense',
+          args: [
+            {
+              title: '火锅',
+              date: '2026-11-30',
+              amountCents: 36800,
+              payers: { owner: 20000, [b]: 16800 },
+              shares: { owner: 12267, [b]: 12267, [c]: 12266 },
+              ...bad,
+            },
+          ],
+        })
+      ).status,
+      400,
+    );
+
+  const response = await fetch(base + `/api/ledgers/${id}/export`, {
+    headers: { cookie: alice.cookie },
+  });
+  const imported = await good(alice, 'POST', '/api/ledger-import', {
+    format: 'zip',
+    content: Buffer.from(await response.arrayBuffer()).toString('base64'),
+    memberId: 'owner',
+  });
+  const copied = (await snapshot(alice, imported)).expenses.filter((e) => e.joint);
+  assert.equal(copied.length, 2);
+  assert.equal(new Set(copied.map((e) => e.joint.id)).size, 1);
+  assert.notEqual(copied[0].joint.id, jointId);
+  assert.equal(copied[0].joint.totalCents, 36800);
+  assert.equal(Object.keys(copied[0].joint.payers).length, 2);
+
+  assert.equal(await command(bob, id, 'reverseJointExpense', [jointId]), 2);
+  const after = await snapshot(alice, id);
+  assert.ok(
+    after.expenses.filter((e) => e.joint?.id === jointId).every((e) => e.status === 'reversed'),
+  );
+});

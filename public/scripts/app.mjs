@@ -708,7 +708,7 @@ function expenseRows(list) {
             ]
               .filter(Boolean)
               .join(' · ') || (debts.length ? t('我无待收付') : t('已结清'));
-      return `<button class="expense-row" data-expense="${escape(e.id)}"><span class="expense-icon">${icon('receipt')}</span><span class="expense-info"><span class="expense-title">${escape(e.title)} ${statusFor(e)}</span><span class="expense-meta">${t('{name}垫付', { name: escape(memberName(e.payerMemberId)) })} · ${escape(dateText(e.date))} · ${t('{count}人参与', { count: Object.keys(e.shares).length })}</span></span><span class="expense-amount"><strong>${money(netExpenseAmount(e))}</strong><small>${relation}</small></span>${icon('arrow')}</button>`;
+      return `<button class="expense-row" data-expense="${escape(e.id)}"><span class="expense-icon">${icon('receipt')}</span><span class="expense-info"><span class="expense-title">${escape(e.title)} ${statusFor(e)}${e.joint ? ` <span class="badge neutral">${t('共同付款 {index}/{count}', { index: e.joint.index + 1, count: e.joint.count })}</span>` : ''}</span><span class="expense-meta">${t('{name}垫付', { name: escape(memberName(e.payerMemberId)) })} · ${escape(dateText(e.date))} · ${t('{count}人参与', { count: Object.keys(e.shares).length })}</span></span><span class="expense-amount"><strong>${money(netExpenseAmount(e))}</strong><small>${relation}</small></span>${icon('arrow')}</button>`;
     })
     .join('')}</div>`;
 }
@@ -1305,7 +1305,9 @@ async function newExpense(options = {}, resumeRecord = null, { files = [] } = {}
             ? 'saveTemplate'
             : settings.expenseId
               ? 'updateExpense'
-              : 'addExpense';
+              : payload.payers
+                ? 'addJointExpense'
+                : 'addExpense';
           const args = settings.templateMode
             ? [payload, settings.templateId || null]
             : settings.expenseId
@@ -1315,7 +1317,10 @@ async function newExpense(options = {}, resumeRecord = null, { files = [] } = {}
         } else if (settings.templateMode)
           await store.saveTemplate(id, payload, settings.templateId);
         else if (settings.expenseId) await store.updateExpense(id, settings.expenseId, payload);
-        else await store.addExpense(id, payload);
+        else if (payload.payers) {
+          if (!store.addJointExpense) throw new Error('当前账本不支持多人一起付款。');
+          await store.addJointExpense(id, payload);
+        } else await store.addExpense(id, payload);
         try {
           await settings.draftCommitted?.();
         } catch {
@@ -1461,8 +1466,21 @@ function showExpense(id) {
       : '';
   openDialog(
     escape(e.title),
-    `${e.refunds?.length ? `<p class="detail-meta">${t('净消费')}</p>` : ''}<div class="detail-amount">${money(netExpenseAmount(e))}</div>${e.refunds?.length ? `<p class="detail-meta">${t(e.fxPosting ? '实际扣款总额' : '原消费')} ${money(grossExpenseAmount(e))} · ${t('累计退款')} ${money(refundedTotal(e))}</p>` : ''}<div class="detail-meta">${escape(dateText(e.date))} · ${t('{name}垫付', { name: escape(memberName(e.payerMemberId)) })} ${statusFor(e)}</div><h3>${t('每个人的份额')}</h3>${shares}${debts ? `<h3>${t('待结清')}</h3>${debts}` : ''}${pendingMarkup}${pendingRefund ? `<p role="status">${t('退款保存结果待核实，请核实后再记录下一笔。')}</p>` : ''}${refunds ? `<h3>${t('退款记录')}</h3>${refunds}` : ''}${expenseExtras(e)}${errorSlot()}`,
-    `${postingButton}${archived() ? '' : `<button class="text-link" data-template-from-expense="${escape(e.id)}">${t('存为模板')}</button>`}<button class="text-link" data-expense-history="${escape(e.id)}">${t('操作历史')}</button>${e.status === 'active' && canReceive(e) ? `<button class="button secondary" data-refund="${escape(e.id)}" ${!pendingRefund && netExpenseAmount(e) === 0 ? 'disabled' : ''}>${t(pendingRefund ? '核实上次退款' : '记录退款')}</button><button class="button secondary" data-edit-expense="${escape(e.id)}">${t('补充与更正')}</button><button class="text-link danger-link" data-reverse-expense="${escape(e.id)}">${t('撤销这笔账单')}</button>` : ''}<button class="button secondary" data-action="close-dialog">${t('完成')}</button>`,
+    `${e.refunds?.length ? `<p class="detail-meta">${t('净消费')}</p>` : ''}<div class="detail-amount">${money(netExpenseAmount(e))}</div>${e.refunds?.length ? `<p class="detail-meta">${t(e.fxPosting ? '实际扣款总额' : '原消费')} ${money(grossExpenseAmount(e))} · ${t('累计退款')} ${money(refundedTotal(e))}</p>` : ''}<div class="detail-meta">${escape(dateText(e.date))} · ${t('{name}垫付', { name: escape(memberName(e.payerMemberId)) })} ${statusFor(e)}</div>${
+      e.joint
+        ? `<p class="detail-meta">${t(
+            '共同付款，总额 {total}：{payers}。这里是 {name} 付的部分，每个人的份额按付款比例拆分。',
+            {
+              total: money(e.joint.totalCents),
+              payers: Object.entries(e.joint.payers)
+                .map(([id, cents]) => `${escape(memberName(id))} ${money(cents)}`)
+                .join('、'),
+              name: escape(memberName(e.payerMemberId)),
+            },
+          )}</p>`
+        : ''
+    }<h3>${t('每个人的份额')}</h3>${shares}${debts ? `<h3>${t('待结清')}</h3>${debts}` : ''}${pendingMarkup}${pendingRefund ? `<p role="status">${t('退款保存结果待核实，请核实后再记录下一笔。')}</p>` : ''}${refunds ? `<h3>${t('退款记录')}</h3>${refunds}` : ''}${expenseExtras(e)}${errorSlot()}`,
+    `${postingButton}${archived() ? '' : `<button class="text-link" data-template-from-expense="${escape(e.id)}">${t('存为模板')}</button>`}<button class="text-link" data-expense-history="${escape(e.id)}">${t('操作历史')}</button>${e.status === 'active' && canReceive(e) ? `<button class="button secondary" data-refund="${escape(e.id)}" ${!pendingRefund && netExpenseAmount(e) === 0 ? 'disabled' : ''}>${t(pendingRefund ? '核实上次退款' : '记录退款')}</button>${e.joint ? `<button class="text-link danger-link" data-reverse-joint="${escape(e.joint.id)}">${t('撤销整笔共同付款')}</button>` : `<button class="button secondary" data-edit-expense="${escape(e.id)}">${t('补充与更正')}</button><button class="text-link danger-link" data-reverse-expense="${escape(e.id)}">${t('撤销这笔账单')}</button>`}` : ''}<button class="button secondary" data-action="close-dialog">${t('完成')}</button>`,
   );
   dialogRefresh = () => {
     const top = $('.dialog-body').scrollTop;
@@ -2477,6 +2495,19 @@ document.addEventListener('click', async (event) => {
       }),
       t('确认撤销'),
       () => state.store.reversePayment(state.snapshot.ledger.id, p.id),
+    );
+    return;
+  }
+  if (el.dataset.reverseJoint) {
+    const parts = state.snapshot.expenses.filter((e) => e.joint?.id === el.dataset.reverseJoint);
+    confirmAction(
+      t('撤销整笔共同付款？'),
+      t('「{title}」的 {count} 个付款部分都将不再计入余额。', {
+        title: escape(parts[0]?.title || ''),
+        count: parts.length,
+      }),
+      t('撤销账单'),
+      () => state.store.reverseJointExpense(state.snapshot.ledger.id, el.dataset.reverseJoint),
     );
     return;
   }

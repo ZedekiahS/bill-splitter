@@ -123,3 +123,33 @@ test('smart entry turns a sentence into a pre-filled expense form', async ({ pag
   await page.goto('/app.html#expenses');
   await expect(page.getByRole('button', { name: /烧烤 .*小林垫付/ })).toBeVisible();
 });
+
+test('two members can pay one bill together', async ({ page }) => {
+  await register(page, 'Joint');
+  await createLedger(page, '聚餐');
+  await addMember(page, '小林');
+  await addMember(page, '阿美');
+  await page.click('[data-action="new-expense"] >> visible=true');
+  const form = page.locator('#expense-form');
+  await form.locator('[name=amount]').fill('300');
+  await form.locator('[name=title]').fill('烤肉');
+  await form.locator('[data-joint-toggle]').click();
+  const inputs = form.locator('[data-joint-amount]');
+  await inputs.nth(0).fill('200');
+  await inputs.nth(1).fill('100');
+  await expect(form.locator('#joint-summary')).toContainText('¥300.00');
+  await form.getByRole('button', { name: '保存账单' }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await page.goto('/app.html#expenses');
+  await expect(page.getByText('共同付款 1/2')).toBeVisible();
+  await expect(page.getByText('共同付款 2/2')).toBeVisible();
+  await page.goto('/app.html#overview');
+  // I paid 200 and my share is 100: per bill I am owed part of mine and owe
+  // part of 小林's, and the two net to 100.
+  const amounts = page.locator('.balance-strip .balance-amount');
+  await expect(amounts.first()).not.toHaveText('¥0.00');
+  const [owed, owing] = (await amounts.allTextContents()).map((v) =>
+    Math.round(Number(v.replace(/[^\d.]/g, '')) * 100),
+  );
+  expect(owed - owing).toBe(10000);
+});

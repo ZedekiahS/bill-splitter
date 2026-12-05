@@ -168,4 +168,31 @@ export default {
   '没能识别这条内容，请手动填写。': 'That could not be read. Please fill in the form yourself.',
   '小票识别暂时不可用，请稍后重试或手动填写。':
     'Receipt recognition is unavailable right now. Try again later or fill in the form yourself.',
+  多人一起付款: 'Several people paid',
+  改回一个人付款: 'One person paid',
+  '填写每个人实际付了多少，合计等于总额。每个人的份额会按付款比例拆到各付款人名下。':
+    'Enter how much each person actually paid; together it must equal the total. Each share is split across the payers in proportion to what they paid.',
+  '{name}付了多少': 'How much {name} paid',
+  '已填 {paid} / 总额 {total}': 'Entered {paid} of {total}',
+  '共同付款暂不支持外币、消费条目或周期账单。':
+    'Joint payments do not support foreign currency, line items or recurring bills yet.',
+  '共同付款请选择 2–10 位付款人。': 'A joint payment needs 2–10 payers.',
+  '各付款人的金额合计需要等于账单总额。': "The payers' amounts must add up to the bill total.",
+  '每位付款人的金额都要大于 0。': "Each payer's amount must be more than 0.",
+  '共同付款需要把总额全部分给参与成员。':
+    'A joint payment must split the whole total among the participants.',
+  '只能记录自己参与付款的费用。': 'You can only record bills you helped pay.',
+  '只有账本管理员或付款人可以撤销这笔共同付款。':
+    'Only the ledger owner or a payer can reverse this joint payment.',
+  '共同付款的账单不能单独更正，请整笔撤销后重新记录。':
+    'Parts of a joint payment cannot be corrected one by one. Reverse the whole bill and record it again.',
+  '这是共同付款的一部分，请整笔撤销。': 'This is part of a joint payment. Reverse the whole bill.',
+  '当前账本不支持多人一起付款。': 'This ledger does not support joint payments.',
+  '共同付款 {index}/{count}': 'Joint {index}/{count}',
+  '共同付款，总额 {total}：{payers}。这里是 {name} 付的部分，每个人的份额按付款比例拆分。':
+    'Joint payment, total {total}: {payers}. This is the part {name} paid; each share is split in proportion to what each payer paid.',
+  撤销整笔共同付款: 'Reverse the whole joint payment',
+  '撤销整笔共同付款？': 'Reverse the whole joint payment?',
+  '「{title}」的 {count} 个付款部分都将不再计入余额。':
+    'All {count} parts of "{title}" will no longer count toward balances.',
 };
