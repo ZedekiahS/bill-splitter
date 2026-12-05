@@ -17,21 +17,111 @@ function element(tag, text) {
   node.textContent = text;
   return node;
 }
+function button(text, className = 'button secondary') {
+  const node = element('button', t(text));
+  node.type = 'button';
+  node.className = className;
+  return node;
+}
+const money = (cents) => `${formatMoney(cents, summary.currency)} ${summary.currency}`;
+async function post(path, body) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Bill-Splitter': '1' },
+    body: JSON.stringify({ token: location.hash.slice(1), ...body }),
+    credentials: 'omit',
+    cache: 'no-store',
+    referrerPolicy: 'no-referrer',
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error?.message || '服务暂时不可用，请稍后重试。');
+  }
+  return response;
+}
+function status(text) {
+  const node = element('p', t(text));
+  node.className = 'form-hint';
+  node.setAttribute('role', 'status');
+  return node;
+}
+async function respond(body, node, done) {
+  node.disabled = true;
+  try {
+    await post('/api/statement/respond', body);
+    await load();
+    panel.prepend(status(done));
+  } catch (error) {
+    node.disabled = false;
+    node.after(status(error.message));
+  }
+}
+function payForm(row, item) {
+  const form = document.createElement('form');
+  form.className = 'statement-pay-form';
+  const label = element('label', t('转了多少'));
+  label.className = 'form-field';
+  const amount = document.createElement('input');
+  amount.className = 'form-input';
+  amount.inputMode = 'decimal';
+  amount.required = true;
+  amount.value = (row.amountCents / 100).toFixed(2);
+  label.append(amount);
+  const noteLabel = element('label', t('备注（选填）'));
+  noteLabel.className = 'form-field';
+  const note = document.createElement('input');
+  note.className = 'form-input';
+  note.maxLength = 200;
+  noteLabel.append(note);
+  const submit = button('告诉对方我已转账', 'button primary');
+  submit.type = 'submit';
+  form.append(label, noteLabel, submit);
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const cents = Math.round(Number(amount.value.replace(/[^\d.]/g, '')) * 100);
+    respond(
+      { kind: 'paid', toMemberId: row.memberId, amountCents: cents, note: note.value },
+      submit,
+      '已告诉对方。对方确认收款后，这笔才会从账上结清。',
+    );
+  };
+  item.append(form);
+  amount.focus();
+}
+async function showCodes(row, item, trigger) {
+  trigger.disabled = true;
+  const box = document.createElement('div');
+  box.className = 'payment-code-list';
+  for (const kind of row.paymentCodes) {
+    try {
+      const response = await post('/api/statement/payment-code', { memberId: row.memberId, kind });
+      const figure = document.createElement('figure');
+      figure.className = 'payment-code';
+      const img = document.createElement('img');
+      img.src = URL.createObjectURL(await response.blob());
+      img.alt = t('{name}的收款码', { name: row.name });
+      figure.append(img);
+      box.append(figure);
+    } catch {}
+  }
+  item.append(box);
+}
 function render() {
   if (!summary) {
     panel.textContent = t(notice);
     return;
   }
   panel.replaceChildren(element('h2', summary.name));
+  if (summary.ledger) panel.append(element('p', summary.ledger));
   const time = element(
     'time',
     t('上次刷新：{time}', { time: refreshedAt.toLocaleString(getLanguage()) }),
   );
   time.dateTime = refreshedAt.toISOString();
   panel.append(time);
-  for (const [heading, rows] of [
-    ['待付给', summary.pay],
-    ['待收自', summary.receive],
+  for (const [heading, rows, payable] of [
+    ['待付给', summary.pay, true],
+    ['待收自', summary.receive, false],
   ]) {
     panel.append(element('h3', t(heading)));
     if (!rows.length) {
@@ -39,15 +129,54 @@ function render() {
       continue;
     }
     const list = document.createElement('ul');
-    for (const row of rows)
+    list.className = 'statement-list';
+    for (const row of rows) {
+      const item = element('li', `${row.name} · ${money(row.amountCents)}`);
+      if (payable && row.memberId) {
+        const actions = document.createElement('div');
+        actions.className = 'form-actions';
+        if (row.paymentCodes?.length) {
+          const codes = button('看收款码');
+          codes.onclick = () => showCodes(row, item, codes);
+          actions.append(codes);
+        }
+        const paid = button('我已转账');
+        paid.onclick = () => {
+          paid.disabled = true;
+          payForm(row, item);
+        };
+        actions.append(paid);
+        item.append(actions);
+      }
+      list.append(item);
+    }
+    panel.append(list);
+  }
+  if (summary.pay.length) {
+    const confirm = button('账目没问题，我确认', 'button primary');
+    confirm.onclick = () =>
+      respond({ kind: 'confirm' }, confirm, '已告诉账本管理员你确认了这些账目。');
+    panel.append(confirm);
+  }
+  const sent = (summary.responses || []).filter((r) => r.status === 'open');
+  if (sent.length) {
+    panel.append(element('h3', t('已发送的回复')));
+    const list = document.createElement('ul');
+    for (const r of sent)
       list.append(
         element(
           'li',
-          `${row.name} · ${formatMoney(row.amountCents, summary.currency)} ${summary.currency}`,
+          r.kind === 'paid'
+            ? t('告诉 {name} 已转 {amount}，等待对方确认收款', {
+                name: r.toName,
+                amount: money(r.amountCents),
+              })
+            : t('确认了账目（共 {amount}）', { amount: money(r.amountCents) }),
         ),
       );
     panel.append(list);
   }
+  panel.append(status('这里的回复不会直接改动账目，由收款人在应用里确认收款。'));
 }
 async function load() {
   const current = ++generation,

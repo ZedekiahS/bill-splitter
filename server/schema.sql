@@ -105,3 +105,16 @@ CREATE TABLE IF NOT EXISTS bs_reminders_sent (
   sent_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id, key)
 );
 CREATE INDEX IF NOT EXISTS bs_reminders_sent_age ON bs_reminders_sent(sent_at);
+
+-- Replies sent through a personal statement link without signing in: "I agree
+-- with this statement" or "I have paid X". They never change balances; the
+-- receiver records the payment in the app as before.
+CREATE TABLE IF NOT EXISTS bs_statement_responses (
+  id uuid PRIMARY KEY, ledger_id uuid NOT NULL REFERENCES bs_ledgers(id) ON DELETE CASCADE,
+  member_id text NOT NULL, link_id uuid NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('confirm','paid')), to_member_id text,
+  amount_cents bigint NOT NULL CHECK (amount_cents >= 0), note text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','done','dismissed')),
+  created_at timestamptz NOT NULL DEFAULT now(), handled_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS bs_statement_responses_open ON bs_statement_responses(ledger_id) WHERE status='open';

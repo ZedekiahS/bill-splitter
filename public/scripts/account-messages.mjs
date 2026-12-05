@@ -195,4 +195,11 @@ export default {
   '撤销整笔共同付款？': 'Reverse the whole joint payment?',
   '「{title}」的 {count} 个付款部分都将不再计入余额。':
     'All {count} parts of "{title}" will no longer count toward balances.',
+  '{from} 通过结算链接说已转给 {to} {amount}':
+    '{from} says through the settlement link that they paid {to} {amount}',
+  '{from} 通过结算链接确认了账目（共 {amount}）':
+    '{from} agreed with the amounts through the settlement link ({amount} in total)',
+  忽略: 'Dismiss',
+  知道了: 'OK',
+  '这条回复已处理或不存在。': 'This reply was already handled or does not exist.',
 };

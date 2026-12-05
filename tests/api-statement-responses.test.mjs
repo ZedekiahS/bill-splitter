@@ -1,0 +1,256 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { database, migrate } from '../server/database.mjs';
+import { buildApp } from '../server/app.mjs';
+
+const url = process.env.TEST_DATABASE_URL;
+if (!url) throw new Error('TEST_DATABASE_URL is required; use the dedicated local test database.');
+const target = new URL(url);
+if (!['127.0.0.1', 'localhost'].includes(target.hostname) || !target.pathname.endsWith('_test'))
+  throw new Error('Tests require a loopback database ending in _test.');
+const pool = database(url),
+  origin = 'http://127.0.0.1:2805',
+  outbox = [];
+const mailer = {
+  enabled: true,
+  async send(message) {
+    outbox.push(message);
+  },
+};
+let app;
+before(async () => {
+  await migrate(pool);
+  // Registration is rate limited per address; start from a clean window.
+  await pool.query('DELETE FROM bs_auth_limits');
+  app = await buildApp({ pool, origins: [origin], mailer });
+});
+after(async () => {
+  await app.close();
+  await pool.end();
+});
+const PASSWORD = 'Strong-local-test-123!';
+async function request(method, path, body, user) {
+  return app.inject({
+    method,
+    url: path,
+    payload: body,
+    headers: {
+      origin,
+      'x-bill-splitter': '1',
+      'content-type': 'application/json',
+      'idempotency-key': randomUUID(),
+      ...(user ? { cookie: user.cookie } : {}),
+    },
+  });
+}
+async function good(method, path, body, user) {
+  const response = await request(method, path, body, user);
+  assert.ok(response.statusCode < 300, response.body);
+  const data = response.json();
+  return Object.hasOwn(data, 'result') ? data.result : data;
+}
+const cookieOf = (response) => response.headers['set-cookie'].split(';')[0];
+async function register(name) {
+  const email = `${name.toLowerCase()}-${randomUUID()}@example.test`;
+  const response = await request('POST', '/api/auth/register', {
+    email,
+    displayName: name,
+    password: PASSWORD,
+  });
+  assert.equal(response.statusCode, 200, response.body);
+  return { ...response.json().user, email, cookie: cookieOf(response) };
+}
+async function login(email, password = PASSWORD) {
+  return request('POST', '/api/auth/login', { email, password });
+}
+const command = (user, ledger, type, args) =>
+  good('POST', `/api/ledgers/${ledger}/commands`, { type, args }, user);
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+async function anonymous(path, body) {
+  return app.inject({
+    method: 'POST',
+    url: path,
+    payload: body,
+    headers: { origin, 'x-bill-splitter': '1', 'content-type': 'application/json' },
+  });
+}
+
+async function setup() {
+  const owner = await register('Host'),
+    friend = await register('Roomie');
+  const ledger = await good(
+    'POST',
+    '/api/ledgers',
+    { title: '合租', currency: 'CNY', ownerUid: owner.uid },
+    owner,
+  );
+  const guest = await command(owner, ledger, 'addMember', ['访客']);
+  const roomie = await command(owner, ledger, 'addMember', ['Roomie']);
+  const token = await command(owner, ledger, 'createInvite', [roomie]);
+  await good('POST', `/api/invites/${token}/commands`, { type: 'claim' }, friend);
+  await good('POST', `/api/invites/${token}/commands`, { type: 'approve', uid: friend.uid }, owner);
+  // The guest owes the owner 50 and the roomie 30.
+  await command(owner, ledger, 'addExpense', [
+    {
+      title: '晚饭',
+      date: '2026-12-01',
+      amountCents: 10000,
+      payerMemberId: 'owner',
+      shares: { owner: 5000, [guest]: 5000 },
+    },
+  ]);
+  await command(friend, ledger, 'addExpense', [
+    {
+      title: '水果',
+      date: '2026-12-02',
+      amountCents: 6000,
+      payerMemberId: roomie,
+      shares: { [roomie]: 3000, [guest]: 3000 },
+    },
+  ]);
+  const { token: link } = await good(
+    'POST',
+    `/api/ledgers/${ledger}/statement-links/${guest}`,
+    {},
+    owner,
+  );
+  return { owner, friend, ledger, guest, roomie, link };
+}
+
+test('a statement link holder can confirm and report payments without an account', async () => {
+  const { owner, friend, ledger, guest, roomie, link } = await setup();
+  await good(
+    'POST',
+    '/api/account/payment-codes',
+    { kind: 'alipay', data: PNG.toString('base64') },
+    friend,
+  );
+
+  let view = (await anonymous('/api/statement/view', { token: link })).json();
+  assert.equal(view.ledger, '合租');
+  assert.deepEqual(
+    view.pay.map((p) => [p.memberId, p.amountCents, p.paymentCodes]).sort((a, b) => b[1] - a[1]),
+    [
+      ['owner', 5000, []],
+      [roomie, 3000, ['alipay']],
+    ],
+  );
+  const code = await anonymous('/api/statement/payment-code', {
+    token: link,
+    memberId: roomie,
+    kind: 'alipay',
+  });
+  assert.equal(code.statusCode, 200);
+  assert.deepEqual(code.rawPayload, PNG);
+  assert.equal(
+    (
+      await anonymous('/api/statement/payment-code', {
+        token: link,
+        memberId: 'owner',
+        kind: 'alipay',
+      })
+    ).statusCode,
+    404,
+  );
+
+  assert.equal(
+    (await anonymous('/api/statement/respond', { token: link, kind: 'confirm' })).statusCode,
+    200,
+  );
+  for (const bad of [
+    { toMemberId: roomie, amountCents: 3001 },
+    { toMemberId: roomie, amountCents: 0 },
+    { toMemberId: guest, amountCents: 100 },
+  ])
+    assert.equal(
+      (await anonymous('/api/statement/respond', { token: link, kind: 'paid', ...bad })).statusCode,
+      400,
+    );
+  assert.equal(
+    (
+      await anonymous('/api/statement/respond', {
+        token: link,
+        kind: 'paid',
+        toMemberId: roomie,
+        amountCents: 3000,
+        note: '支付宝转的',
+      })
+    ).statusCode,
+    200,
+  );
+  assert.equal(
+    (await anonymous('/api/statement/respond', { token: 'x'.repeat(43), kind: 'confirm' }))
+      .statusCode,
+    404,
+  );
+
+  view = (await anonymous('/api/statement/view', { token: link })).json();
+  assert.deepEqual(
+    view.responses.map((r) => [r.kind, r.toName, r.amountCents, r.status]),
+    [
+      ['paid', 'Roomie', 3000, 'open'],
+      ['confirm', '', 8000, 'open'],
+    ],
+  );
+
+  // The roomie sees only the payment addressed to them; the owner sees both.
+  const forFriend = await good(
+    'GET',
+    `/api/ledgers/${ledger}/statement-responses`,
+    undefined,
+    friend,
+  );
+  assert.deepEqual(
+    forFriend.responses.map((r) => [r.kind, r.fromMemberId, r.toMemberId, r.amountCents, r.note]),
+    [['paid', guest, roomie, 3000, '支付宝转的']],
+  );
+  const forOwner = await good(
+    'GET',
+    `/api/ledgers/${ledger}/statement-responses`,
+    undefined,
+    owner,
+  );
+  assert.equal(forOwner.responses.length, 2);
+
+  // Balances are untouched until the receiver records the payment.
+  const before = await good('GET', `/api/ledgers/${ledger}`, undefined, friend);
+  const fruit = before.expenses.find((e) => e.title === '水果');
+  assert.equal(fruit.repaid[guest], 0);
+  await command(friend, ledger, 'recordPayment', [
+    {
+      expenseId: fruit.id,
+      fromMemberId: guest,
+      toMemberId: roomie,
+      amountCents: 3000,
+      expectedVersion: fruit.version || 1,
+      expectedRemaining: 3000,
+    },
+  ]);
+  const after = await good('GET', `/api/ledgers/${ledger}/statement-responses`, undefined, friend);
+  assert.deepEqual(after.responses, [], 'a settled payment notice closes itself');
+
+  const confirm = (
+    await good('GET', `/api/ledgers/${ledger}/statement-responses`, undefined, owner)
+  ).responses[0];
+  assert.equal(
+    (
+      await request(
+        'POST',
+        `/api/ledgers/${ledger}/statement-responses/${confirm.id}/close`,
+        {},
+        friend,
+      )
+    ).statusCode,
+    404,
+  );
+  await good('POST', `/api/ledgers/${ledger}/statement-responses/${confirm.id}/close`, {}, owner);
+  assert.deepEqual(
+    (await good('GET', `/api/ledgers/${ledger}/statement-responses`, undefined, owner)).responses,
+    [],
+  );
+});

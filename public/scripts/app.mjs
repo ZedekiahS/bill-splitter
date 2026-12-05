@@ -800,7 +800,21 @@ async function renderPendingTasks() {
           i.id === c.inviteToken && i.status === 'open' && Date.parse(i.expiresAt) > Date.now(),
       ),
   );
+  let replies = [];
+  if (state.store?.mode === 'api' && !demo)
+    try {
+      ({ responses: replies } = await apiRequest(
+        `/api/ledgers/${encodeURIComponent(snapshot.ledger.id)}/statement-responses`,
+      ));
+    } catch {}
+  if (!target.isConnected || scope !== currentDraftScope()) return;
+  const replyRows = replies.map((r) =>
+    r.kind === 'paid'
+      ? `<p class="statement-reply">${t('{from} 通过结算链接说已转给 {to} {amount}', { from: escape(memberName(r.fromMemberId)), to: escape(memberName(r.toMemberId)), amount: money(r.amountCents) })}${r.note ? ` · ${escape(r.note)}` : ''} <button class="text-link" data-batch-from="${escape(r.fromMemberId)}" data-batch-to="${escape(r.toMemberId)}">${t('记录收款')}</button> <button class="text-link" data-close-response="${escape(r.id)}">${t('忽略')}</button></p>`
+      : `<p class="statement-reply">${t('{from} 通过结算链接确认了账目（共 {amount}）', { from: escape(memberName(r.fromMemberId)), amount: money(r.amountCents) })} <button class="text-link" data-close-response="${escape(r.id)}">${t('知道了')}</button></p>`,
+  );
   const actions = [
+    ...replyRows,
     drafts.length
       ? `<button class="text-link" data-pending="saved-drafts">${t('继续 {count} 份草稿', { count: drafts.length })}</button>`
       : '',
@@ -2496,6 +2510,20 @@ document.addEventListener('click', async (event) => {
       t('确认撤销'),
       () => state.store.reversePayment(state.snapshot.ledger.id, p.id),
     );
+    return;
+  }
+  if (el.dataset.closeResponse) {
+    el.disabled = true;
+    try {
+      await apiRequest(
+        `/api/ledgers/${encodeURIComponent(state.snapshot.ledger.id)}/statement-responses/${encodeURIComponent(el.dataset.closeResponse)}/close`,
+        { method: 'POST', body: {} },
+      );
+      renderPendingTasks();
+    } catch (error) {
+      el.disabled = false;
+      toast(errorMessage(error));
+    }
     return;
   }
   if (el.dataset.reverseJoint) {

@@ -6,6 +6,7 @@
 import { sendNotification } from 'web-push';
 import { HttpError } from './auth.mjs';
 import { reminderItems, reminderMessage, reminderText } from '../public/scripts/reminders.mjs';
+import { formatMoney } from '../public/scripts/ledger-core.mjs';
 
 const OVERDUE_CHOICES = [0, 3, 7, 14, 30];
 const QUIET = { from: 21, to: 9 };
@@ -145,6 +146,23 @@ export function reminderService(pool, { ledgers, mailer, push, publicBase, log }
       try {
         const snapshot = await ledgers.get(user, summary.id);
         items.push(...reminderItems(snapshot, user.uid, { now, overdueDays: prefs.overdueDays }));
+        // "I have paid" replies sent through a statement link, addressed to this person.
+        const { rows: notices } = await pool.query(
+          `SELECT id,member_id,to_member_id,amount_cents::float8 AS cents FROM bs_statement_responses
+           WHERE ledger_id=$1 AND status='open' AND kind='paid'`,
+          [summary.id],
+        );
+        const name = (id) => snapshot.members.find((m) => m.id === id)?.name || '';
+        for (const notice of notices)
+          if (snapshot.members.find((m) => m.id === notice.to_member_id)?.uid === user.uid)
+            items.push({
+              key: `notice:${notice.id}`,
+              kind: 'notice',
+              ledgerId: summary.id,
+              ledgerTitle: snapshot.ledger.title,
+              name: name(notice.member_id),
+              amount: formatMoney(notice.cents, snapshot.ledger.currency || 'CNY'),
+            });
       } catch (error) {
         log?.warn({ event: 'reminder.ledger_failed', message: error.message });
       }

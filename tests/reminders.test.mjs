@@ -96,3 +96,22 @@ test('VAPID keys are decoded from URL-safe base64', async () => {
   const key = Buffer.from(bytes).toString('base64url');
   assert.deepEqual(applicationServerKey(key), bytes);
 });
+
+test('payment notices from statement links read naturally', () => {
+  const item = {
+    kind: 'notice',
+    key: 'notice:1',
+    ledgerId: 'L1',
+    ledgerTitle: '合租',
+    name: '访客',
+    amount: '¥30.00',
+  };
+  assert.equal(
+    reminderMessage([item]).body,
+    '「合租」：访客 说已经转给你 ¥30.00，请核对后记录收款',
+  );
+  assert.equal(
+    reminderMessage([item], 'en').body,
+    '合租: 访客 says they paid you ¥30.00. Check and record it',
+  );
+});

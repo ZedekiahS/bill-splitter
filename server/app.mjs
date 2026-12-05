@@ -164,7 +164,11 @@ export async function buildApp({
         )
           throw new HttpError(415, '请求内容无效，请刷新后重试。');
       }
-      const readStatement = request.method === 'POST' && pathname === '/api/statement/view';
+      const readStatement =
+        request.method === 'POST' &&
+        ['/api/statement/view', '/api/statement/respond', '/api/statement/payment-code'].includes(
+          pathname,
+        );
       if (
         !pathname.startsWith('/api/auth/') &&
         pathname !== '/api/health' &&

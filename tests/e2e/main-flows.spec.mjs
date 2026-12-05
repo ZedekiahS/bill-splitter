@@ -153,3 +153,45 @@ test('two members can pay one bill together', async ({ page }) => {
   );
   expect(owed - owing).toBe(10000);
 });
+
+test('a member without an account reports a payment through the statement link', async ({
+  browser,
+}) => {
+  const owner = await (await browser.newContext()).newPage();
+  await register(owner, 'Lender');
+  await createLedger(owner, '周末');
+  await addMember(owner, '访客');
+  await addExpense(owner, { amount: '80', title: '门票' });
+  const link = await owner.evaluate(async () => {
+    const call = (path, init = {}) =>
+      fetch(path, {
+        ...init,
+        headers: { 'Content-Type': 'application/json', 'X-Bill-Splitter': '1' },
+      }).then((r) => r.json());
+    const [ledger] = await call('/api/ledgers');
+    const view = await call(`/api/ledgers/${ledger.id}`);
+    const guest = view.members.find((m) => m.name === '访客');
+    const { token } = await call(`/api/ledgers/${ledger.id}/statement-links/${guest.id}`, {
+      method: 'POST',
+      body: '{}',
+    });
+    return `/statement.html#${token}`;
+  });
+
+  const guest = await (await browser.newContext()).newPage();
+  await guest.goto(link);
+  await expect(guest.getByText('Lender · ¥40.00 CNY')).toBeVisible();
+  await guest.getByRole('button', { name: '我已转账' }).click();
+  await guest.getByRole('button', { name: '告诉对方我已转账' }).click();
+  await expect(guest.getByText('已告诉对方。')).toBeVisible();
+  await expect(guest.getByText(/告诉 Lender 已转 ¥40.00/)).toBeVisible();
+
+  await owner.goto('/app.html#overview');
+  await owner.reload();
+  await expect(owner.getByText(/访客 通过结算链接说已转给 Lender ¥40.00/)).toBeVisible();
+  await owner.locator('#pending-tasks [data-batch-from]').click();
+  await owner.locator('dialog[open] [type=submit]').last().click();
+  await expect(owner.locator('dialog[open]')).toHaveCount(0);
+  await owner.reload();
+  await expect(owner.getByText(/通过结算链接说已转给/)).toHaveCount(0);
+});

@@ -76,7 +76,7 @@ const payload = (f) => ({
 before(async () => {
   await migrate(pool);
   await pool.query(
-    'TRUNCATE bs_reminders_sent,bs_reminder_prefs,bs_push_subscriptions,bs_payment_codes,bs_email_tokens,bs_statement_links,bs_personal_budgets,bs_requests,bs_receipts,bs_invites,bs_memberships,bs_ledgers,bs_sessions,bs_identities,bs_users,bs_auth_limits',
+    'TRUNCATE bs_statement_responses,bs_reminders_sent,bs_reminder_prefs,bs_push_subscriptions,bs_payment_codes,bs_email_tokens,bs_statement_links,bs_personal_budgets,bs_requests,bs_receipts,bs_invites,bs_memberships,bs_ledgers,bs_sessions,bs_identities,bs_users,bs_auth_limits',
   );
   app = await buildApp({ pool, origins: [origin] });
   alice = await register('Alice');
@@ -110,9 +110,12 @@ test('a guest statement contains only the selected person’s live outstanding a
   assert.equal(response.headers['cache-control'], 'no-store');
   assert.deepEqual(response.json(), {
     name: 'Bob',
+    ledger: 'Trip',
     currency: 'CNY',
-    pay: [{ name: 'Alice', amountCents: 5000 }],
+    // memberId lets the link holder report a payment or see payment codes.
+    pay: [{ memberId: 'owner', name: 'Alice', amountCents: 5000, paymentCodes: [] }],
     receive: [],
+    responses: [],
   });
   const snapshot = await good('GET', `/api/ledgers/${f.ledger}`, undefined, alice);
   assert.ok(

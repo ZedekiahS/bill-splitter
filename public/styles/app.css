@@ -3940,3 +3940,17 @@ dialog.wide-dialog.personal-entry-dialog {
   border-radius: var(--radius-control);
   margin-bottom: 12px;
 }
+
+/* Public statement page replies */
+.statement-list li {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+}
+.statement-pay-form {
+  display: grid;
+  gap: 8px;
+}
+.statement-reply {
+  margin: 4px 0;
+}

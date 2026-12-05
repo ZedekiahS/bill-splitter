@@ -80,6 +80,7 @@ const TEXT = {
     claim: (i) => `「${i.ledgerTitle}」：${i.name} 申请认领成员，等你核对批准`,
     due: (i) => `「${i.ledgerTitle}」：周期账单「${i.title}」${i.date} 到期，等你确认`,
     owe: (i) => `「${i.ledgerTitle}」：你还欠 ${i.name} ${i.amount}，已经 ${i.days} 天`,
+    notice: (i) => `「${i.ledgerTitle}」：${i.name} 说已经转给你 ${i.amount}，请核对后记录收款`,
     more: (first, n) => `${first}（还有 ${n} 项）`,
     open: '打开账本',
     test: '提醒已开启，以后有待处理的账会这样通知你。',
@@ -91,6 +92,8 @@ const TEXT = {
     due: (i) =>
       `${i.ledgerTitle}: recurring bill "${i.title}" was due ${i.date} and needs confirming`,
     owe: (i) => `${i.ledgerTitle}: you still owe ${i.name} ${i.amount} (${i.days} days)`,
+    notice: (i) =>
+      `${i.ledgerTitle}: ${i.name} says they paid you ${i.amount}. Check and record it`,
     more: (first, n) => `${first} (+${n} more)`,
     open: 'Open ledger',
     test: 'Reminders are on. Bills that need you will show up like this.',
