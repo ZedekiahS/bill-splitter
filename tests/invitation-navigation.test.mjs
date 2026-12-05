@@ -34,6 +34,8 @@ function fixture(status) {
     createAccountSettings,
     publicUrl,
     installReceiptLoader,
+    registerServiceWorker() {},
+    clearPrivateCache() {},
     apiFetch: (...args) => fetch(...args),
     createDialogLifecycle,
     refundMessages,

@@ -149,6 +149,8 @@ async function fixture(today = '2026-11-09') {
     createAccountSettings,
     publicUrl,
     installReceiptLoader,
+    registerServiceWorker() {},
+    clearPrivateCache() {},
     apiFetch: (...args) => fetch(...args),
     Date: ReportDate,
     createDialogLifecycle,

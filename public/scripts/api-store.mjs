@@ -32,6 +32,9 @@ export async function apiRequest(path, { method = 'GET', body, idempotencyKey } 
   } catch {
     throw new Error('服务暂时不可用，请稍后重试。');
   }
+  // Served by the service worker from the last successful read while offline.
+  if (response.headers?.get?.('X-Bill-Splitter-Offline') === '1')
+    globalThis.dispatchEvent?.(new Event('bill-splitter-offline-data'));
   // Retain the key after an uncertain server/network failure so a user retry
   // cannot create a second financial record. Never retry the write automatically.
   if (response.ok || response.status < 500) pending.delete(signature);

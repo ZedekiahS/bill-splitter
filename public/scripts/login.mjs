@@ -1,6 +1,8 @@
 import './login-i18n.mjs';
 import { t, translateError, translatePage } from './i18n.mjs';
 import { apiRequest, currentSession } from './api-store.mjs';
+import { registerServiceWorker, clearPrivateCache } from './pwa.mjs';
+registerServiceWorker();
 const form = document.querySelector('#emailLoginForm'),
   submit = document.querySelector('#loginButton'),
   toggle = document.querySelector('#signupButton'),
@@ -197,6 +199,8 @@ form.addEventListener('submit', async (event) => {
       error.textContent = t('密码已更新，请使用新密码登录。');
       error.hidden = false;
     } else {
+      // A new sign-in never shows another account's offline copy.
+      await clearPrivateCache();
       const result = await apiRequest(`/api/auth/${registering ? 'register' : 'login'}`, {
         method: 'POST',
         body,

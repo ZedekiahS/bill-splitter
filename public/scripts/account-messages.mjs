@@ -1,4 +1,6 @@
 export default {
+  '当前离线，显示的是上次同步的数据。联网后再保存修改。':
+    'You are offline. Showing the data from the last sync. Save changes once you are back online.',
   修改称呼: 'Change name',
   修改密码: 'Change password',
   验证邮箱: 'Verify email',

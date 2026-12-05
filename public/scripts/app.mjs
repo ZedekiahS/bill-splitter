@@ -17,6 +17,7 @@ import {
   uploadBackup,
 } from './api-store.mjs';
 import { publicUrl, installReceiptLoader } from './api-config.mjs';
+import { registerServiceWorker, clearPrivateCache } from './pwa.mjs';
 import { paymentSubmission, pendingBatchPayments } from './payment-submission.mjs';
 import accountMessages from './account-messages.mjs';
 import { createAccountSettings } from './account-settings.mjs';
@@ -182,6 +183,7 @@ const newExpenseButton = () =>
 
 async function start() {
   installReceiptLoader();
+  registerServiceWorker();
   $('.brand').href = demo ? 'app.html?demo=1' : 'app.html';
   const accountButton = document.createElement('button');
   accountButton.className = 'icon-button';
@@ -376,6 +378,7 @@ async function syncChanges() {
   history.replaceState(null, '', url);
 }
 function clearSession() {
+  clearPrivateCache();
   dialogs.leave();
   closeReceiptViewer();
   ++dataGeneration;
@@ -2577,6 +2580,13 @@ document.addEventListener('visibilitychange', () => {
 });
 document.addEventListener('focusout', () => autoSync?.wake());
 window.addEventListener('online', () => autoSync?.wake());
+let offlineNoticeShown = false;
+window.addEventListener('bill-splitter-offline-data', () => {
+  if (offlineNoticeShown) return;
+  offlineNoticeShown = true;
+  toast(t('当前离线，显示的是上次同步的数据。联网后再保存修改。'));
+});
+window.addEventListener('online', () => (offlineNoticeShown = false));
 // Activity after a quiet period refreshes at once instead of waiting out the
 // longer idle interval.
 for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart'])
