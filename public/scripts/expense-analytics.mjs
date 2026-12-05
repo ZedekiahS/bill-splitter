@@ -18,6 +18,7 @@ export const projectTypes = {
   meal: '聚餐',
   home: '合租',
   personal: '个人日常',
+  family: '家庭记账',
 };
 export function categoryId(value) {
   if (value == null || value === '') return 'uncategorized';

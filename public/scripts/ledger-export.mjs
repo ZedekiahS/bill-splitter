@@ -88,6 +88,7 @@ export function ledgerExport(snapshot, exportedAt = new Date().toISOString()) {
       timeZone,
       timeZoneHistory,
       ...projectData(s.ledger),
+      familyBudgets: s.ledger.familyBudgets || {},
     },
     members: s.members.map(
       ({ id, name, uid, createdAt, status = 'active', nameHistory = [], statusHistory = [] }) => ({
@@ -107,6 +108,18 @@ export function ledgerExport(snapshot, exportedAt = new Date().toISOString()) {
     occurrences: s.occurrences || [],
     comments: (s.comments || []).filter((c) => !c.deletedAt),
     reactions: s.reactions || {},
+    incomes: (s.incomes || []).map(
+      ({ id, title, amountCents, date, memberId, category, note, createdAt }) => ({
+        id,
+        title,
+        amountCents,
+        date,
+        memberId,
+        category,
+        note,
+        createdAt,
+      }),
+    ),
   };
   const tables = {};
   tables['expenses.csv'] = csv([

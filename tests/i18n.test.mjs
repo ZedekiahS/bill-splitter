@@ -142,6 +142,7 @@ test('all shared-ledger source messages and login labels have English translatio
       'trip-mode.mjs',
       'expense-discussion.mjs',
       'csv-import-view.mjs',
+      'family-view.mjs',
       'app.mjs',
       'participant-tools.mjs',
       'participant-groups.mjs',

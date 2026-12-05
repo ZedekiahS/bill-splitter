@@ -4055,3 +4055,83 @@ dialog.wide-dialog.personal-entry-dialog {
 .comment-form textarea {
   width: 100%;
 }
+
+.family-month {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.family-month .text-link {
+  margin-left: auto;
+}
+.amount-out {
+  color: var(--danger, #b3261e);
+}
+.family-budget {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line, #ddd6c6);
+}
+.family-budget-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.family-budget-track {
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent, #1f3a34) 12%, transparent);
+  overflow: hidden;
+}
+.family-budget-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent, #1f3a34);
+}
+.family-budget.is-over .family-budget-track span {
+  background: var(--danger, #b3261e);
+}
+.family-budget.is-over small {
+  color: var(--danger, #b3261e);
+}
+.family-year-nav {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.family-year-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.family-year-table th,
+.family-year-table td {
+  padding: 6px 8px;
+  text-align: right;
+  border-bottom: 1px solid var(--line, #ddd6c6);
+  white-space: nowrap;
+}
+.family-year-table th[scope='row'],
+.family-year-table thead th:first-child {
+  text-align: left;
+}
+.family-year-bars {
+  width: 30%;
+  min-width: 80px;
+}
+.family-year-bar {
+  display: block;
+  height: 5px;
+  margin: 2px 0;
+  border-radius: 3px;
+}
+.family-year-bar.income {
+  background: var(--accent, #1f3a34);
+}
+.family-year-bar.spend {
+  background: var(--muted, #8a8a80);
+}
+.table-scroll {
+  overflow-x: auto;
+}

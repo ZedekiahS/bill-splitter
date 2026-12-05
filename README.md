@@ -236,6 +236,11 @@ See [budget reload consistency and feedback](docs/review/budget-reload-context-2
   import. Splitwise rows with several people ahead are rebuilt from each member's
   net amount, so balances match even when the original split cannot be recovered;
   Splitwise payments become "转账" expenses that only offset balances.
+- Family ledgers (账本类型「家庭记账」) track a household's income and spending
+  instead of who owes whom: spending is recorded against the payer only (no splits,
+  no debts), members record income by type, monthly per-category budgets show
+  progress and overspend, and a yearly report lists income, spending and balance per
+  month. A ledger with existing splits cannot be switched to this type.
 
 Amounts use integer cents. Percentage inputs support two decimal places;
 unassigned percentages are covered by the payer and rounding preserves the

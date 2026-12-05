@@ -1365,6 +1365,31 @@ export function openExpenseEditor(context, options = {}) {
     sharingDetails.addEventListener('toggle', updateSharing);
     updateSharing();
   }
+  // Family ledgers never split: the payer alone carries each expense.
+  if (s.ledger.projectType === 'family' && !financialLocked) {
+    for (const selector of [
+      '.participant-fieldset',
+      '.entry-member-add',
+      '.participant-shortcuts',
+      '.entry-split-method',
+      '.split-choice',
+      '.entry-preview',
+      '[data-joint-toggle]',
+    ])
+      form.querySelectorAll(selector).forEach((node) => (node.hidden = true));
+    form.elements.payer.closest('label').querySelector('.field-label').textContent = t('谁付的');
+    if (!editing && !templateMode && !recurring)
+      $('#dialog-title').textContent = t('记一笔家庭支出');
+    const syncPayer = () => {
+      form
+        .querySelectorAll('[name="participant"]')
+        .forEach((box) => (box.checked = box.value === form.elements.payer.value));
+      form.querySelector('[data-split="equal"]')?.click();
+      preview();
+    };
+    form.elements.payer.addEventListener('change', syncPayer);
+    syncPayer();
+  }
   const capture = () => ({
     splitType,
     manualAmount: splitType === 'items' ? manualAmount : form.elements.amount.value,

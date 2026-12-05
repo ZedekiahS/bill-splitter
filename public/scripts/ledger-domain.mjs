@@ -37,6 +37,14 @@ import {
   commentRows,
   reactionRows,
 } from './expense-comments.mjs';
+import {
+  isFamily,
+  requireUnsplit,
+  requireNoSplits,
+  addIncome,
+  removeIncome,
+  setFamilyBudgets,
+} from './family-ledger.mjs';
 
 const today = () => {
   const d = new Date();
@@ -283,6 +291,7 @@ export function createStateStore({ read, mutate, user }) {
           throw fail('账本设置已更新，请重新打开后修改。', 409);
         const next = projectData(payload),
           title = text(payload.title, '账本名称');
+        if (next.projectType === 'family' && !isFamily(ledger)) requireNoSplits(state, id);
         Object.assign(ledger, next, { title, projectVersion: (ledger.projectVersion || 1) + 1 });
       });
     },
@@ -332,6 +341,7 @@ export function createStateStore({ read, mutate, user }) {
         templates: rows(state.templates[id]),
         occurrences: rows(state.occurrences[id]),
         comments: commentRows(state, id),
+        incomes: rows(state.incomes?.[id]).sort((a, b) => b.date.localeCompare(a.date)),
         reactions: reactionRows(state, id),
         invites,
         claims: invites.flatMap((invite) =>
@@ -590,6 +600,7 @@ export function createStateStore({ read, mutate, user }) {
         );
         if (ledger.ownerUid !== user.uid && state.members[id][data.payerMemberId].uid !== user.uid)
           throw fail('只能记录由自己垫付的费用。', 403);
+        requireUnsplit(ledger, data);
         requireSource(payload);
         const expenseId = newId();
         if (data.sourceTemplateId) {
@@ -626,6 +637,7 @@ export function createStateStore({ read, mutate, user }) {
         writable(ledger, user);
         const members = state.members[id];
         const amountCents = assertCents(payload?.amountCents);
+        if (isFamily(ledger)) throw fail('家庭账本的支出不分摊，只记录付款人。');
         const payers = normalizePayers(payload.payers, amountCents, members);
         if (payload.fx || payload.items?.length || payload.sourceTemplateId)
           throw fail('共同付款暂不支持外币、消费条目或周期账单。');
@@ -754,6 +766,7 @@ export function createStateStore({ read, mutate, user }) {
           state.members[id][next.payerMemberId].uid !== user.uid
         )
           throw fail('只能记录由自己垫付的费用。', 403);
+        requireUnsplit(state.ledgers[id], next);
         next.receipts = receipts;
         if (previous.refunds?.some((r) => next.date > r.date))
           throw fail('消费日期不能晚于已记录的退款日期。');
@@ -811,6 +824,7 @@ export function createStateStore({ read, mutate, user }) {
           state.members[id][record.payerMemberId].uid !== user.uid
         )
           throw fail('只能记录由自己垫付的费用。', 403);
+        requireUnsplit(ledger, record);
         const key = templateId || newId();
         state.templates[id][key] = record;
         return key;
@@ -924,6 +938,24 @@ export function createStateStore({ read, mutate, user }) {
           benefits: r.benefits,
           reason,
         });
+      });
+    },
+    async addIncome(id, payload) {
+      return mutate((state, user, at) => {
+        writable(state.ledgers[id], user);
+        return addIncome(state, id, user, at, payload);
+      });
+    },
+    async removeIncome(id, incomeId) {
+      return mutate((state, user) => {
+        writable(state.ledgers[id], user);
+        return removeIncome(state, id, user, incomeId);
+      });
+    },
+    async setFamilyBudgets(id, budgets) {
+      return mutate((state, user) => {
+        writable(state.ledgers[id], user);
+        return setFamilyBudgets(state, id, budgets);
       });
     },
     async addComment(id, expenseId, text) {

@@ -3603,3 +3603,128 @@ test('a Splitwise CSV becomes a new ledger through the normal import checks', as
   );
   assert.deepEqual(balances, { Alice: -4500, Bob: 15500, Chen: -11000 });
 });
+
+test('family ledgers: unsplit spending, income, budgets, reports and a backup round trip', async () => {
+  const id = await good(alice, 'POST', '/api/ledgers', {
+    title: '我家',
+    currency: 'CNY',
+    projectType: 'family',
+  });
+  const b = await invite(id, alice, bob);
+  const status = async (user, type, args) =>
+    (await request(user, 'POST', `/api/ledgers/${id}/commands`, { type, args })).status;
+  await command(alice, id, 'addExpense', [
+    {
+      title: '超市',
+      date: '2026-12-02',
+      amountCents: 150000,
+      payerMemberId: 'owner',
+      shares: { owner: 150000 },
+      category: 'food',
+    },
+  ]);
+  // Spending is never split between family members.
+  assert.equal(
+    await status(alice, 'addExpense', [
+      {
+        title: '火锅',
+        date: '2026-12-02',
+        amountCents: 200,
+        payerMemberId: 'owner',
+        shares: { owner: 100, [b]: 100 },
+      },
+    ]),
+    400,
+  );
+  assert.equal(
+    await status(alice, 'addJointExpense', [
+      {
+        title: 'x',
+        date: '2026-12-02',
+        amountCents: 200,
+        payers: { owner: 100, [b]: 100 },
+        shares: { owner: 200 },
+      },
+    ]),
+    400,
+  );
+  const salary = await command(alice, id, 'addIncome', [
+    {
+      title: '工资',
+      amountCents: 1500000,
+      date: '2026-12-01',
+      memberId: 'owner',
+      category: 'salary',
+    },
+  ]);
+  await command(bob, id, 'addIncome', [
+    { title: '奖金', amountCents: 300000, date: '2026-12-05', memberId: b, category: 'bonus' },
+  ]);
+  // Members record only their own income; the admin can record anyone's.
+  assert.equal(
+    await status(bob, 'addIncome', [
+      { title: '代记', amountCents: 1, date: '2026-12-05', memberId: 'owner' },
+    ]),
+    403,
+  );
+  assert.equal(await status(bob, 'removeIncome', [salary]), 403);
+  await command(bob, id, 'setFamilyBudgets', [{ food: 100000, transport: 20000 }]);
+  let view = await snapshot(alice, id);
+  assert.deepEqual(view.ledger.familyBudgets, { food: 100000, transport: 20000 });
+  assert.equal(view.incomes.length, 2);
+  assert.ok(memberBalances(view).every((m) => m.balanceCents === 0));
+  const { familyMonth } = await import('../public/scripts/family-ledger.mjs');
+  const month = familyMonth(view, '2026-12');
+  assert.equal(month.incomeCents, 1800000);
+  assert.equal(month.spendCents, 150000);
+  assert.equal(month.categories.find((c) => c.id === 'food').budgetCents, 100000);
+
+  // Split ledgers cannot record income or be relabelled as family once they have splits.
+  const { id: other, b: ob } = await trio();
+  assert.equal(
+    (
+      await request(alice, 'POST', `/api/ledgers/${other}/commands`, {
+        type: 'addIncome',
+        args: [{ title: 'x', amountCents: 1, date: '2026-12-01', memberId: 'owner' }],
+      })
+    ).status,
+    400,
+  );
+  await command(alice, other, 'addExpense', [
+    {
+      title: '午饭',
+      date: '2026-12-01',
+      amountCents: 200,
+      payerMemberId: 'owner',
+      shares: { owner: 100, [ob]: 100 },
+    },
+  ]);
+  assert.equal(
+    (
+      await request(alice, 'POST', `/api/ledgers/${other}/commands`, {
+        type: 'updateProject',
+        args: [{ title: '三人周末', projectType: 'family', expectedVersion: 1 }],
+      })
+    ).status,
+    400,
+  );
+
+  const response = await fetch(base + `/api/ledgers/${id}/export`, {
+    headers: { cookie: alice.cookie },
+  });
+  const imported = await good(alice, 'POST', '/api/ledger-import', {
+    format: 'zip',
+    content: Buffer.from(await response.arrayBuffer()).toString('base64'),
+    memberId: 'owner',
+  });
+  const copy = await snapshot(alice, imported);
+  assert.equal(copy.ledger.projectType, 'family');
+  assert.deepEqual(copy.ledger.familyBudgets, { food: 100000, transport: 20000 });
+  assert.deepEqual(copy.incomes.map((r) => [r.title, r.amountCents]).sort(), [
+    ['奖金', 300000],
+    ['工资', 1500000],
+  ]);
+  await command(alice, id, 'removeIncome', [salary]);
+  view = await snapshot(bob, id);
+  assert.equal(view.incomes.length, 1);
+});

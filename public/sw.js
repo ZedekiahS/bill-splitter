@@ -44,6 +44,8 @@ const ASSETS = [
   '/scripts/expense-recovery.mjs',
   '/scripts/expense-refunds.mjs',
   '/scripts/expense-search.mjs',
+  '/scripts/family-ledger.mjs',
+  '/scripts/family-view.mjs',
   '/scripts/feature-messages.mjs',
   '/scripts/fx-posting-view.mjs',
   '/scripts/fx-posting.mjs',

@@ -17,6 +17,12 @@ import { receiptBlob } from '../public/scripts/receipt-files.mjs';
 import { checkBackupMetadata, MAX_BACKUP_RECEIPT_BYTES } from './backup-limits.mjs';
 import { expenseVersion } from '../public/scripts/expense-history.mjs';
 import { commentLimits, reactionEmojis } from '../public/scripts/expense-comments.mjs';
+import {
+  budgetData,
+  familyLimits,
+  incomeData,
+  requireNoSplits,
+} from '../public/scripts/family-ledger.mjs';
 const invalid = () => {
   throw fail('账本文件不完整或账目不一致，请使用原始导出文件。');
 };
@@ -784,6 +790,20 @@ export function restoreState({ data, files }, user, { memberId, title } = {}) {
       if (memberIds.length) result[emoji] = memberIds;
     }
     if (Object.keys(result).length) state.reactions[id][expenseId] = result;
+  }
+  // Family ledgers: monthly category budgets and income records.
+  state.ledgers[id].familyBudgets = budgetData(data.ledger.familyBudgets || {});
+  const incomes = list(data.incomes || [], familyLimits.incomes);
+  if (state.ledgers[id].projectType === 'family') requireNoSplits(state, id);
+  else if (incomes.length) invalid();
+  state.incomes = { [id]: {} };
+  for (const row of incomes) {
+    if (!row || typeof row !== 'object') invalid();
+    state.incomes[id][randomUUID()] = {
+      ...incomeData({ ...row, memberId: mapped(memberMap, row.memberId) }, state.members[id]),
+      createdByUid: user.uid,
+      createdAt: instant(row.createdAt),
+    };
   }
   for (const file of attachmentMap.values()) if (file.dataUrl) receiptBlob(file);
   return { id, state, attachmentCount: attachmentMap.size };

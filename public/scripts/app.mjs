@@ -63,6 +63,13 @@ import { tripSummary, tripPanelMarkup, shareTripCard } from './trip-mode.mjs';
 import { discussionMarkup, mountDiscussion } from './expense-discussion.mjs';
 import { commentCount } from './expense-comments.mjs';
 import { csvImportFile } from './csv-import-view.mjs';
+import {
+  familyOverviewMarkup,
+  openIncomeDialog,
+  openBudgetDialog,
+  openYearDialog,
+  shiftMonth,
+} from './family-view.mjs';
 import { expenseCurrencies } from './exchange-rate.mjs';
 import { bindExpenseSearch, filterExpenses } from './expense-search.mjs';
 import { createAutoSync } from './auto-sync.mjs';
@@ -713,6 +720,7 @@ function myTotals() {
 }
 function statusFor(e) {
   if (e.status === 'reversed') return `<span class="badge neutral">${t('已撤销')}</span>`;
+  if (state.snapshot.ledger.projectType === 'family') return '';
   if (outstanding(e) === 0) return `<span class="badge success">${t('已结清')}</span>`;
   if (expenseDebts(e).some((d) => d.fromMemberId === e.payerMemberId))
     return `<span class="badge pending">${t('退款后待结清')}</span>`;
@@ -727,6 +735,7 @@ function expenseRows(list) {
       t('记下第一笔共同开销，分摊结果会清楚列出来。'),
       newExpenseButton(),
     );
+  const family = state.snapshot.ledger.projectType === 'family';
   return `<div class="expense-list">${list
     .map((e) => {
       const id = mine()?.id;
@@ -743,8 +752,8 @@ function expenseRows(list) {
               outgoing ? `${t('我待付')} ${money(outgoing)}` : '',
             ]
               .filter(Boolean)
-              .join(' · ') || (debts.length ? t('我无待收付') : t('已结清'));
-      return `<button class="expense-row" data-expense="${escape(e.id)}"><span class="expense-icon">${icon('receipt')}</span><span class="expense-info"><span class="expense-title">${escape(e.title)} ${statusFor(e)}${e.joint ? ` <span class="badge neutral">${t('共同付款 {index}/{count}', { index: e.joint.index + 1, count: e.joint.count })}</span>` : ''}${commentCount(state.snapshot, e.id) ? ` <span class="badge neutral" aria-label="${t('{count}条评论', { count: commentCount(state.snapshot, e.id) })}">💬 ${commentCount(state.snapshot, e.id)}</span>` : ''}</span><span class="expense-meta">${t('{name}垫付', { name: escape(memberName(e.payerMemberId)) })} · ${escape(dateText(e.date))} · ${t('{count}人参与', { count: Object.keys(e.shares).length })}</span></span><span class="expense-amount"><strong>${money(netExpenseAmount(e))}</strong><small>${relation}</small></span>${icon('arrow')}</button>`;
+              .join(' · ') || (family ? '' : debts.length ? t('我无待收付') : t('已结清'));
+      return `<button class="expense-row" data-expense="${escape(e.id)}"><span class="expense-icon">${icon('receipt')}</span><span class="expense-info"><span class="expense-title">${escape(e.title)} ${statusFor(e)}${e.joint ? ` <span class="badge neutral">${t('共同付款 {index}/{count}', { index: e.joint.index + 1, count: e.joint.count })}</span>` : ''}${commentCount(state.snapshot, e.id) ? ` <span class="badge neutral" aria-label="${t('{count}条评论', { count: commentCount(state.snapshot, e.id) })}">💬 ${commentCount(state.snapshot, e.id)}</span>` : ''}</span><span class="expense-meta">${family ? t('{name}付款', { name: escape(memberName(e.payerMemberId)) }) + ` · ${escape(t(categories[e.category] || categories.uncategorized))}` : t('{name}垫付', { name: escape(memberName(e.payerMemberId)) })} · ${escape(dateText(e.date))}${family ? '' : ` · ${t('{count}人参与', { count: Object.keys(e.shares).length })}`}</span></span><span class="expense-amount"><strong>${money(netExpenseAmount(e))}</strong><small>${relation}</small></span>${icon('arrow')}</button>`;
     })
     .join('')}</div>`;
 }
@@ -768,6 +777,29 @@ function overview() {
       ),
     ),
     paid = checkedSum(active.filter((e) => e.payerMemberId === mine()?.id).map(grossExpenseAmount));
+  if (s.ledger.projectType === 'family') {
+    if (state.familyLedger !== s.ledger.id) {
+      state.familyLedger = s.ledger.id;
+      state.familyMonth = ledgerDate().slice(0, 7);
+    }
+    return (
+      heading(
+        escape(s.ledger.title),
+        [t('家庭记账'), t('{count}位成员', { count: s.members.length })].map(escape).join(' · '),
+        (archived()
+          ? ''
+          : `<button class="button secondary" data-action="family-income">${t('记收入')}</button>`) +
+          newExpenseButton(),
+      ) +
+      `<section class="pending-tasks" id="pending-tasks" hidden></section>` +
+      familyOverviewMarkup(s, state.familyMonth, {
+        money,
+        escape,
+        canWrite: !archived() && Boolean(mine()),
+        recentExpenses: expenseRows(sortedExpenses().slice(0, 5)),
+      })
+    );
+  }
   if (s.ledger.projectType === 'personal' && s.members.length === 1)
     return (
       heading(
@@ -2342,6 +2374,26 @@ document.addEventListener('click', async (event) => {
     showMemberDetail(el.dataset.memberDetail);
     return;
   }
+  if (el.dataset.familyMonth) {
+    state.familyMonth = shiftMonth(state.familyMonth, Number(el.dataset.familyMonth));
+    render();
+    return;
+  }
+  if (el.dataset.familyYear) {
+    openYearDialog({ state, openDialog, money, escape }, el.dataset.familyYear);
+    return;
+  }
+  if (el.dataset.removeIncome) {
+    const incomeId = el.dataset.removeIncome;
+    confirmAction(
+      t('删除这条收入？'),
+      t('删除后不会保留记录，本月结余会相应减少。'),
+      t('删除收入'),
+      () => state.store.removeIncome(state.snapshot.ledger.id, incomeId),
+      t('收入已删除。'),
+    );
+    return;
+  }
   if (el.dataset.netCommand) {
     openNetSettlement(el.dataset.netCommand, el.dataset.netSubject, {
       state,
@@ -2647,6 +2699,21 @@ document.addEventListener('click', async (event) => {
       toast(errorMessage(error));
     }
   if (action === 'trip-end') endTrip();
+  if (action?.startsWith('family-')) {
+    const familyDeps = {
+      state,
+      openDialog,
+      submitForm,
+      finishSave,
+      errorSlot,
+      escape,
+      money,
+      today: ledgerDate(),
+    };
+    if (action === 'family-income') openIncomeDialog(familyDeps);
+    if (action === 'family-budgets') openBudgetDialog(familyDeps);
+    if (action === 'family-year') openYearDialog(familyDeps, state.familyMonth.slice(0, 4));
+  }
   if (action === 'personal-ledger') await personalLedger();
   if (action === 'my-statement') shareDialog(true);
   if (action === 'departed-statements')
