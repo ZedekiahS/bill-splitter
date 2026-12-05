@@ -1,5 +1,6 @@
 import { fail } from './domain-error.mjs';
 import { assertCents, validateDate } from './ledger-core.mjs';
+import { apiFetch } from './api-config.mjs';
 
 export const expenseCurrencies = ['CNY', 'USD', 'EUR', 'GBP', 'HKD', 'CAD', 'AUD', 'CHF', 'SGD'];
 
@@ -45,7 +46,8 @@ export function normalizeFx(fx, ledgerCurrency, expenseDate, amountCents) {
 
 export async function lookupExchangeRate({ date, from, to }) {
   const url = '/api/exchange-rate?' + new URLSearchParams({ date, from, to });
-  const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+  // apiFetch applies the configured API base, so packaged app shells reach the server.
+  const response = await apiFetch(url, { signal: AbortSignal.timeout(10000) });
   if (!response.ok) throw fail('暂时查不到参考汇率，请手动填写。');
   return response.json();
 }

@@ -1,6 +1,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
+import { lookupExchangeRate } from '../public/scripts/exchange-rate.mjs';
 import {
   apiFetch,
   apiUrl,
@@ -28,6 +29,8 @@ function page(head, href = 'capacitor://localhost/app.html') {
     localStorage: dom.window.localStorage,
     fetch: async (url, init) => {
       calls.push({ url, init });
+      if (url.endsWith('/wrong-password'))
+        return new Response(JSON.stringify({ error: { code: 'wrong_password' } }), { status: 401 });
       return new Response('{}', { status: url.endsWith('/expired') ? 401 : 200 });
     },
   }))
@@ -61,6 +64,11 @@ test('an app shell calls the hosted API with a bearer token and shares public li
   setSessionToken(token);
   await apiFetch('/api/ledgers');
   assert.equal(calls[1].init.headers.Authorization, `Bearer ${token}`);
+  await apiFetch('/api/wrong-password', { method: 'POST' });
+  assert.equal(sessionToken(), token, 'a wrong current password keeps the session');
+  await lookupExchangeRate({ date: '2026-12-01', from: 'USD', to: 'CNY' });
+  assert.match(calls.at(-1).url, /^https:\/\/bills\.example\/api\/exchange-rate\?/);
+  assert.equal(calls.at(-1).init.headers.Authorization, `Bearer ${token}`);
   await apiFetch('/api/expired');
   assert.equal(sessionToken(), '', 'a rejected token is forgotten');
   assert.equal(

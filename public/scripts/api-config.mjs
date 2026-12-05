@@ -47,7 +47,15 @@ export async function apiFetch(path, init = {}) {
     headers,
     credentials: tokenMode() ? 'omit' : 'same-origin',
   });
-  if (tokenMode() && response.status === 401) setSessionToken('');
+  // A wrong current password is a 401 on a still-valid session; keep the token for a retry.
+  if (tokenMode() && response.status === 401) {
+    const code = await response
+      .clone()
+      .json()
+      .then((body) => body?.error?.code)
+      .catch(() => null);
+    if (code !== 'wrong_password') setSessionToken('');
+  }
   return response;
 }
 
