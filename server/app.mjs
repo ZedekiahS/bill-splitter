@@ -1,5 +1,6 @@
 import Fastify from 'fastify';
 import staticFiles from '@fastify/static';
+import compress from '@fastify/compress';
 import { fileURLToPath } from 'node:url';
 import { authService, HttpError } from './auth.mjs';
 import { DomainError } from '../public/scripts/domain-error.mjs';
@@ -10,6 +11,7 @@ import { importUploads } from './import-uploads.mjs';
 import { exchangeRateService } from './exchange-rates.mjs';
 import { registerStatementLinks } from './statement-links.mjs';
 import { randomUUID } from 'node:crypto';
+import zlib from 'node:zlib';
 import {
   errorDiagnostic,
   loggerOptions,
@@ -52,6 +54,13 @@ export async function buildApp({
     requestTimeout: 300000,
   });
   installRequestLogging(app);
+  // Ledger JSON grows about 1.6 KB per expense and compresses roughly tenfold.
+  // A reverse proxy that already compresses (Caddy) sees Content-Encoding and skips it.
+  await app.register(compress, {
+    threshold: 2048,
+    encodings: ['br', 'gzip'],
+    brotliOptions: { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } },
+  });
   const auth = authService(pool, { secure: production, registration }),
     ledgers = ledgerService(pool, { receiptStorage });
   const account = accountService(pool, {
