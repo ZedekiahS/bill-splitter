@@ -1,3 +1,4 @@
+import { fail } from '../public/scripts/domain-error.mjs';
 import { projectData } from '../public/scripts/expense-analytics.mjs';
 import yauzl from 'yauzl';
 import { randomUUID } from 'node:crypto';
@@ -16,7 +17,7 @@ import { receiptBlob } from '../public/scripts/receipt-files.mjs';
 import { checkBackupMetadata, MAX_BACKUP_RECEIPT_BYTES } from './backup-limits.mjs';
 import { expenseVersion } from '../public/scripts/expense-history.mjs';
 const invalid = () => {
-  throw new Error('账本文件不完整或账目不一致，请使用原始导出文件。');
+  throw fail('账本文件不完整或账目不一致，请使用原始导出文件。');
 };
 const list = (value, max = Infinity) => {
   if (!Array.isArray(value) || value.length > max) invalid();
@@ -42,17 +43,17 @@ function mapped(map, id, optional = false) {
 async function unzip(bytes) {
   return new Promise((resolve, reject) => {
     yauzl.fromBuffer(bytes, { lazyEntries: true }, (error, zip) => {
-      if (error) return reject(new Error('无法读取压缩包，请选择完整账本 ZIP。'));
+      if (error) return reject(fail('无法读取压缩包，请选择完整账本 ZIP。'));
       const files = new Map();
       let size = 0,
         done = false;
-      const fail = () => {
+      const abort = () => {
         if (done) return;
         done = true;
         zip.close();
-        reject(new Error('压缩包无效，请选择原始完整账本 ZIP。'));
+        reject(fail('压缩包无效，请选择原始完整账本 ZIP。'));
       };
-      zip.on('error', fail);
+      zip.on('error', abort);
       zip.on('end', () => {
         if (!done) {
           done = true;
@@ -66,25 +67,25 @@ async function unzip(bytes) {
           entry.fileName.startsWith('/') ||
           entry.fileName.includes('\\')
         )
-          return fail();
+          return abort();
         if (entry.fileName === 'ledger.json') {
           try {
             checkBackupMetadata(entry.uncompressedSize);
           } catch {
-            return fail();
+            return abort();
           }
         } else if (entry.fileName.startsWith('attachments/')) {
-          if (entry.uncompressedSize > MAX_BACKUP_RECEIPT_BYTES) return fail();
+          if (entry.uncompressedSize > MAX_BACKUP_RECEIPT_BYTES) return abort();
         } else return zip.readEntry();
         zip.openReadStream(entry, (error, stream) => {
-          if (error) return fail();
+          if (error) return abort();
           const chunks = [];
-          stream.on('error', fail);
+          stream.on('error', abort);
           stream.on('data', (chunk) => {
             size += chunk.length;
             if (size > 40 * 1024 * 1024) {
               stream.destroy();
-              fail();
+              abort();
             } else chunks.push(chunk);
           });
           stream.on('end', () => {
@@ -138,7 +139,7 @@ export function restoreState({ data, files }, user, { memberId, title } = {}) {
     templateMap = mapping(templates),
     batchMap = new Map();
   const refundMap = mapping(expenses.flatMap((e) => list(e.refunds || [])));
-  if (!memberMap.has(memberId)) throw new Error('请选择导入账本中代表你自己的成员。');
+  if (!memberMap.has(memberId)) throw fail('请选择导入账本中代表你自己的成员。');
   const oldUid = members.find((m) => m.id === memberId).uid,
     actor = (uid) =>
       uid && uid === oldUid ? user.uid : uid ? 'imported:' + String(uid).slice(0, 200) : null;
@@ -201,7 +202,7 @@ export function restoreState({ data, files }, user, { memberId, title } = {}) {
   function receipts(rows) {
     return list(rows || [], 3).map((file) => {
       const bytes = files.get(file.path);
-      if (!bytes) throw new Error('导出文件包含附件，请选择带附件的完整 ZIP 账本。');
+      if (!bytes) throw fail('导出文件包含附件，请选择带附件的完整 ZIP 账本。');
       if (
         !/^attachments\/[0-9]+\.(png|jpg|webp|pdf)$/.test(file.path) ||
         (bytes.importPath ? bytes.size : bytes.length) !== file.size

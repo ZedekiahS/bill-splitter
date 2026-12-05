@@ -1,3 +1,4 @@
+import { fail } from './domain-error.mjs';
 import { nextBudget } from './personal-budget.mjs';
 import { projectData, personalData } from './expense-analytics.mjs';
 import {
@@ -36,22 +37,22 @@ const today = () => {
 const withId = (id, value) => ({ ...value, id });
 function text(value, label, max = 120) {
   const result = typeof value === 'string' ? value.trim() : '';
-  if (!result || result.length > max) throw new Error(`${label}不能为空，且不能超过 ${max} 个字。`);
+  if (!result || result.length > max) throw fail(`${label}不能为空，且不能超过 ${max} 个字。`);
   return result;
 }
 function expiryMillis(value) {
   return value?.toMillis ? value.toMillis() : new Date(value).getTime();
 }
 function requireUser(user) {
-  if (!user?.uid || user.isAnonymous) throw new Error('请先使用真实账号登录，再进行此操作。');
+  if (!user?.uid || user.isAnonymous) throw fail('请先使用真实账号登录，再进行此操作。');
   return user;
 }
 function readable(ledger, user) {
   if (!ledger || !ledger.memberUids.includes(user.uid))
-    throw new Error('你还不是该账本成员。认领申请须由管理员批准。');
+    throw fail('你还不是该账本成员。认领申请须由管理员批准。', 403);
 }
 function requireActive(ledger) {
-  if (ledger.status === 'archived') throw new Error('账本已归档，请由管理员恢复后再修改。');
+  if (ledger.status === 'archived') throw fail('账本已归档，请由管理员恢复后再修改。');
 }
 function writable(ledger, user) {
   readable(ledger, user);
@@ -59,13 +60,13 @@ function writable(ledger, user) {
 }
 function owner(ledger, user) {
   writable(ledger, user);
-  if (ledger.ownerUid !== user.uid) throw new Error('只有账本管理员可以进行此操作。');
+  if (ledger.ownerUid !== user.uid) throw fail('只有账本管理员可以进行此操作。', 403);
 }
 function receiver(ledger, expense, payer, user) {
   writable(ledger, user);
   if (ledger.ownerUid !== user.uid && payer?.uid !== user.uid)
-    throw new Error('只有收款人或账本管理员可以确认或撤销记录。');
-  if (expense.status !== 'active') throw new Error('这笔费用已撤销。');
+    throw fail('只有收款人或账本管理员可以确认或撤销记录。', 403);
+  if (expense.status !== 'active') throw fail('这笔费用已撤销。');
 }
 function expenseData(payload, members, uid, createdAt, previous = null, ledgerCurrency) {
   const amountCents = assertCents(payload.amountCents);
@@ -82,24 +83,23 @@ function expenseData(payload, members, uid, createdAt, previous = null, ledgerCu
         (payload.date !== previous.date ||
           Object.keys(fx).some((key) => fx[key] !== previous.fx[key]))))
   ) {
-    throw new Error('已入账的原币金额、汇率和消费日期不能修改。');
+    throw fail('已入账的原币金额、汇率和消费日期不能修改。');
   }
   const payerMemberId = payload.payerMemberId;
   const shares = { ...payload.shares };
-  if (!Object.hasOwn(members, payerMemberId)) throw new Error('请选择账本中的付款人。');
+  if (!Object.hasOwn(members, payerMemberId)) throw fail('请选择账本中的付款人。');
   const entries = Object.entries(shares);
-  if (entries.length > 50)
-    throw new Error('每笔费用最多选择 50 位分摊成员；账本成员数量不受此限制。');
+  if (entries.length > 50) throw fail('每笔费用最多选择 50 位分摊成员；账本成员数量不受此限制。');
   if (!entries.length || entries.some(([id]) => !Object.hasOwn(members, id)))
-    throw new Error('请选择账本中的参与成员。');
+    throw fail('请选择账本中的参与成员。');
   for (const id of new Set([payerMemberId, ...entries.map(([id]) => id)]))
     if (
       members[id].status === 'inactive' &&
       !(previous && (previous.payerMemberId === id || Object.hasOwn(previous.shares, id)))
     )
-      throw new Error('这位成员已停用，请调整参与人或先恢复成员。');
+      throw fail('这位成员已停用，请调整参与人或先恢复成员。');
   const total = entries.reduce((sum, [, cents]) => sum + BigInt(assertCents(cents, true)), 0n);
-  if (total > BigInt(amountCents)) throw new Error('分摊金额不能超过总额。');
+  if (total > BigInt(amountCents)) throw fail('分摊金额不能超过总额。');
   return {
     title: text(payload.title, '费用名称'),
     date: validateDate(payload.date),
@@ -122,7 +122,7 @@ function expenseData(payload, members, uid, createdAt, previous = null, ledgerCu
 function templateAccess(ledger, template, user) {
   writable(ledger, user);
   if (!template || (ledger.ownerUid !== user.uid && template.createdByUid !== user.uid))
-    throw new Error('只有模板创建者或账本管理员可以管理此模板。');
+    throw fail('只有模板创建者或账本管理员可以管理此模板。', 403);
 }
 function templateData(payload, members, user, timestamp, previous) {
   const schedule = normalizeSchedule(payload);
@@ -156,20 +156,20 @@ function requireOccurrence(ledger, template, date, user, record) {
     date > calendarDate(ledger.timeZone) ||
     !isScheduledDate(template, date)
   )
-    throw new Error('这期账单尚未到期或已暂停。');
+    throw fail('这期账单尚未到期或已暂停。');
   if (
     record &&
     (record.payerMemberId !== template.payerMemberId ||
       Object.keys(record.shares).some((id) => !Object.hasOwn(template.shares, id)))
   )
-    throw new Error('周期账单的垫付人与参与成员应与模板一致。');
+    throw fail('周期账单的垫付人与参与成员应与模板一致。');
 }
 function occurrenceData(templateId, date, status, expenseId, user, createdAt) {
   return { templateId, date, status, expenseId, createdByUid: user.uid, createdAt };
 }
 function requireSource(payload) {
   if (Boolean(payload.sourceTemplateId) !== Boolean(payload.sourceDate))
-    throw new Error('周期账单来源不完整。');
+    throw fail('周期账单来源不完整。');
   if (payload.sourceTemplateId) occurrenceId(payload.sourceTemplateId, payload.sourceDate);
 }
 
@@ -178,7 +178,7 @@ function paymentData(expenseId, expense, payload, uid, createdAt) {
   const fromMemberId = payload.fromMemberId;
   const toMemberId = payload.toMemberId || expense.payerMemberId;
   if (amountCents > remainingBetween(expense, fromMemberId, toMemberId))
-    throw new Error('确认金额不能超过这位成员尚未偿还的金额。');
+    throw fail('确认金额不能超过这位成员尚未偿还的金额。');
   return {
     expenseId,
     fromMemberId,
@@ -197,12 +197,12 @@ function paymentData(expenseId, expense, payload, uid, createdAt) {
 }
 function requireInvite(invite) {
   if (!invite || invite.status !== 'open' || expiryMillis(invite.expiresAt) <= Date.now())
-    throw new Error('邀请已失效、过期或被认领。');
+    throw fail('邀请已失效、过期或被认领。');
 }
 function readableInvite(invite, user) {
   if (invite?.status === 'accepted') {
     if (invite.acceptedUid !== user.uid && invite.ownerUid !== user.uid)
-      throw new Error('这份邀请已由其他账号认领。');
+      throw fail('这份邀请已由其他账号认领。', 403);
     return;
   }
   requireInvite(invite);
@@ -211,9 +211,9 @@ function approval(ledger, member, invite, claim, claimantUid, user) {
   owner(ledger, user);
   requireInvite(invite);
   if (!claim || claim.uid !== claimantUid || claim.status !== 'pending')
-    throw new Error('找不到待审核的认领申请。');
+    throw fail('找不到待审核的认领申请。');
   if (!member || member.uid !== null || ledger.memberUids.includes(claimantUid))
-    throw new Error('成员已绑定账号，或申请人已经加入账本。');
+    throw fail('成员已绑定账号，或申请人已经加入账本。');
 }
 
 export {
@@ -263,7 +263,7 @@ export function createStateStore({ read, mutate, user }) {
       return mutate((state, user) => {
         const ledger = state.ledgers[id];
         readable(ledger, user);
-        if (typeof included !== 'boolean') throw new Error('统计范围无效。');
+        if (typeof included !== 'boolean') throw fail('统计范围无效。');
         (ledger.analyticsInclusions ||= {})[user.uid] = included;
       });
     },
@@ -272,7 +272,7 @@ export function createStateStore({ read, mutate, user }) {
         const ledger = state.ledgers[id];
         owner(ledger, user);
         if (payload.expectedVersion !== (ledger.projectVersion || 1))
-          throw Object.assign(new Error('账本设置已更新，请重新打开后修改。'), { statusCode: 409 });
+          throw fail('账本设置已更新，请重新打开后修改。', 409);
         const next = projectData(payload),
           title = text(payload.title, '账本名称');
         Object.assign(ledger, next, { title, projectVersion: (ledger.projectVersion || 1) + 1 });
@@ -333,7 +333,7 @@ export function createStateStore({ read, mutate, user }) {
       return mutate((state, user, createdAt) => {
         const id = newId(),
           currency = text(payload.currency || 'CNY', '币种', 3).toUpperCase();
-        if (!/^[A-Z]{3}$/.test(currency)) throw new Error('币种应为三位代码，例如 CNY。');
+        if (!/^[A-Z]{3}$/.test(currency)) throw fail('币种应为三位代码，例如 CNY。');
         state.ledgers[id] = {
           ownerUid: user.uid,
           memberUids: [user.uid],
@@ -362,8 +362,8 @@ export function createStateStore({ read, mutate, user }) {
       return mutate((state, user, at) => {
         const ledger = state.ledgers[id];
         readable(ledger, user);
-        if (ledger.ownerUid !== user.uid) throw new Error('只有账本管理员可以进行此操作。');
-        if (!['active', 'archived'].includes(status)) throw new Error('账本状态无效。');
+        if (ledger.ownerUid !== user.uid) throw fail('只有账本管理员可以进行此操作。', 403);
+        if (!['active', 'archived'].includes(status)) throw fail('账本状态无效。');
         if ((ledger.status || 'active') === status) return;
         ledger.status = status;
         ledger.archivedAt = status === 'archived' ? at : null;
@@ -416,12 +416,11 @@ export function createStateStore({ read, mutate, user }) {
         const groups = state.participantGroups?.[id] || {},
           prior = groupId && Object.hasOwn(groups, groupId) ? groups[groupId] : null;
         if (groupId) {
-          if (!prior)
-            throw Object.assign(new Error('这个组合已删除，请核对后继续。'), { statusCode: 409 });
+          if (!prior) throw fail('这个组合已删除，请核对后继续。', 409);
           if (ledger.ownerUid !== user.uid && prior.createdByUid !== user.uid)
-            throw new Error('只有组合创建者或账本管理员可以修改组合。');
+            throw fail('只有组合创建者或账本管理员可以修改组合。', 403);
           if (payload.expectedVersion !== prior.version)
-            throw Object.assign(new Error('组合已更新，请重新打开后修改。'), { statusCode: 409 });
+            throw fail('组合已更新，请重新打开后修改。', 409);
         }
         const next = groupData(payload, state.members[id], prior);
         if (
@@ -429,7 +428,7 @@ export function createStateStore({ read, mutate, user }) {
             ([key, g]) => key !== groupId && nameKey(g.name) === nameKey(next.name),
           )
         )
-          throw new Error('已有同名组合，请换一个名称。');
+          throw fail('已有同名组合，请换一个名称。');
         const key = groupId || newId();
         state.participantGroups ||= {};
         state.participantGroups[id] ||= {};
@@ -449,12 +448,10 @@ export function createStateStore({ read, mutate, user }) {
         writable(ledger, user);
         const groups = state.participantGroups?.[id] || {},
           prior = Object.hasOwn(groups, groupId) ? groups[groupId] : null;
-        if (!prior)
-          throw Object.assign(new Error('这个组合已删除，请核对后继续。'), { statusCode: 409 });
+        if (!prior) throw fail('这个组合已删除，请核对后继续。', 409);
         if (ledger.ownerUid !== user.uid && prior.createdByUid !== user.uid)
-          throw new Error('只有组合创建者或账本管理员可以修改组合。');
-        if (expectedVersion !== prior.version)
-          throw Object.assign(new Error('组合已更新，请重新打开后修改。'), { statusCode: 409 });
+          throw fail('只有组合创建者或账本管理员可以修改组合。', 403);
+        if (expectedVersion !== prior.version) throw fail('组合已更新，请重新打开后修改。', 409);
         delete state.participantGroups[id][groupId];
       });
     },
@@ -478,9 +475,9 @@ export function createStateStore({ read, mutate, user }) {
         const ledger = state.ledgers[id];
         owner(ledger, user);
         const member = state.members[id]?.[memberId];
-        if (member?.departedAt) throw new Error('这位成员已退出账本。');
+        if (member?.departedAt) throw fail('这位成员已退出账本。');
         if (!member || member.uid === ledger.ownerUid || !['active', 'inactive'].includes(status))
-          throw new Error('不能停用账本管理员，或成员状态无效。');
+          throw fail('不能停用账本管理员，或成员状态无效。');
         if ((member.status || 'active') === status) return;
         if (
           status === 'inactive' &&
@@ -490,7 +487,7 @@ export function createStateStore({ read, mutate, user }) {
               (t.payerMemberId === memberId || Object.hasOwn(t.shares, memberId)),
           )
         )
-          throw new Error('请先暂停或修改包含这位成员的模板。');
+          throw fail('请先暂停或修改包含这位成员的模板。');
         member.status = status;
         (member.statusHistory ||= []).push({ status, at, actorUid: user.uid });
         if (status === 'inactive')
@@ -504,14 +501,14 @@ export function createStateStore({ read, mutate, user }) {
         const ledger = state.ledgers[id];
         writable(ledger, user);
         const member = state.members[id]?.[memberId];
-        if (member?.departedAt) throw new Error('这位成员已退出账本。');
+        if (member?.departedAt) throw fail('这位成员已退出账本。');
         if (
           !member ||
           member.uid ||
           (ledger.ownerUid !== user.uid && member.createdByUid !== user.uid)
         )
-          throw new Error('只有账本管理员或添加人可以修改临时成员。');
-        if (member.name !== expectedName) throw new Error('成员名字已更新，请重新打开后修改。');
+          throw fail('只有账本管理员或添加人可以修改临时成员。', 403);
+        if (member.name !== expectedName) throw fail('成员名字已更新，请重新打开后修改。');
         const next = text(name, '成员名字', 40);
         if (next === member.name) return;
         for (const expenseId of Object.keys(state.expenses[id] || {}))
@@ -532,13 +529,13 @@ export function createStateStore({ read, mutate, user }) {
         const ledger = state.ledgers[id];
         writable(ledger, user);
         const member = state.members[id]?.[memberId];
-        if (member?.departedAt) throw new Error('这位成员已退出账本。');
+        if (member?.departedAt) throw fail('这位成员已退出账本。');
         if (
           !member ||
           member.uid ||
           (ledger.ownerUid !== user.uid && member.createdByUid !== user.uid)
         )
-          throw new Error('只有账本管理员或添加人可以修改临时成员。');
+          throw fail('只有账本管理员或添加人可以修改临时成员。', 403);
         // Include reversed expenses, historical versions and templates: references must remain valid.
         const uses = (expense) =>
           expense.payerMemberId === memberId ||
@@ -559,7 +556,7 @@ export function createStateStore({ read, mutate, user }) {
           Object.values(state.invites).some(
             (invite) => invite.ledgerId === id && invite.memberId === memberId,
           );
-        if (used) throw new Error('这位成员已有账目、模板或邀请，不能移除。');
+        if (used) throw fail('这位成员已有账目、模板或邀请，不能移除。');
         for (const group of Object.values(state.participantGroups?.[id] || {})) {
           if (group.memberIds.includes(memberId)) {
             group.memberIds = group.memberIds.filter((key) => key !== memberId);
@@ -582,7 +579,7 @@ export function createStateStore({ read, mutate, user }) {
           ledger.currency,
         );
         if (ledger.ownerUid !== user.uid && state.members[id][data.payerMemberId].uid !== user.uid)
-          throw new Error('只能记录由自己垫付的费用。');
+          throw fail('只能记录由自己垫付的费用。', 403);
         requireSource(payload);
         const expenseId = newId();
         if (data.sourceTemplateId) {
@@ -595,7 +592,7 @@ export function createStateStore({ read, mutate, user }) {
           );
           const key = occurrenceId(data.sourceTemplateId, data.sourceDate);
           state.occurrences[id] ||= {};
-          if (state.occurrences[id][key]) throw new Error('这期账单已经处理，请刷新账本。');
+          if (state.occurrences[id][key]) throw fail('这期账单已经处理，请刷新账本。');
           state.occurrences[id][key] = occurrenceData(
             data.sourceTemplateId,
             data.sourceDate,
@@ -615,19 +612,15 @@ export function createStateStore({ read, mutate, user }) {
     async updateExpense(id, expenseId, payload) {
       return mutate((state, user, timestamp) => {
         const previous = state.expenses[id]?.[expenseId];
-        if (!previous) throw new Error('费用不存在。');
+        if (!previous) throw fail('费用不存在。');
         receiver(state.ledgers[id], previous, state.members[id][previous.payerMemberId], user);
         if (!Number.isSafeInteger(payload.expectedVersion) || payload.expectedVersion < 1)
-          throw new Error('请重新打开账单后再更正。');
+          throw fail('请重新打开账单后再更正。');
         if (payload.expectedVersion !== (previous.version || 1))
-          throw Object.assign(
-            new Error('账单已被其他成员更新。请保留输入，关闭后重新打开账单核对。'),
-            { statusCode: 409 },
-          );
+          throw fail('账单已被其他成员更新。请保留输入，关闭后重新打开账单核对。', 409);
         const reason = text(payload.changeReason, '更正说明', 300),
           files = payload.receipts ?? [];
-        if (!Array.isArray(files) || files.length > 3)
-          throw new Error('每笔账单最多添加 3 份收据。');
+        if (!Array.isArray(files) || files.length > 3) throw fail('每笔账单最多添加 3 份收据。');
         const retained = new Set();
         const receipts = files.map((file) => {
           if (file?.id) {
@@ -640,7 +633,7 @@ export function createStateStore({ read, mutate, user }) {
             const old = versions
               .flatMap((version) => version.receipts || [])
               .find((row) => row.id === file.id);
-            if (!old || retained.has(file.id)) throw new Error('收据不属于这笔账单或已重复选择。');
+            if (!old || retained.has(file.id)) throw fail('收据不属于这笔账单或已重复选择。');
             retained.add(file.id);
             return structuredClone(old);
           }
@@ -663,10 +656,10 @@ export function createStateStore({ read, mutate, user }) {
           state.ledgers[id].ownerUid !== user.uid &&
           state.members[id][next.payerMemberId].uid !== user.uid
         )
-          throw new Error('只能记录由自己垫付的费用。');
+          throw fail('只能记录由自己垫付的费用。', 403);
         next.receipts = receipts;
         if (previous.refunds?.some((r) => next.date > r.date))
-          throw new Error('消费日期不能晚于已记录的退款日期。');
+          throw fail('消费日期不能晚于已记录的退款日期。');
         const financial = (record) =>
           JSON.stringify([
             record.amountCents,
@@ -676,14 +669,14 @@ export function createStateStore({ read, mutate, user }) {
           ]);
         const financialChanged = financial(next) !== financial(previous);
         if (financialChanged && previous.fxPosting)
-          throw new Error('已有实际扣款记录，不能更改原始分摊。');
+          throw fail('已有实际扣款记录，不能更改原始分摊。');
         if (financialChanged && Object.values(previous.repaid).some((value) => value !== 0))
-          throw new Error('已有收款记录。请先撤销相关收款，再更改金额、垫付人或分摊。');
+          throw fail('已有收款记录。请先撤销相关收款，再更改金额、垫付人或分摊。');
         if (
           financialChanged &&
           (previous.refunds?.length || Object.values(previous.returned || {}).some(Boolean))
         )
-          throw new Error('已有退款记录，不能更改原金额、垫付人或分摊。');
+          throw fail('已有退款记录，不能更改原金额、垫付人或分摊。');
         if (!financialChanged) next.shares = structuredClone(previous.shares);
         next.repaid = Object.fromEntries(
           Object.keys(next.shares).map((key) => [key, previous.repaid[key] || 0]),
@@ -693,8 +686,7 @@ export function createStateStore({ read, mutate, user }) {
         if (previous.returned) next.returned = structuredClone(previous.returned);
         const before = expenseVersion(previous),
           after = expenseVersion(next);
-        if (JSON.stringify(before) === JSON.stringify(after))
-          throw new Error('没有需要保存的更改。');
+        if (JSON.stringify(before) === JSON.stringify(after)) throw fail('没有需要保存的更改。');
         ensureHistory(state, id, expenseId);
         Object.assign(previous, next, {
           lastPaymentId: previous.lastPaymentId,
@@ -721,7 +713,7 @@ export function createStateStore({ read, mutate, user }) {
           ledger.ownerUid !== user.uid &&
           state.members[id][record.payerMemberId].uid !== user.uid
         )
-          throw new Error('只能记录由自己垫付的费用。');
+          throw fail('只能记录由自己垫付的费用。', 403);
         const key = templateId || newId();
         state.templates[id][key] = record;
         return key;
@@ -731,14 +723,14 @@ export function createStateStore({ read, mutate, user }) {
       return mutate((state, user, timestamp) => {
         const template = state.templates[id]?.[templateId];
         templateAccess(state.ledgers[id], template, user);
-        if (!['active', 'paused', 'archived'].includes(status)) throw new Error('模板状态无效。');
+        if (!['active', 'paused', 'archived'].includes(status)) throw fail('模板状态无效。');
         if (
           status === 'active' &&
           [template.payerMemberId, ...Object.keys(template.shares)].some(
             (key) => state.members[id][key]?.status === 'inactive',
           )
         )
-          throw new Error('这位成员已停用，请调整参与人或先恢复成员。');
+          throw fail('这位成员已停用，请调整参与人或先恢复成员。');
         template.status = status;
         template.updatedAt = timestamp;
       });
@@ -748,7 +740,7 @@ export function createStateStore({ read, mutate, user }) {
         requireOccurrence(state.ledgers[id], state.templates[id]?.[templateId], date, user);
         state.occurrences[id] ||= {};
         const key = occurrenceId(templateId, date);
-        if (state.occurrences[id][key]) throw new Error('这期账单已经处理，请刷新账本。');
+        if (state.occurrences[id][key]) throw fail('这期账单已经处理，请刷新账本。');
         state.occurrences[id][key] = occurrenceData(
           templateId,
           date,
@@ -763,12 +755,10 @@ export function createStateStore({ read, mutate, user }) {
     async postFxCharge(id, payload) {
       return mutate((state, user, at) => {
         const e = state.expenses[id]?.[payload.expenseId];
-        if (!e) throw new Error('费用不存在。');
+        if (!e) throw fail('费用不存在。');
         receiver(state.ledgers[id], e, state.members[id][e.payerMemberId], user);
         if (payload.expectedVersion !== (e.version || 1))
-          throw Object.assign(new Error('账单已更新，请重新打开核对实际扣款。'), {
-            statusCode: 409,
-          });
+          throw fail('账单已更新，请重新打开核对实际扣款。', 409);
         const reason = text(payload.reason, '调整说明', 300);
         const previousCents = grossExpenseAmount(e),
           { fxPosting } = previewFxPosting(e, payload.amountCents);
@@ -776,7 +766,7 @@ export function createStateStore({ read, mutate, user }) {
           requiresFxConfirmation(e.amountCents, fxPosting.amountCents) &&
           payload.confirmedAmountCents !== fxPosting.amountCents
         )
-          throw new Error('请按银行账单核对并确认本次实际扣款金额。');
+          throw fail('请按银行账单核对并确认本次实际扣款金额。');
         ensureHistory(state, id, payload.expenseId);
         e.fxPosting = fxPosting;
         appendHistory(state, id, payload.expenseId, user, at, {
@@ -791,10 +781,10 @@ export function createStateStore({ read, mutate, user }) {
     async recordRefund(id, payload) {
       return mutate((state, user, at) => {
         const e = state.expenses[id]?.[payload.expenseId];
-        if (!e) throw new Error('费用不存在。');
+        if (!e) throw fail('费用不存在。');
         receiver(state.ledgers[id], e, state.members[id][e.payerMemberId], user);
         if (payload.expectedVersion !== (e.version || 1))
-          throw Object.assign(new Error('账单已更新，请重新核对退款。'), { statusCode: 409 });
+          throw fail('账单已更新，请重新核对退款。', 409);
         const refund = {
           ...refundData(e, payload),
           id: newId(),
@@ -818,12 +808,12 @@ export function createStateStore({ read, mutate, user }) {
     async reverseRefund(id, expenseId, payload) {
       return mutate((state, user, at) => {
         const e = state.expenses[id]?.[expenseId];
-        if (!e) throw new Error('费用不存在。');
+        if (!e) throw fail('费用不存在。');
         receiver(state.ledgers[id], e, state.members[id][e.payerMemberId], user);
         if (payload.expectedVersion !== (e.version || 1))
-          throw Object.assign(new Error('账单已更新，请重新核对退款。'), { statusCode: 409 });
+          throw fail('账单已更新，请重新核对退款。', 409);
         const r = e.refunds?.find((r) => r.id === payload.refundId && r.status === 'active');
-        if (!r) throw new Error('退款记录已撤销或不存在。');
+        if (!r) throw fail('退款记录已撤销或不存在。');
         const reason = text(payload.reason, '撤销原因', 300);
         r.status = 'reversed';
         r.reversedAt = at;
@@ -874,9 +864,7 @@ export function createStateStore({ read, mutate, user }) {
             );
           })
         )
-          throw Object.assign(new Error('待结金额已变化，请重新核对分配后确认。'), {
-            statusCode: 409,
-          });
+          throw fail('待结金额已变化，请重新核对分配后确认。', 409);
         const plan = repaymentPlan(expenses, payload);
         if (
           !Array.isArray(payload.allocations) ||
@@ -885,9 +873,7 @@ export function createStateStore({ read, mutate, user }) {
             Object.keys(row).some((key) => row[key] !== payload.allocations[i]?.[key]),
           )
         )
-          throw Object.assign(new Error('待结金额已变化，请重新核对分配后确认。'), {
-            statusCode: 409,
-          });
+          throw fail('待结金额已变化，请重新核对分配后确认。', 409);
         const prepared = plan.map((row) => {
           const expense = state.expenses[id][row.expenseId];
           receiver(state.ledgers[id], expense, state.members[id][payload.toMemberId], user);
@@ -928,9 +914,9 @@ export function createStateStore({ read, mutate, user }) {
         const payments = Object.entries(state.payments[id] || {}).filter(
           ([, p]) => p.batchId === batchId,
         );
-        if (payments.some(([, p]) => p.netSettlement)) throw new Error('请整笔撤销双向净额结算。');
+        if (payments.some(([, p]) => p.netSettlement)) throw fail('请整笔撤销双向净额结算。');
         if (!payments.length || payments.some(([, p]) => p.type !== 'payment' || p.reversedBy))
-          throw new Error('这条还款记录不可再次撤销。');
+          throw fail('这条还款记录不可再次撤销。');
         for (const [, p] of payments) {
           const e = state.expenses[id][p.expenseId];
           receiver(state.ledgers[id], e, state.members[id][p.toMemberId], user);
@@ -970,16 +956,14 @@ export function createStateStore({ read, mutate, user }) {
     async recordPayment(id, payload) {
       return mutate((state, user, createdAt) => {
         const expense = state.expenses[id]?.[payload.expenseId];
-        if (!expense) throw new Error('费用不存在。');
+        if (!expense) throw fail('费用不存在。');
         receiver(state.ledgers[id], expense, state.members[id][payload.toMemberId], user);
         if (
           payload.expectedVersion !== (expense.version || 1) ||
           payload.expectedRemaining !==
             remainingBetween(expense, payload.fromMemberId, payload.toMemberId)
         )
-          throw Object.assign(new Error('收款信息已改变，请核对收款人和待收金额后重新确认。'), {
-            statusCode: 409,
-          });
+          throw fail('收款信息已改变，请核对收款人和待收金额后重新确认。', 409);
         const data = paymentData(payload.expenseId, expense, payload, user.uid, createdAt),
           paymentId = newId();
         ensureHistory(state, id, payload.expenseId);
@@ -1001,8 +985,8 @@ export function createStateStore({ read, mutate, user }) {
       return mutate((state, user, createdAt) => {
         const payment = state.payments[id]?.[paymentId];
         if (!payment || payment.type !== 'payment' || payment.reversedBy)
-          throw new Error('这条还款记录不可再次撤销。');
-        if (payment.batchId) throw new Error('请从还款流水撤销整笔汇总还款。');
+          throw fail('这条还款记录不可再次撤销。');
+        if (payment.batchId) throw fail('请从还款流水撤销整笔汇总还款。');
         const expense = state.expenses[id][payment.expenseId];
         receiver(state.ledgers[id], expense, state.members[id][payment.toMemberId], user);
         const reversalId = newId();
@@ -1033,12 +1017,12 @@ export function createStateStore({ read, mutate, user }) {
     async reverseExpense(id, expenseId) {
       return mutate((state, user, timestamp) => {
         const expense = state.expenses[id]?.[expenseId];
-        if (!expense) throw new Error('费用不存在。');
+        if (!expense) throw fail('费用不存在。');
         receiver(state.ledgers[id], expense, state.members[id][expense.payerMemberId], user);
         if (Object.values(expense.repaid).some((value) => value !== 0))
-          throw new Error('请先撤销关联的还款确认，再撤销费用。');
+          throw fail('请先撤销关联的还款确认，再撤销费用。');
         if (effectiveRefunds(expense).length || Object.values(expense.returned || {}).some(Boolean))
-          throw new Error('请先撤销关联的退款和返还记录，再撤销费用。');
+          throw fail('请先撤销关联的退款和返还记录，再撤销费用。');
         ensureHistory(state, id, expenseId);
         expense.status = 'reversed';
         expense.reversedAt = timestamp;
@@ -1051,7 +1035,7 @@ export function createStateStore({ read, mutate, user }) {
         owner(ledger, user);
         const member = state.members[id]?.[memberId];
         if (!member || member.uid !== null || member.status === 'inactive')
-          throw new Error('只能邀请尚未绑定账号的临时成员。');
+          throw fail('只能邀请尚未绑定账号的临时成员。', 403);
         for (const previous of Object.values(state.invites))
           if (
             previous.ledgerId === id &&
@@ -1080,7 +1064,7 @@ export function createStateStore({ read, mutate, user }) {
         owner(state.ledgers[id], user);
         const invite = state.invites[token];
         if (!invite || invite.ledgerId !== id || invite.status !== 'open')
-          throw new Error('邀请已失效、过期或被认领。');
+          throw fail('邀请已失效、过期或被认领。');
         invite.status = 'revoked';
       });
     },
@@ -1090,7 +1074,7 @@ export function createStateStore({ read, mutate, user }) {
         const invite = state.invites[token],
           claim = state.claims[token]?.[uid];
         if (invite?.ledgerId !== id || claim?.status !== 'pending')
-          throw new Error('找不到待审核的认领申请。');
+          throw fail('找不到待审核的认领申请。');
         claim.status = 'rejected';
       });
     },
@@ -1111,7 +1095,7 @@ export function createStateStore({ read, mutate, user }) {
         requireInvite(invite);
         requireActive(state.ledgers[invite.ledgerId]);
         if (state.ledgers[invite.ledgerId].memberUids.includes(user.uid))
-          throw new Error('你已经是该账本成员。');
+          throw fail('你已经是该账本成员。');
         if (!state.claims[token][user.uid])
           state.claims[token][user.uid] = {
             uid: user.uid,

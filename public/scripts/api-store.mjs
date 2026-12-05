@@ -36,6 +36,7 @@ export async function apiRequest(path, { method = 'GET', body, idempotencyKey } 
   if (!response.ok) {
     const error = new Error(result.error?.message || '没有保存成功，请重试。');
     error.status = response.status;
+    error.code = result.error?.code;
     throw error;
   }
   return Object.hasOwn(result, 'result') ? result.result : result;

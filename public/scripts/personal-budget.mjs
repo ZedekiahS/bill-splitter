@@ -1,3 +1,4 @@
+import { fail } from './domain-error.mjs';
 import { assertCents, validateDate } from './ledger-core.mjs';
 import { checkedSum } from './expense-analytics.mjs';
 
@@ -15,22 +16,19 @@ export function mergeBudgetVersions(current = [], incoming = []) {
 export function budgetData(payload) {
   const { month, currency, amountCents, expectedVersion } = payload || {};
   if (typeof month !== 'string' || !/^\d{4}-\d{2}$/.test(month))
-    throw Error('请选择有效的预算月份。');
+    throw fail('请选择有效的预算月份。');
   validateDate(month + '-01');
   if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency))
-    throw Error('请选择有效的预算币种。');
+    throw fail('请选择有效的预算币种。');
   if (amountCents !== null) assertCents(amountCents, true);
   if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0)
-    throw Error('请重新读取预算后再保存。');
+    throw fail('请重新读取预算后再保存。');
   return { month, currency, amountCents, expectedVersion };
 }
 export function nextBudget(current, payload) {
   const data = budgetData(payload);
   if (data.expectedVersion !== (current?.version || 0))
-    throw Object.assign(Error('预算已在另一设备更新，请载入最新预算后再保存。'), {
-      statusCode: 409,
-      status: 409,
-    });
+    throw fail('预算已在另一设备更新，请载入最新预算后再保存。', 409);
   return {
     month: data.month,
     currency: data.currency,

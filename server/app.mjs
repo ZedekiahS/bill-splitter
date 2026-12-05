@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import staticFiles from '@fastify/static';
 import { fileURLToPath } from 'node:url';
 import { authService, HttpError } from './auth.mjs';
+import { DomainError } from '../public/scripts/domain-error.mjs';
 import { ledgerService } from './ledgers.mjs';
 import { exportStream } from './ledger-export.mjs';
 import { importUploads } from './import-uploads.mjs';
@@ -47,16 +48,22 @@ export async function buildApp({
   );
   app.addHook('onClose', () => uploads.close());
   app.setErrorHandler((error, request, reply) => {
-    let status = error.statusCode || 500,
+    let status = 500,
+      code = 'unavailable',
       message = '服务暂时不可用，请稍后重试。';
-    if (error instanceof HttpError) message = error.message;
-    else if (error.name === 'Error' && /^[\u4e00-\u9fff]/.test(error.message)) {
-      status =
-        error.statusCode || (/只有|只能|不是该账本|其他账号/.test(error.message) ? 403 : 400);
+    if (error instanceof DomainError) {
+      // Status and code are declared where the rule is enforced, never inferred
+      // from the wording, so copy edits cannot change an API response.
+      status = error.statusCode;
+      code = error.code;
       message = error.message;
-    } else if (status === 413) message = '文件或请求太大，请减小后重试。';
-    else if (status < 500 || error instanceof TypeError) {
+    } else if (error.statusCode === 413) {
+      status = 413;
+      code = 'too_large';
+      message = '文件或请求太大，请减小后重试。';
+    } else if ((error.statusCode && error.statusCode < 500) || error instanceof TypeError) {
       status = 400;
+      code = 'invalid';
       message = '请求内容无效，请刷新后重试。';
     }
     if (status >= 500)
@@ -69,7 +76,7 @@ export async function buildApp({
         },
         'Request failed',
       );
-    reply.code(status).send({ error: { message } });
+    reply.code(status).send({ error: { code, message } });
   });
   app.addHook('onRequest', async (request, reply) => {
     reply

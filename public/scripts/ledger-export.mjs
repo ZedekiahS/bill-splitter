@@ -1,3 +1,4 @@
+import { fail } from './domain-error.mjs';
 import { projectData } from './expense-analytics.mjs';
 import { checkBackupMetadata } from './backup-format.mjs';
 // Stable, provider-independent export format. Login sessions and invite tokens are excluded.
@@ -36,7 +37,7 @@ export function ledgerExport(snapshot, exportedAt = new Date().toISOString()) {
     ]) {
       version.receipts = (version.receipts || []).map((file) => {
         const key = file.id || file.dataUrl;
-        if (!key) throw new Error('附件记录不完整，无法导出。');
+        if (!key) throw fail('附件记录不完整，无法导出。');
         if (!files.has(key)) {
           const extension = {
             'image/png': 'png',
@@ -44,7 +45,7 @@ export function ledgerExport(snapshot, exportedAt = new Date().toISOString()) {
             'image/webp': 'webp',
             'application/pdf': 'pdf',
           }[file.type];
-          if (!extension) throw new Error('附件记录不完整，无法导出。');
+          if (!extension) throw fail('附件记录不完整，无法导出。');
           files.set(key, {
             ...file,
             path: `attachments/${String(files.size + 1).padStart(5, '0')}.${extension}`,

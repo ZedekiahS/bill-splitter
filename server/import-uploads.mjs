@@ -1,3 +1,4 @@
+import { fail } from '../public/scripts/domain-error.mjs';
 import { mkdtemp, rm, readFile, statfs, stat } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,9 +14,8 @@ import {
   checkBackupMetadata,
 } from './backup-limits.mjs';
 
-const expired = () =>
-  Object.assign(new Error('这份导入预览已过期，请重新选择备份文件。'), { statusCode: 410 });
-const invalid = () => new Error('压缩包无效，请选择原始完整账本 ZIP。');
+const expired = () => fail('这份导入预览已过期，请重新选择备份文件。', 410);
+const invalid = () => fail('压缩包无效，请选择原始完整账本 ZIP。');
 async function cleanup(directory) {
   const target = resolve(directory);
   if (
@@ -28,7 +28,7 @@ async function cleanup(directory) {
 async function space(directory, bytes) {
   const disk = await statfs(directory);
   if (disk.bavail * disk.bsize < bytes + 64 * 1024 * 1024)
-    throw new Error('服务器临时空间不足，无法恢复账本，请联系服务管理员。');
+    throw fail('服务器临时空间不足，无法恢复账本，请联系服务管理员。');
 }
 async function writeStream(stream, path, directory, limit = Infinity) {
   let total = 0,
@@ -148,18 +148,16 @@ export function importUploads({ ttl = 30 * 60 * 1000 } = {}) {
   return {
     async receive(user, stream, format) {
       if (!['zip', 'json'].includes(format)) throw invalid();
-      if (users.has(user.uid) || receiving >= 4)
-        throw Object.assign(new Error('正在处理其他备份，请稍后再试。'), { statusCode: 429 });
+      if (users.has(user.uid) || receiving >= 4) throw fail('正在处理其他备份，请稍后再试。', 429);
       users.add(user.uid);
       // At most one staged backup per account; choosing another file replaces it.
       try {
         for (const [token, job] of jobs)
           if (job.uid === user.uid) {
-            if (job.busy) throw new Error('账本正在导入，请等待完成。');
+            if (job.busy) throw fail('账本正在导入，请等待完成。');
             await remove(token);
           }
-        if (jobs.size + receiving >= 8)
-          throw Object.assign(new Error('正在处理其他备份，请稍后再试。'), { statusCode: 429 });
+        if (jobs.size + receiving >= 8) throw fail('正在处理其他备份，请稍后再试。', 429);
       } catch (error) {
         users.delete(user.uid);
         throw error;
@@ -197,8 +195,7 @@ export function importUploads({ ttl = 30 * 60 * 1000 } = {}) {
     acquire(user, token) {
       const job = jobs.get(token);
       if (!job || job.uid !== user.uid || job.expires < Date.now()) throw expired();
-      if (job.busy)
-        throw Object.assign(new Error('账本正在导入，请等待完成。'), { statusCode: 409 });
+      if (job.busy) throw fail('账本正在导入，请等待完成。', 409);
       job.busy = true;
       return job.archive;
     },

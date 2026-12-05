@@ -1,3 +1,4 @@
+import { fail } from './domain-error.mjs';
 const MAX_RECEIPT_BYTES = 2 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
@@ -76,7 +77,7 @@ async function shrinkImage(bytes, type) {
     }
     throw new Error();
   } catch {
-    throw new Error('无法处理这张图片，请换一张清晰的小尺寸图片。');
+    throw fail('无法处理这张图片，请换一张清晰的小尺寸图片。');
   } finally {
     image?.close?.();
   }
@@ -90,21 +91,21 @@ export async function readReceiptFile(file) {
     !Number.isSafeInteger(file.size) ||
     file.size < 1
   ) {
-    throw new Error('收据文件为空或无法读取。');
+    throw fail('收据文件为空或无法读取。');
   }
-  if (file.size > MAX_IMAGE_BYTES) throw new Error('图片不能超过 10 MB，PDF 不能超过 2 MB。');
+  if (file.size > MAX_IMAGE_BYTES) throw fail('图片不能超过 10 MB，PDF 不能超过 2 MB。');
   let bytes;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
   } catch {
-    throw new Error('收据文件为空或无法读取。');
+    throw fail('收据文件为空或无法读取。');
   }
   const type = detectedType(bytes);
   if (!type || !TYPES.has(type) || (file.type && file.type !== type)) {
-    throw new Error('请选择有效的 JPG、PNG、WebP 图片或 PDF 收据。');
+    throw fail('请选择有效的 JPG、PNG、WebP 图片或 PDF 收据。');
   }
   if (type === 'application/pdf' && bytes.length > MAX_RECEIPT_BYTES) {
-    throw new Error('PDF 不能超过 2 MB，请压缩后再添加。');
+    throw fail('PDF 不能超过 2 MB，请压缩后再添加。');
   }
   if (type.startsWith('image/') && bytes.length > MAX_RECEIPT_BYTES) {
     bytes = await shrinkImage(bytes, type);
@@ -119,7 +120,7 @@ export async function readReceiptFile(file) {
 }
 
 export function receiptBlob(receipt) {
-  const invalid = () => new Error('收据文件无效，无法打开。');
+  const invalid = () => fail('收据文件无效，无法打开。');
   if (
     !receipt ||
     !TYPES.has(receipt.type) ||

@@ -1,8 +1,9 @@
+import { fail } from './domain-error.mjs';
 // Pure money and ledger calculations. Values in storage are integer cents.
 import { applyPostingToPieces, grossExpenseAmount } from './fx-posting.mjs';
 export function assertCents(value, allowZero = false) {
   if (!Number.isSafeInteger(value) || value < (allowZero ? 0 : 1))
-    throw new Error('金额必须是支持范围内的整数分。');
+    throw fail('金额必须是支持范围内的整数分。');
   return value;
 }
 
@@ -11,29 +12,26 @@ export function applyPayment(expense, payment, sign = 1) {
     key = returning ? payment.toMemberId : payment.fromMemberId;
   const amounts = returning ? (expense.returned ||= {}) : expense.repaid;
   const next = BigInt(amounts[key] || 0) + BigInt(sign) * BigInt(payment.amountCents);
-  if (next < 0n || next > BigInt(Number.MAX_SAFE_INTEGER))
-    throw new Error('账本合计超出支持范围。');
+  if (next < 0n || next > BigInt(Number.MAX_SAFE_INTEGER)) throw fail('账本合计超出支持范围。');
   amounts[key] = Number(next);
 }
 
 function decimalUnits(value) {
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(value).trim());
-  if (!match) throw new Error('请输入最多两位小数的有效数字。');
+  if (!match) throw fail('请输入最多两位小数的有效数字。');
   return BigInt(match[1]) * 100n + BigInt((match[2] || '').padEnd(2, '0'));
 }
 
 export function parseMoney(value, { allowZero = false } = {}) {
   const cents = decimalUnits(value);
   if (cents < (allowZero ? 0n : 1n) || cents > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new Error(
-      allowZero ? '金额必须为非负数且在支持范围内。' : '金额必须大于零且在支持范围内。',
-    );
+    throw fail(allowZero ? '金额必须为非负数且在支持范围内。' : '金额必须大于零且在支持范围内。');
   }
   return Number(cents);
 }
 
 export function formatMoney(cents, currency = 'CNY') {
-  if (!Number.isSafeInteger(cents)) throw new Error('金额超出支持范围。');
+  if (!Number.isSafeInteger(cents)) throw fail('金额超出支持范围。');
   const amount = BigInt(cents);
   const absolute = amount < 0n ? -amount : amount;
   return `${amount < 0n ? '−' : ''}${currency === 'CNY' ? '¥' : currency === 'USD' ? '$' : `${currency} `}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`;
@@ -41,10 +39,10 @@ export function formatMoney(cents, currency = 'CNY') {
 
 export function validateDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '') || value.startsWith('0000-'))
-    throw new Error('请选择有效日期。');
+    throw fail('请选择有效日期。');
   const date = new Date(`${value}T00:00:00.000Z`);
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value)
-    throw new Error('请选择有效日期。');
+    throw fail('请选择有效日期。');
   return value;
 }
 
@@ -63,7 +61,7 @@ export function splitShares(
         typeof id !== 'string' || !id || ['__proto__', 'constructor', 'prototype'].includes(id),
     )
   ) {
-    throw new Error('请选择不同的参与成员。');
+    throw fail('请选择不同的参与成员。');
   }
   const amount = BigInt(amountCents);
   if (type === 'equal') {
@@ -83,26 +81,26 @@ export function splitShares(
         typeof amounts[id] !== 'string' ||
         !amounts[id].trim()
       ) {
-        throw new Error('请填写每位参与人的分摊金额，可明确填写 0。');
+        throw fail('请填写每位参与人的分摊金额，可明确填写 0。');
       }
       const cents = decimalUnits(amounts[id]);
-      if (cents > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('分摊金额超出支持范围。');
+      if (cents > BigInt(Number.MAX_SAFE_INTEGER)) throw fail('分摊金额超出支持范围。');
       return [id, cents];
     });
     const total = rows.reduce((sum, [, cents]) => sum + cents, 0n);
-    if (total < amount) throw new Error('分摊金额合计不足账单金额，请补齐后保存。');
-    if (total > amount) throw new Error('分摊金额合计超出账单金额，请调整后保存。');
+    if (total < amount) throw fail('分摊金额合计不足账单金额，请补齐后保存。');
+    if (total > amount) throw fail('分摊金额合计超出账单金额，请调整后保存。');
     return Object.fromEntries(rows.map(([id, cents]) => [id, Number(cents)]));
   }
-  if (type !== 'percent') throw new Error('分摊方式无效。');
+  if (type !== 'percent') throw fail('分摊方式无效。');
   const units = memberIds.map((id) => {
-    if (!Object.hasOwn(percentages, id)) throw new Error('请填写每位参与人的比例，可明确填写 0。');
+    if (!Object.hasOwn(percentages, id)) throw fail('请填写每位参与人的比例，可明确填写 0。');
     const value = decimalUnits(percentages[id]);
-    if (value > 10000n) throw new Error('每位成员的比例应在 0–100% 之间。');
+    if (value > 10000n) throw fail('每位成员的比例应在 0–100% 之间。');
     return value;
   });
   const total = units.reduce((sum, value) => sum + value, 0n);
-  if (total <= 0n || total > 10000n) throw new Error('比例合计必须大于 0 且不超过 100%。');
+  if (total <= 0n || total > 10000n) throw fail('比例合计必须大于 0 且不超过 100%。');
   const rows = memberIds.map((id, index) => ({
     id,
     index,
@@ -132,7 +130,7 @@ export function originalShares(expense) {
     Object.entries(expense.shares).map(([id, cents]) => [id, assertCents(cents, true)]),
   );
   const allocated = [...shares.values()].reduce((sum, cents) => sum + BigInt(cents), 0n);
-  if (allocated > amount) throw new Error('分摊金额不能超过总额。');
+  if (allocated > amount) throw fail('分摊金额不能超过总额。');
   const remainder = amount - allocated;
   if (remainder > 0n) {
     shares.set(
@@ -150,9 +148,9 @@ export function refundedTotal(expense) {
 }
 export const netExpenseAmount = (expense) => grossExpenseAmount(expense) - refundedTotal(expense);
 export function previewFxPosting(expense, amountCents) {
-  if (!expense.fx) throw new Error('只有外币账单可以登记实际扣款。');
+  if (!expense.fx) throw fail('只有外币账单可以登记实际扣款。', 403);
   assertCents(amountCents, true);
-  if (expense.fxPosting?.amountCents === amountCents) throw new Error('此实际扣款金额已登记。');
+  if (expense.fxPosting?.amountCents === amountCents) throw fail('此实际扣款金额已登记。');
   const memberOrder = expense.fxPosting?.memberOrder || Object.keys(originalShares(expense)).sort();
   const posted = { ...expense, fxPosting: { amountCents, memberOrder } };
   // Existing refunds must still fit every member and item after the adjustment.
@@ -184,7 +182,7 @@ export function expensePieces(expense) {
         !Object.hasOwn(piece.shares, row.memberId) ||
         piece.shares[row.memberId] < row.amountCents
       )
-        throw new Error('退款分配超出原消费份额。');
+        throw fail('退款分配超出原消费份额。');
       piece.shares[row.memberId] -= row.amountCents;
     }
   return pieces.map((p) => ({
@@ -244,9 +242,9 @@ export function memberBalances({ members, expenses, payments }) {
   );
   function add(id, field, value) {
     const row = result.get(id);
-    if (!row) throw new Error('账本记录引用了不存在的成员。');
+    if (!row) throw fail('账本记录引用了不存在的成员。');
     const sum = row[field] + value;
-    if (!Number.isSafeInteger(sum)) throw new Error('账本合计超出支持范围。');
+    if (!Number.isSafeInteger(sum)) throw fail('账本合计超出支持范围。');
     row[field] = sum;
   }
   const active = new Set();
@@ -277,7 +275,7 @@ export function memberBalances({ members, expenses, payments }) {
       BigInt(row.repaidCents) -
       BigInt(row.receivedCents);
     if (balance > BigInt(Number.MAX_SAFE_INTEGER) || balance < -BigInt(Number.MAX_SAFE_INTEGER))
-      throw new Error('账本合计超出支持范围。');
+      throw fail('账本合计超出支持范围。');
     row.balanceCents = Number(balance);
   }
   return [...result.values()];

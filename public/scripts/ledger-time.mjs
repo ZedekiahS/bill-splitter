@@ -1,9 +1,10 @@
+import { fail } from './domain-error.mjs';
 export function timeZone(value = 'Asia/Shanghai') {
-  if (typeof value !== 'string' || value.length > 80) throw new Error('请选择有效的账本时区。');
+  if (typeof value !== 'string' || value.length > 80) throw fail('请选择有效的账本时区。');
   try {
     return new Intl.DateTimeFormat('en', { timeZone: value }).resolvedOptions().timeZone;
   } catch {
-    throw new Error('请选择有效的账本时区。');
+    throw fail('请选择有效的账本时区。');
   }
 }
 export function calendarDate(zone = 'Asia/Shanghai', at = new Date()) {

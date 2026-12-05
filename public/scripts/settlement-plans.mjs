@@ -1,8 +1,9 @@
+import { fail } from './domain-error.mjs';
 import { assertCents, expenseDebts } from './ledger-core.mjs';
 
 function sum(values) {
   const result = values.reduce((n, value) => n + BigInt(value), 0n);
-  if (result > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('账本合计超出支持范围。');
+  if (result > BigInt(Number.MAX_SAFE_INTEGER)) throw fail('账本合计超出支持范围。');
   return Number(result);
 }
 export function settlementGroups(expenses) {
@@ -29,7 +30,7 @@ export function repaymentPlan(expenses, { fromMemberId, toMemberId, amountCents 
     (row) => row.fromMemberId === fromMemberId && row.toMemberId === toMemberId,
   );
   if (!group || amountCents > group.totalCents)
-    throw new Error('还款金额不能超过这两位成员的待结金额。');
+    throw fail('还款金额不能超过这两位成员的待结金额。');
   let remaining = amountCents;
   return group.expenses.flatMap((expense) => {
     if (!remaining) return [];

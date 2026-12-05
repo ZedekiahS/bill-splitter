@@ -1,3 +1,4 @@
+import { fail } from './domain-error.mjs';
 import { expensePieces, validateDate } from './ledger-core.mjs';
 
 export const categories = {
@@ -19,23 +20,23 @@ export const projectTypes = {
 };
 export function categoryId(value) {
   if (value == null || value === '') return 'uncategorized';
-  if (!Object.hasOwn(categories, value)) throw new Error('请选择有效的消费分类。');
+  if (!Object.hasOwn(categories, value)) throw fail('请选择有效的消费分类。');
   return value;
 }
 export function projectData(payload = {}) {
   const projectType = payload.projectType || 'general';
-  if (!Object.hasOwn(projectTypes, projectType)) throw new Error('请选择有效的账本类型。');
+  if (!Object.hasOwn(projectTypes, projectType)) throw fail('请选择有效的账本类型。');
   const startDate = payload.startDate ? validateDate(payload.startDate) : null,
     endDate = payload.endDate ? validateDate(payload.endDate) : null;
-  if (startDate && endDate && endDate < startDate) throw new Error('结束日期不能早于开始日期。');
+  if (startDate && endDate && endDate < startDate) throw fail('结束日期不能早于开始日期。');
   const activityStatus = payload.activityStatus || 'ongoing';
-  if (!['ongoing', 'ended'].includes(activityStatus)) throw new Error('活动状态无效。');
+  if (!['ongoing', 'ended'].includes(activityStatus)) throw fail('活动状态无效。');
   return { projectType, startDate, endDate, activityStatus };
 }
 export function checkedSum(values) {
   const result = values.reduce((n, v) => n + BigInt(v), 0n);
   if (result > BigInt(Number.MAX_SAFE_INTEGER) || result < 0n)
-    throw new Error('统计金额超出支持范围，请缩小范围。');
+    throw fail('统计金额超出支持范围，请缩小范围。');
   return Number(result);
 }
 // Each row is one attributable consumption amount, never a repayment.
@@ -109,8 +110,8 @@ export function summarizeConsumption(
 ) {
   if (from) validateDate(from);
   if (to) validateDate(to);
-  if (from && to && from > to) throw new Error('结束日期不能早于开始日期。');
-  if (!currency) throw new Error('请选择记账币种。');
+  if (from && to && from > to) throw fail('结束日期不能早于开始日期。');
+  if (!currency) throw fail('请选择记账币种。');
   const filtered = rows.filter(
     (r) =>
       r.currency === currency &&
@@ -160,7 +161,7 @@ export function comparisonPeriods(period, today, year = today.slice(0, 4)) {
   if (period === 'year') {
     const y = String(year);
     validateDate(`${y}-01-01`);
-    if (y > today.slice(0, 4)) throw new Error('请选择当前或以前的年份。');
+    if (y > today.slice(0, 4)) throw fail('请选择当前或以前的年份。');
     const current = { from: `${y}-01-01`, to: y === today.slice(0, 4) ? today : `${y}-12-31` };
     const prior = String(Number(y) - 1).padStart(4, '0'),
       month = Number(current.to.slice(5, 7));

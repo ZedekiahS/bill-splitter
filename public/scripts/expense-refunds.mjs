@@ -1,3 +1,4 @@
+import { fail } from './domain-error.mjs';
 import { assertCents, validateDate, expensePieces } from './ledger-core.mjs';
 
 // Integer proportional allocation, bounded by each remaining consumption share.
@@ -6,7 +7,7 @@ export function allocateRefund(amountCents, capacities) {
   const entries = Object.entries(capacities).filter(([, v]) => v > 0),
     total = entries.reduce((n, [, v]) => n + BigInt(assertCents(v, true)), 0n),
     amount = BigInt(amountCents);
-  if (amount > total) throw new Error('退款金额不能超过剩余可退金额。');
+  if (amount > total) throw fail('退款金额不能超过剩余可退金额。');
   const rows = entries.map(([id, v], i) => ({
     id,
     i,
@@ -25,7 +26,7 @@ export function allocateRefund(amountCents, capacities) {
 }
 export function refundCapacity(expense, itemIndex = null) {
   if (itemIndex !== null && (!Number.isInteger(itemIndex) || !expense.items?.[itemIndex]))
-    throw new Error('请选择有效的退款项目。');
+    throw fail('请选择有效的退款项目。');
   const pieces = expensePieces(expense).filter(
       (p) => itemIndex === null || p.itemIndex === itemIndex,
     ),
@@ -35,22 +36,22 @@ export function refundCapacity(expense, itemIndex = null) {
   return { pieces, capacities };
 }
 export function refundData(expense, payload) {
-  if (expense.status !== 'active') throw new Error('这笔费用已撤销。');
-  if (payload.toMemberId !== expense.payerMemberId) throw new Error('请确认退款已退给原垫付人。');
+  if (expense.status !== 'active') throw fail('这笔费用已撤销。');
+  if (payload.toMemberId !== expense.payerMemberId) throw fail('请确认退款已退给原垫付人。');
   const date = validateDate(payload.date);
-  if (date < expense.date) throw new Error('退款日期不能早于消费日期。');
+  if (date < expense.date) throw fail('退款日期不能早于消费日期。');
   const amountCents = assertCents(payload.amountCents),
     itemIndex = payload.itemIndex ?? null,
     { pieces, capacities } = refundCapacity(expense, itemIndex);
   const benefits = payload.benefits;
   if (!benefits || typeof benefits !== 'object' || Array.isArray(benefits))
-    throw new Error('请填写退款分配。');
+    throw fail('请填写退款分配。');
   let total = 0n;
   const allocations = [];
   for (const [memberId, value] of Object.entries(benefits)) {
     const cents = assertCents(value, true);
     if (!Object.hasOwn(capacities, memberId) || cents > capacities[memberId])
-      throw new Error('退款分配超出原消费份额。');
+      throw fail('退款分配超出原消费份额。');
     total += BigInt(cents);
     if (!cents) continue;
     const part = allocateRefund(
@@ -61,9 +62,9 @@ export function refundData(expense, payload) {
       if (v)
         allocations.push({ itemIndex: pieces[Number(index)].itemIndex, memberId, amountCents: v });
   }
-  if (total !== BigInt(amountCents)) throw new Error('退款分配合计必须等于退款金额。');
+  if (total !== BigInt(amountCents)) throw fail('退款分配合计必须等于退款金额。');
   if (typeof payload.note !== 'string' || payload.note.length > 300)
-    throw new Error('退款备注不能超过 300 个字。');
+    throw fail('退款备注不能超过 300 个字。');
   return {
     amountCents,
     date,

@@ -1,3 +1,4 @@
+import { DomainError } from '../public/scripts/domain-error.mjs';
 import {
   randomBytes,
   randomUUID,
@@ -9,10 +10,10 @@ import { promisify } from 'node:util';
 import { transaction } from './database.mjs';
 const scrypt = promisify(scryptCallback);
 export const hash = (value) => createHash('sha256').update(value).digest('hex');
-export class HttpError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.statusCode = status;
+export class HttpError extends DomainError {
+  constructor(status, message, code) {
+    super(message, status, code);
+    this.name = 'HttpError';
   }
 }
 const fail = (message, status = 400) => {
