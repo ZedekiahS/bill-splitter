@@ -46,7 +46,10 @@ export async function matches(value, encoded) {
   return timingSafeEqual(actual, Buffer.from(key, 'hex'));
 }
 const dummySalt = '00000000000000000000000000000000';
-export function authService(pool, { secure = false, registration = true } = {}) {
+export function authService(
+  pool,
+  { secure = false, registration = true, registerLimit = 10 } = {},
+) {
   const issued = new WeakMap();
   const cookieName = secure ? '__Host-bs_session' : 'bs_session';
   const cookie = (value, age) =>
@@ -159,7 +162,7 @@ export function authService(pool, { secure = false, registration = true } = {}) 
     },
     async register(request, reply) {
       if (!registration) fail('暂未开放注册。', 403);
-      await limit('register:' + request.ip, 10);
+      await limit('register:' + request.ip, registerLimit);
       const body = request.body || {},
         address = email(body.email),
         secret = password(body.password);

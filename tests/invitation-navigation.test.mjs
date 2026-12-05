@@ -19,6 +19,7 @@ import { tripSummary, tripPanelMarkup, shareTripCard } from '../public/scripts/t
 import { expenseCurrencies } from '../public/scripts/exchange-rate.mjs';
 import { discussionMarkup, mountDiscussion } from '../public/scripts/expense-discussion.mjs';
 import { commentCount } from '../public/scripts/expense-comments.mjs';
+import { csvImportFile } from '../public/scripts/csv-import-view.mjs';
 import { publicUrl, installReceiptLoader } from '../public/scripts/api-config.mjs';
 import { createStateStore } from '../public/scripts/ledger-domain.mjs';
 import { paymentSubmission } from '../public/scripts/payment-submission.mjs';
@@ -50,6 +51,7 @@ function fixture(status) {
     discussionMarkup,
     mountDiscussion,
     commentCount,
+    csvImportFile,
     paymentCodeSlot,
     publicUrl,
     installReceiptLoader,

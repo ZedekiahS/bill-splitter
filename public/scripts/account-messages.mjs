@@ -242,4 +242,28 @@ export default {
   '只有评论者或账本管理员可以删除评论。':
     'Only the author or the ledger admin can delete a comment.',
   '不支持这个表情。': 'This reaction is not supported.',
+  '选择完整 ZIP、JSON 账本或 CSV 表格': 'Choose a full ZIP, a JSON ledger or a CSV sheet',
+  '含附件的账本请选择完整 ZIP。也可以导入 Splitwise 导出的 CSV，或包含日期、标题、金额、付款人、参与人列的表格。':
+    'Choose the full ZIP for ledgers with attachments. You can also import a Splitwise CSV export, or a sheet with date, title, amount, payer and participants columns.',
+  导入的账本: 'Imported ledger',
+  'Splitwise 导出': 'Splitwise export',
+  通用表格: 'Simple sheet',
+  '识别为：{format}': 'Detected: {format}',
+  '{count}笔转账记录会作为“转账”账单导入，只用来抵消欠款。':
+    '{count} transfers will be imported as "transfer" expenses that only offset balances.',
+  '{count}笔账单无法还原原始分摊，已按各自余额拆成等额部分，总余额不变。':
+    '{count} expenses could not be split exactly as before, so they were rebuilt from each member’s balance; totals are unchanged.',
+  '{count}行未导入': '{count} rows not imported',
+  '第{line}行：{reason}': 'Row {line}: {reason}',
+  日期或金额无法识别: 'date or amount not recognized',
+  各成员金额合计不为零: 'member amounts do not add up to zero',
+  '日期、金额或付款人无法识别': 'date, amount or payer not recognized',
+  '币种 {currency} 与账本币种不同': 'currency {currency} differs from the ledger currency',
+  'CSV 文件不能超过 5 MB。': 'CSV files can be at most 5 MB.',
+  'CSV 里没有找到账单。': 'No expenses were found in the CSV.',
+  'CSV 里没有可导入的账单。': 'The CSV has no expenses that can be imported.',
+  '无法识别这个 CSV。请使用 Splitwise 导出的文件，或包含日期、标题、金额、付款人列的表格。':
+    'This CSV was not recognized. Use a Splitwise export, or a sheet with date, title, amount and payer columns.',
+  'CSV 最多导入 5000 行。': 'A CSV can have at most 5000 rows.',
+  'CSV 成员数量无效。': 'The CSV member columns are not valid.',
 };

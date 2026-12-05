@@ -249,3 +249,29 @@ test('members comment on and react to an expense', async ({ page }) => {
   await dialog.getByRole('button', { name: '完成' }).click();
   await expect(page.locator('.expense-row').first()).not.toContainText('💬');
 });
+
+test('a Splitwise CSV export imports as a new ledger', async ({ page }) => {
+  await register(page, 'Importer');
+  await page.getByRole('button', { name: '导入账本' }).first().click();
+  const form = page.locator('#import-form');
+  await form.locator('[name=file]').setInputFiles({
+    name: 'Lisbon.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      [
+        'Date,Description,Category,Cost,Currency,Ana,Ben',
+        '2026-05-01,Dinner,Dining out,80.00,EUR,40.00,-40.00',
+        '2026-05-02,Ben paid Ana,Payment,10.00,EUR,-10.00,10.00',
+        '2026-05-03,Total balance,,,EUR,30.00,-30.00',
+      ].join('\n'),
+    ),
+  });
+  await expect(form).toContainText('Splitwise 导出');
+  await expect(form).toContainText('1笔转账记录');
+  await expect(form.locator('[name=title]')).toHaveValue('Lisbon');
+  await form.locator('[name=memberId]').selectOption({ label: 'Ana' });
+  await form.getByRole('button', { name: '导入为新账本' }).click();
+  await expect(page.locator('#ledger-picker')).toContainText('Lisbon');
+  await page.goto('/app.html#expenses');
+  await expect(page.getByText('转账：Ben paid Ana')).toBeVisible();
+});

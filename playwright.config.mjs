@@ -39,6 +39,8 @@ export default defineConfig({
       NODE_ENV: 'development',
       PUBLIC_ORIGINS: `http://127.0.0.1:${port}`,
       MAIL_TRANSPORT: 'log',
+      // Every browser test signs up a fresh account from 127.0.0.1.
+      REGISTER_LIMIT_PER_IP: '200',
       LOG_LEVEL: 'warn',
     },
   },

@@ -225,6 +225,17 @@ See [budget reload consistency and feedback](docs/review/budget-reload-context-2
   financial records, history and attachment files. The current owner can archive a ledger
   as read-only and restore it later; archiving never cancels outstanding debt.
   See [the versioned export format](docs/ledger-export-format.md).
+- Trip ledgers show a trip panel (day X of N, today's spend, daily average, a per-day
+  bar strip), can default new expenses to a foreign currency, end the trip straight
+  into settle-up, and share a PNG summary card.
+- Members can comment on an expense and add one of six emoji reactions. Authors and
+  the owner can delete comments; archived ledgers are read-only. Export/import keeps them.
+- Import accepts a Splitwise group CSV export or a simple sheet with date, title,
+  amount, payer and (optional) participants columns. The CSV is turned into a ledger
+  backup in the browser and goes through the same preview and checks as a JSON
+  import. Splitwise rows with several people ahead are rebuilt from each member's
+  net amount, so balances match even when the original split cannot be recovered;
+  Splitwise payments become "转账" expenses that only offset balances.
 
 Amounts use integer cents. Percentage inputs support two decimal places;
 unassigned percentages are covered by the payer and rounding preserves the

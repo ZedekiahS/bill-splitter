@@ -26,6 +26,7 @@ import {
 import { refundCapacity, allocateRefund } from '../public/scripts/expense-refunds.mjs';
 import { batchPaymentUI } from './payment-ui-helper.mjs';
 import { JSDOM } from 'jsdom';
+import { readCsvLedger, csvBackup } from '../public/scripts/csv-import.mjs';
 import { openRefundEditor } from '../public/scripts/refund-entry.mjs';
 import { mountConsumption } from '../public/scripts/consumption-view.mjs';
 
@@ -3568,4 +3569,37 @@ test('expense comments and reactions: members discuss a bill, authors delete, ex
   // Archived ledgers are read-only for discussion too.
   await command(alice, id, 'setLedgerStatus', ['archived']);
   assert.equal(await status(bob, 'addComment', [expenseId, '还有问题']), 400);
+});
+
+test('a Splitwise CSV becomes a new ledger through the normal import checks', async () => {
+  const splitwiseCsv = [
+    'Date,Description,Category,Cost,Currency,Alice,Bob,Chen',
+    '2026-03-01,"Dinner, downtown",Dining out,90.00,USD,60.00,-30.00,-30.00',
+    '2026-03-02,Hotel,Hotel,200.00,USD,-100.00,150.00,-50.00',
+    '2026-03-03,Taxi,Taxi,30.00,USD,20.00,10.00,-30.00',
+    '2026-03-04,Bob paid Alice,Payment,25.00,USD,-25.00,25.00,0.00',
+    '2026-03-07,Total balance,,,USD,-45.00,105.00,-110.00',
+  ].join('\n');
+  const backup = csvBackup(readCsvLedger(splitwiseCsv), { title: 'Trip CSV' });
+  const preview = await good(alice, 'POST', '/api/ledger-import/preview', {
+    format: 'json',
+    content: JSON.stringify(backup),
+  });
+  assert.equal(preview.expenseCount, 5);
+  assert.deepEqual(
+    preview.members.map((m) => m.name),
+    ['Alice', 'Bob', 'Chen'],
+  );
+  const imported = await good(alice, 'POST', '/api/ledger-import', {
+    format: 'json',
+    content: JSON.stringify(backup),
+    memberId: preview.members[0].id,
+  });
+  const view = await snapshot(alice, imported);
+  assert.equal(view.ledger.currency, 'USD');
+  const names = Object.fromEntries(view.members.map((m) => [m.id, m.name]));
+  const balances = Object.fromEntries(
+    memberBalances(view).map((m) => [names[m.memberId], m.balanceCents]),
+  );
+  assert.deepEqual(balances, { Alice: -4500, Bob: 15500, Chen: -11000 });
 });

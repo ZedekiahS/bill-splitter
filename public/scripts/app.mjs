@@ -62,6 +62,7 @@ import { netOffersMarkup, netJournalMarkup, openNetSettlement } from './net-sett
 import { tripSummary, tripPanelMarkup, shareTripCard } from './trip-mode.mjs';
 import { discussionMarkup, mountDiscussion } from './expense-discussion.mjs';
 import { commentCount } from './expense-comments.mjs';
+import { csvImportFile } from './csv-import-view.mjs';
 import { expenseCurrencies } from './exchange-rate.mjs';
 import { bindExpenseSearch, filterExpenses } from './expense-search.mjs';
 import { createAutoSync } from './auto-sync.mjs';
@@ -2092,7 +2093,7 @@ function importDialog() {
   let payload = null;
   openDialog(
     t('导入账本'),
-    `<form id="import-form"><label class="form-field"><span class="field-label">${t('选择完整 ZIP 或 JSON 账本')}</span><input class="form-input" type="file" name="file" accept=".zip,.json" required></label><p class="form-hint">${t('含附件的账本请选择完整 ZIP。')}</p><div id="import-review"></div>${errorSlot()}<div class="form-actions"><button type="submit" class="button primary" disabled>${t('导入为新账本')}</button></div></form>`,
+    `<form id="import-form"><label class="form-field"><span class="field-label">${t('选择完整 ZIP、JSON 账本或 CSV 表格')}</span><input class="form-input" type="file" name="file" accept=".zip,.json,.csv,text/csv" required></label><p class="form-hint">${t('含附件的账本请选择完整 ZIP。也可以导入 Splitwise 导出的 CSV，或包含日期、标题、金额、付款人、参与人列的表格。')}</p><div id="import-review"></div>${errorSlot()}<div class="form-actions"><button type="submit" class="button primary" disabled>${t('导入为新账本')}</button></div></form>`,
   );
   const form = $('#import-form'),
     submit = form.querySelector('[type="submit"]');
@@ -2108,12 +2109,14 @@ function importDialog() {
       if (!file) return;
       form.elements.file.disabled = true;
       $('#import-review').textContent = t('正在读取备份…');
-      const preview = await uploadBackup(file);
+      const csv =
+        /\.csv$/i.test(file.name) || file.type === 'text/csv' ? await csvImportFile(file) : null;
+      const preview = await uploadBackup(csv?.file || file);
       if (request !== selection || !form.isConnected) return;
       payload = { token: preview.token };
       const importMoney = (cents) => formatMoney(cents, preview.currency);
       $('#import-review').innerHTML =
-        `<p>${t('{count}笔账单', { count: preview.expenseCount })} · ${t('{count}份附件', { count: preview.attachmentCount })} · ${escape(preview.currency)}</p><dl class="member-totals import-summary"><div><dt>${t('账目日期')}</dt><dd>${preview.from ? escape(preview.from) + ' – ' + escape(preview.to) : t('暂无账单')}</dd></div><div><dt>${t('有效支出')}</dt><dd>${importMoney(preview.totalCents)}</dd></div><div><dt>${t('未结清总额')}</dt><dd>${importMoney(preview.outstandingCents)}</dd></div></dl><details><summary>${t('核对成员余额')}</summary>${preview.members.map((m) => `<div class="settlement-line"><strong>${escape(m.name)}</strong><span>${t('待收')} ${importMoney(m.receivableCents)} · ${t('待付')} ${importMoney(m.payableCents)}</span></div>`).join('')}</details><label class="form-field"><span class="field-label">${t('账本名称')}</span><input class="form-input" name="title" value="${escape(preview.title)}" required maxlength="120"></label><label class="form-field"><span class="field-label">${t('哪位成员是你？')}</span><select class="form-select" name="memberId" required><option value="">${t('请选择')}</option>${preview.members.map((m) => `<option value="${escape(m.id)}">${escape(m.name)}</option>`).join('')}</select></label><p class="form-hint">${t('建立独立账本，保留原账目；其他成员需重新邀请认领，不会覆盖现有账本。')}</p>`;
+        `<p>${t('{count}笔账单', { count: preview.expenseCount })} · ${t('{count}份附件', { count: preview.attachmentCount })} · ${escape(preview.currency)}</p><dl class="member-totals import-summary"><div><dt>${t('账目日期')}</dt><dd>${preview.from ? escape(preview.from) + ' – ' + escape(preview.to) : t('暂无账单')}</dd></div><div><dt>${t('有效支出')}</dt><dd>${importMoney(preview.totalCents)}</dd></div><div><dt>${t('未结清总额')}</dt><dd>${importMoney(preview.outstandingCents)}</dd></div></dl><details><summary>${t('核对成员余额')}</summary>${preview.members.map((m) => `<div class="settlement-line"><strong>${escape(m.name)}</strong><span>${t('待收')} ${importMoney(m.receivableCents)} · ${t('待付')} ${importMoney(m.payableCents)}</span></div>`).join('')}</details><label class="form-field"><span class="field-label">${t('账本名称')}</span><input class="form-input" name="title" value="${escape(preview.title)}" required maxlength="120"></label><label class="form-field"><span class="field-label">${t('哪位成员是你？')}</span><select class="form-select" name="memberId" required><option value="">${t('请选择')}</option>${preview.members.map((m) => `<option value="${escape(m.id)}">${escape(m.name)}</option>`).join('')}</select></label><p class="form-hint">${t('建立独立账本，保留原账目；其他成员需重新邀请认领，不会覆盖现有账本。')}</p>${csv ? csv.notes(escape) : ''}`;
       submit.disabled = false;
     } catch (error) {
       if (request === selection && form.isConnected) {

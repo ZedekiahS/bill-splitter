@@ -31,6 +31,8 @@ const app = await buildApp({
     .split(',')
     .map((s) => s.trim()),
   registration: process.env.ALLOW_REGISTRATION !== 'false',
+  // Sign-ups per IP address per 15 minutes; raised only for local browser tests.
+  registerLimit: Number(process.env.REGISTER_LIMIT_PER_IP) || 10,
   trustProxy: process.env.TRUST_PROXY || false,
   mailer: createMailer(process.env),
   receiptStorage: createReceiptStorage(process.env),

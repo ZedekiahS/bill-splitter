@@ -27,6 +27,7 @@ export async function buildApp({
   origins,
   production = false,
   registration = true,
+  registerLimit = 10,
   trustProxy = false,
   logger = false,
   mailer = { enabled: false, async send() {} },
@@ -66,7 +67,7 @@ export async function buildApp({
     encodings: ['br', 'gzip'],
     brotliOptions: { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } },
   });
-  const auth = authService(pool, { secure: production, registration }),
+  const auth = authService(pool, { secure: production, registration, registerLimit }),
     ledgers = ledgerService(pool, { receiptStorage });
   const account = accountService(pool, {
     auth,

@@ -26,6 +26,8 @@ const ASSETS = [
   '/scripts/budget-messages.mjs',
   '/scripts/budget-view.mjs',
   '/scripts/consumption-view.mjs',
+  '/scripts/csv-import-view.mjs',
+  '/scripts/csv-import.mjs',
   '/scripts/dialog-lifecycle.mjs',
   '/scripts/domain-error.mjs',
   '/scripts/entry-context.mjs',
