@@ -10,6 +10,8 @@ export function receiptUrl(file) {
     /^\/api\/ledgers\/[a-f0-9-]+\/receipts\/[a-f0-9-]+$/.test(file.url)
   )
     return file.url;
+  // Private receipts fetched with a bearer token in the app shell (api-config.mjs).
+  if (typeof file.url === 'string' && /^blob:/.test(file.url)) return file.url;
   if (
     typeof file.dataUrl === 'string' &&
     /^data:(image\/(jpeg|png|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/.test(file.dataUrl)

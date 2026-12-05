@@ -1,5 +1,8 @@
-// Same-origin session cookies. No account ID or credential is accepted from UI payloads.
+// Same-origin session cookies on the web, bearer tokens in an app shell (see
+// api-config.mjs). No account ID or credential is accepted from UI payloads.
 import { randomId } from './random-id.mjs';
+import { apiFetch, setSessionToken } from './api-config.mjs';
+export { apiFetch };
 const pending = new Map();
 export async function apiRequest(path, { method = 'GET', body, idempotencyKey } = {}) {
   const content = body === undefined ? undefined : JSON.stringify(body),
@@ -13,11 +16,10 @@ export async function apiRequest(path, { method = 'GET', body, idempotencyKey } 
   }
   let response;
   try {
-    response = await fetch(path, {
+    response = await apiFetch(path, {
       method,
       headers,
       body: content,
-      credentials: 'same-origin',
       cache: 'no-store',
       ...(method === 'GET' ? { signal: AbortSignal.timeout(15000) } : {}),
     });
@@ -39,6 +41,10 @@ export async function apiRequest(path, { method = 'GET', body, idempotencyKey } 
     error.code = result.error?.code;
     throw error;
   }
+  if (typeof result?.sessionToken === 'string') {
+    setSessionToken(result.sessionToken);
+    delete result.sessionToken;
+  }
   return Object.hasOwn(result, 'result') ? result.result : result;
 }
 export const currentSession = () => apiRequest('/api/auth/me');
@@ -46,11 +52,10 @@ export async function uploadBackup(file) {
   let response;
   const format = file.name.toLowerCase().endsWith('.zip') ? 'zip' : 'json';
   try {
-    response = await fetch(`/api/ledger-import/upload?format=${format}`, {
+    response = await apiFetch(`/api/ledger-import/upload?format=${format}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream', 'X-Bill-Splitter': '1' },
       body: file,
-      credentials: 'same-origin',
       cache: 'no-store',
     });
   } catch {
@@ -65,7 +70,13 @@ export async function uploadBackup(file) {
   if (!response.ok) throw new Error(result.error?.message || '备份未能读取，请重新选择文件再试。');
   return result;
 }
-export const signOut = () => apiRequest('/api/auth/logout', { method: 'POST', body: {} });
+export async function signOut() {
+  try {
+    return await apiRequest('/api/auth/logout', { method: 'POST', body: {} });
+  } finally {
+    setSessionToken('');
+  }
+}
 export function createApiStore(user) {
   const post = (path, body) => apiRequest(path, { method: 'POST', body });
   const store = {

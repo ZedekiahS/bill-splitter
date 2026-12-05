@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { createAccountSettings } from '../public/scripts/account-settings.mjs';
+import { publicUrl, installReceiptLoader } from '../public/scripts/api-config.mjs';
 import { createStateStore } from '../public/scripts/ledger-domain.mjs';
 import { paymentSubmission } from '../public/scripts/payment-submission.mjs';
 import {
@@ -31,6 +32,9 @@ function fixture(status) {
   const location = new URL('http://localhost/app.html?invite=token');
   const context = vm.createContext({
     createAccountSettings,
+    publicUrl,
+    installReceiptLoader,
+    apiFetch: (...args) => fetch(...args),
     createDialogLifecycle,
     refundMessages,
     expenseDebts,

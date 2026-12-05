@@ -162,3 +162,24 @@ them. Upload tokens are memory-local: with multiple instances, route upload and
 commit to the same instance; restarting it requires reselecting the file. A lost
 successful commit response is recoverable using the same idempotency key even
 when its staged files have been removed.
+
+## Mobile app shell (Capacitor)
+
+The server can serve a packaged app (Capacitor, or any WebView shell) that bundles
+`public/` and calls the hosted API.
+
+1. On the server, set `APP_ORIGINS` to the shell's origins, for example
+   `APP_ORIGINS=capacitor://localhost,https://localhost` (iOS and Android defaults).
+   Those origins get CORS responses without credentials; they authenticate with a
+   bearer session token instead of the cookie. Browser pages keep using the cookie.
+2. In the bundled `app.html` and `index.html`, add
+   `<meta name="bill-splitter-api-base" content="https://your-domain">` and
+   `<meta name="bill-splitter-public-base" content="https://your-domain">`.
+   The first sends API calls to the server; the second keeps invitation and
+   statement links pointing at the website rather than the app's local origin.
+3. Allow the API host in the shell's Content-Security-Policy `connect-src`.
+
+In the shell, the session token is kept in `localStorage`; private receipt images
+and downloads are fetched with the token and shown through `blob:` URLs. Opening
+invitation links directly in the app (Universal Links / App Links) is a separate
+store-configuration step.

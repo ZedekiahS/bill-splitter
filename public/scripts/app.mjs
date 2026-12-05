@@ -8,7 +8,15 @@ import { categories, projectTypes, consumptionRows, checkedSum } from './expense
 import { mountConsumption } from './consumption-view.mjs';
 import analyticsMessages from './analytics-messages.mjs';
 import { calendarDate } from './ledger-time.mjs';
-import { currentSession, createApiStore, signOut, apiRequest, uploadBackup } from './api-store.mjs';
+import {
+  currentSession,
+  createApiStore,
+  signOut,
+  apiRequest,
+  apiFetch,
+  uploadBackup,
+} from './api-store.mjs';
+import { publicUrl, installReceiptLoader } from './api-config.mjs';
 import { paymentSubmission, pendingBatchPayments } from './payment-submission.mjs';
 import accountMessages from './account-messages.mjs';
 import { createAccountSettings } from './account-settings.mjs';
@@ -173,6 +181,7 @@ const newExpenseButton = () =>
     : `<button class="button primary" data-action="new-expense">${icon('plus')}${t('记一笔')}</button>`;
 
 async function start() {
+  installReceiptLoader();
   $('.brand').href = demo ? 'app.html?demo=1' : 'app.html';
   const accountButton = document.createElement('button');
   accountButton.className = 'icon-button';
@@ -1773,7 +1782,7 @@ function confirmAction(
 async function invitationDialog(memberId) {
   try {
     const token = await state.store.createInvite(state.snapshot.ledger.id, memberId),
-      url = new URL('app.html', location.href);
+      url = demo ? new URL('app.html', location.href) : publicUrl('app.html');
     url.search = '';
     if (demo) url.searchParams.set('demo', '1');
     url.searchParams.set('invite', token);
@@ -2066,8 +2075,7 @@ function ledgerOptions() {
         try {
           let blob, fileName;
           if (button.dataset.exportFormat === 'zip') {
-            const response = await fetch(`/api/ledgers/${encodeURIComponent(id)}/export`, {
-              credentials: 'same-origin',
+            const response = await apiFetch(`/api/ledgers/${encodeURIComponent(id)}/export`, {
               cache: 'no-store',
             });
             if (!response.ok) {

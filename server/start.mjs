@@ -26,6 +26,7 @@ const app = await buildApp({
   registration: process.env.ALLOW_REGISTRATION !== 'false',
   trustProxy: process.env.TRUST_PROXY || false,
   mailer: createMailer(process.env),
+  appOrigins: (process.env.APP_ORIGINS || '').split(',').map((s) => s.trim()),
   publicBase: process.env.PUBLIC_BASE_URL || undefined,
 });
 await app.listen({ port, host: process.env.HOST || '127.0.0.1' });

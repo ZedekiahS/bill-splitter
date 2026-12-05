@@ -1,3 +1,4 @@
+import { publicUrl } from './api-config.mjs';
 import { apiRequest } from './api-store.mjs';
 import { getLanguage, registerMessages, t, translateError } from './i18n.mjs';
 import messages from './statement-messages.mjs';
@@ -34,7 +35,7 @@ export function mountStatementLinks(anchor, ledgerId, members, selectedId) {
     try {
       if (action === 'create') {
         const created = await apiRequest(route, { method: 'POST', body: {} });
-        const url = new URL('statement.html', location.href);
+        const url = publicUrl('statement.html');
         url.hash = created.token;
         address.value = url.href;
         link = created.link;

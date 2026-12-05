@@ -25,6 +25,7 @@ export async function buildApp({
   trustProxy = false,
   logger = false,
   mailer = { enabled: false, async send() {} },
+  appOrigins = [],
   publicBase = origins[0],
 }) {
   const allowed = new Set(origins);
@@ -33,6 +34,12 @@ export async function buildApp({
     (production && [...allowed].some((origin) => !origin.startsWith('https://')))
   )
     throw new Error('Production requires explicit HTTPS PUBLIC_ORIGINS.');
+  // Origins of packaged app shells (for example capacitor://localhost). They may
+  // call the API cross-origin with a bearer session token, never with cookies.
+  const appAllowed = new Set(appOrigins.filter(Boolean));
+  for (const origin of appAllowed)
+    if (!/^[a-z][a-z0-9+.-]*:\/\/[^\s/]+$/i.test(origin) || allowed.has(origin))
+      throw new Error(`Invalid APP_ORIGINS entry: ${origin}`);
   const app = Fastify({
     logger: logger ? loggerOptions(logger === true ? {} : logger) : false,
     logController: new RequestLogController(),
@@ -94,9 +101,34 @@ export async function buildApp({
     if (production) reply.header('Strict-Transport-Security', 'max-age=31536000');
     const pathname = request.url.split('?')[0];
     if (pathname.startsWith('/api/')) {
-      reply.header('Cache-Control', 'no-store').header('Vary', 'Cookie');
+      const origin = request.headers.origin,
+        appOrigin = appAllowed.has(origin);
+      reply.header('Cache-Control', 'no-store').header('Vary', 'Cookie, Authorization, Origin');
+      if (appOrigin)
+        reply
+          .header('Access-Control-Allow-Origin', origin)
+          .header('Access-Control-Expose-Headers', 'Content-Disposition');
+      if (request.method === 'OPTIONS') {
+        if (!appOrigin) throw new HttpError(403, '请求来源无效，请重新打开应用。');
+        reply
+          .header('Access-Control-Allow-Methods', 'GET, POST')
+          .header(
+            'Access-Control-Allow-Headers',
+            'Authorization, Content-Type, Idempotency-Key, X-Bill-Splitter, X-Bill-Splitter-Session',
+          )
+          .header('Access-Control-Max-Age', '600')
+          .code(204)
+          .send();
+        return reply;
+      }
+      // A bearer token is never sent automatically by a browser, so it cannot be
+      // used for cross-site request forgery; cookies still require a known origin.
+      const tokenRequest =
+        Boolean(auth.bearer(request)) || request.headers['x-bill-splitter-session'] === 'token';
       if (!['GET', 'HEAD'].includes(request.method)) {
-        if (!allowed.has(request.headers.origin) || request.headers['x-bill-splitter'] !== '1')
+        const knownOrigin =
+          allowed.has(origin) || (tokenRequest && (appOrigin || origin === undefined));
+        if (!knownOrigin || request.headers['x-bill-splitter'] !== '1')
           throw new HttpError(403, '请求来源无效，请重新打开应用。');
         const uploading = pathname === '/api/ledger-import/upload';
         if (

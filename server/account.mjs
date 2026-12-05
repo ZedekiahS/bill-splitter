@@ -80,9 +80,9 @@ export function accountService(pool, { auth, ledgers, mailer, publicBase }) {
         );
         // Every other device signs in again; this one continues with a fresh session.
         await client.query('DELETE FROM bs_sessions WHERE user_id=$1', [user.uid]);
-        await auth.session(client, user.uid, reply);
+        await auth.session(client, user.uid, reply, request);
       });
-      return { ok: true };
+      return auth.withToken(reply, { ok: true });
     },
 
     async signOutEverywhere(request, reply) {
