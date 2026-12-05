@@ -1,5 +1,6 @@
 import { fail } from './domain-error.mjs';
 import { expensePieces, validateDate } from './ledger-core.mjs';
+import { expenseCurrencies } from './exchange-rate.mjs';
 
 export const categories = {
   uncategorized: '未分类',
@@ -31,7 +32,10 @@ export function projectData(payload = {}) {
   if (startDate && endDate && endDate < startDate) throw fail('结束日期不能早于开始日期。');
   const activityStatus = payload.activityStatus || 'ongoing';
   if (!['ongoing', 'ended'].includes(activityStatus)) throw fail('活动状态无效。');
-  return { projectType, startDate, endDate, activityStatus };
+  const tripCurrency = payload.tripCurrency || null;
+  if (tripCurrency && !expenseCurrencies.includes(tripCurrency))
+    throw fail('请选择有效的默认币种。');
+  return { projectType, startDate, endDate, activityStatus, tripCurrency };
 }
 export function checkedSum(values) {
   const result = values.reduce((n, v) => n + BigInt(v), 0n);

@@ -32,6 +32,7 @@ export function mountExpenseFx({
   templateMode,
   recovered,
   changed,
+  defaultCurrency = null,
   lookup = lookupExchangeRate,
 }) {
   const ledgerInput = form.elements.amount,
@@ -84,7 +85,9 @@ export function mountExpenseFx({
   let previousAmount = recovered?.previousAmount ?? ledgerInput.value;
   let selectedCurrency = expenseCurrencies.includes(recovered?.currency)
     ? recovered.currency
-    : ledgerCurrency;
+    : !recovered && expenseCurrencies.includes(defaultCurrency)
+      ? defaultCurrency
+      : ledgerCurrency;
   const active = () => selectedCurrency !== ledgerCurrency;
   function displayStatus() {
     status.textContent = rateDate && rate.value ? rateLabel({ source, rateDate }) : '';

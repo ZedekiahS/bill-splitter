@@ -78,6 +78,7 @@ const ASSETS = [
   '/scripts/statement-links.mjs',
   '/scripts/statement-messages.mjs',
   '/scripts/suggested-transfers.mjs',
+  '/scripts/trip-mode.mjs',
   /* assets:end */
 ];
 const READABLE_API = [

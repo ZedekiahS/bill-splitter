@@ -1214,6 +1214,8 @@ export function openExpenseEditor(context, options = {}) {
     editing,
     templateMode,
     recovered: recovered?.fxDraft,
+    // Trip ledgers can default new bills to the destination currency.
+    defaultCurrency: !editing && !recovered && !initial.amountCents ? s.ledger.tripCurrency : null,
     changed: () => {
       preview();
       saveDraft();

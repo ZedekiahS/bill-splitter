@@ -195,3 +195,37 @@ test('a member without an account reports a payment through the statement link',
   await owner.reload();
   await expect(owner.getByText(/通过结算链接说已转给/)).toHaveCount(0);
 });
+
+test('a trip ledger shows trip mode, defaults to the trip currency and ends into settle-up', async ({
+  page,
+}) => {
+  await register(page, 'Traveler');
+  await page.getByRole('button', { name: '新建账本' }).first().click();
+  await page.fill('#ledger-form [name=title]', 'Tokyo 5 days');
+  await page.selectOption('#ledger-form [name=projectType]', 'trip');
+  await page.selectOption('#ledger-form [name=tripCurrency]', 'USD');
+  await page.click('#ledger-form [type=submit]');
+  await expect(page.locator('#ledger-picker')).toContainText('Tokyo 5 days');
+  await addMember(page, '小林');
+  await page.click('[data-action="new-expense"] >> visible=true');
+  const form = page.locator('#expense-form');
+  await expect(form.locator('[name=fxCurrency]')).toHaveValue('USD');
+  await form.locator('[name=fxCurrency]').selectOption('CNY');
+  await form.locator('[name=amount]').fill('120');
+  await form.locator('[name=title]').fill('拉面');
+  await form.getByRole('button', { name: '保存账单' }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await page.goto('/app.html#overview');
+  const panel = page.locator('.trip-panel');
+  await expect(panel).toContainText('旅行模式');
+  await expect(panel).toContainText('¥120.00');
+  const download = page.waitForEvent('download');
+  await panel.getByRole('button', { name: '分享旅行小结' }).click();
+  // Headless Chromium drops non-ASCII download names, so this ledger uses an ASCII title.
+  expect((await download).suggestedFilename()).toBe('Tokyo 5 days.png');
+  await panel.getByRole('button', { name: '结束旅行并结算' }).click();
+  await page.locator('#trip-end-form').getByRole('button', { name: '结束旅行' }).click();
+  await expect(page).toHaveURL(/#settlements/);
+  await page.goto('/app.html#overview');
+  await expect(page.locator('.trip-panel')).toContainText('旅行已结束');
+});

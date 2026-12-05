@@ -3954,3 +3954,39 @@ dialog.wide-dialog.personal-entry-dialog {
 .statement-reply {
   margin: 4px 0;
 }
+
+.trip-panel .trip-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 8px 0 12px;
+}
+.trip-panel .trip-stats dt {
+  color: var(--muted, #6b6b63);
+  font-size: 0.85rem;
+}
+.trip-panel .trip-stats dd {
+  margin: 2px 0 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.trip-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 56px;
+  margin-bottom: 10px;
+}
+.trip-bar {
+  flex: 1 1 0;
+  min-width: 3px;
+  height: max(2px, var(--h));
+  border-radius: 3px 3px 0 0;
+  background: var(--accent, #1f3a34);
+  opacity: 0.8;
+}
+.trip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

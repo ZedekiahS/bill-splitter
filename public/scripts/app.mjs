@@ -59,6 +59,8 @@ import { openMembershipChange, showDepartedStatements } from './membership-view.
 import { mountStatementLinks } from './statement-links.mjs';
 import { suggestedTransfersMarkup } from './suggested-transfers.mjs';
 import { netOffersMarkup, netJournalMarkup, openNetSettlement } from './net-settlement-view.mjs';
+import { tripSummary, tripPanelMarkup, shareTripCard } from './trip-mode.mjs';
+import { expenseCurrencies } from './exchange-rate.mjs';
 import { bindExpenseSearch, filterExpenses } from './expense-search.mjs';
 import { createAutoSync } from './auto-sync.mjs';
 import { createDraftStore, draftScope, draftKey, tabExpenseAttempt } from './expense-drafts.mjs';
@@ -646,7 +648,13 @@ function projectFields(ledger = {}) {
     )
     .join(
       '',
-    )}</select></label><div class="form-grid"><label class="form-field"><span class="field-label">${t('活动开始（选填）')}</span><input class="form-input" type="date" name="startDate" value="${escape(ledger.startDate || '')}"></label><label class="form-field"><span class="field-label">${t('活动结束（选填）')}</span><input class="form-input" type="date" name="endDate" value="${escape(ledger.endDate || '')}"></label></div>`;
+    )}</select></label><div class="form-grid"><label class="form-field"><span class="field-label">${t('活动开始（选填）')}</span><input class="form-input" type="date" name="startDate" value="${escape(ledger.startDate || '')}"></label><label class="form-field"><span class="field-label">${t('活动结束（选填）')}</span><input class="form-input" type="date" name="endDate" value="${escape(ledger.endDate || '')}"></label></div><label class="form-field"><span class="field-label">${t('默认外币（选填，适合出境旅行）')}</span><select class="form-select" name="tripCurrency"><option value="">${t('不使用')}</option>${expenseCurrencies
+    .filter((code) => code !== ledger.currency)
+    .map(
+      (code) =>
+        `<option value="${code}" ${code === ledger.tripCurrency ? 'selected' : ''}>${code}</option>`,
+    )
+    .join('')}</select></label>`;
 }
 function projectSettings() {
   const ledger = state.snapshot.ledger;
@@ -661,6 +669,31 @@ function projectSettings() {
         expectedVersion: ledger.projectVersion || 1,
       });
       await finishSave(t('账本设置已保存。'));
+    }),
+  );
+}
+function endTrip() {
+  const ledger = state.snapshot.ledger;
+  openDialog(
+    t('结束旅行并结算'),
+    `<form id="trip-end-form"><p>${t('结束后仍可补记账单和还款。接下来会打开结算页，按最少转账次数给出建议。')}</p>${errorSlot()}<div class="form-actions"><button type="button" class="button secondary" data-action="close-dialog">${t('取消')}</button><button class="button primary" type="submit">${t('结束旅行')}</button></div></form>`,
+  );
+  $('#trip-end-form').addEventListener('submit', (event) =>
+    submitForm(event, async () => {
+      await state.store.updateProject(ledger.id, {
+        title: ledger.title,
+        projectType: ledger.projectType,
+        startDate: ledger.startDate,
+        endDate: ledger.endDate || ledgerDate(),
+        activityStatus: 'ended',
+        tripCurrency: ledger.tripCurrency,
+        expectedVersion: ledger.projectVersion || 1,
+      });
+      if (await finishSave(t('旅行已结束，来看看怎么结算吧。'))) {
+        state.view = 'settlements';
+        location.hash = state.view;
+        render();
+      }
     }),
   );
 }
@@ -767,6 +800,14 @@ function overview() {
       `<button class="button secondary" data-view="project-stats">${icon('chart')}${t('项目统计')}</button>` +
         newExpenseButton(),
     ) +
+    (s.ledger.projectType === 'trip' && !archived()
+      ? tripPanelMarkup(tripSummary(s, ledgerDate()), {
+          t,
+          money,
+          escape,
+          canEnd: owner(),
+        })
+      : '') +
     `<dl class="project-totals"><div><dt>${t('项目总开销')}</dt><dd>${money(checkedSum(active.map(netExpenseAmount)))}</dd></div><div><dt>${t('我的实际消费')}</dt><dd>${money(mineSpent)}</dd></div><div><dt>${t('我先付了')}</dt><dd>${money(paid)}</dd></div></dl>` +
     `<section class="pending-tasks" id="pending-tasks" hidden></section><div class="overview-grid"><div class="main-column"><section class="balance-strip" aria-label="${t('我的待收待付')}"><div class="balance-block"><span class="balance-label">${t('待收回')}</span><strong class="balance-amount amount-in">${money(totals.receivable)}</strong><span class="balance-note">${t('等待伙伴转账')}</span></div><div class="balance-block"><span class="balance-label">${t('待支付')}</span><strong class="balance-amount">${money(totals.payable)}</strong><span class="balance-note">${t('确认转账后，由收款人记一笔')}</span></div><div class="balance-footer"><button class="text-link" data-view="settlements">${t('查看结算')} ${icon('arrow')}</button></div></section>
     <section class="panel"><div class="section-heading"><h2>${t('最近账单')}</h2><button class="text-link" data-view="expenses">${t('查看全部')} ${icon('arrow')}</button></div>${expenseRows(sortedExpenses().slice(0, 5))}</section>
@@ -2019,7 +2060,11 @@ function downloadBlob(blob, fileName) {
     link = document.createElement('a');
   link.href = url;
   link.download = fileName;
+  link.hidden = true;
+  // Some browsers only honour the download name for links in the document.
+  document.body.append(link);
   link.click();
+  link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 function importDialog() {
@@ -2566,6 +2611,18 @@ document.addEventListener('click', async (event) => {
   const action = el.dataset.action;
   if (action === 'close-dialog') closeDialog();
   if (action === 'project-settings') projectSettings();
+  if (action === 'trip-share')
+    try {
+      const result = await shareTripCard(tripSummary(state.snapshot, ledgerDate()), {
+        t,
+        money,
+        downloadBlob,
+      });
+      if (result === 'downloaded') toast(t('旅行小结图片已保存。'));
+    } catch (error) {
+      toast(errorMessage(error));
+    }
+  if (action === 'trip-end') endTrip();
   if (action === 'personal-ledger') await personalLedger();
   if (action === 'my-statement') shareDialog(true);
   if (action === 'departed-statements')
