@@ -16,6 +16,15 @@ the application modules and the archived CSSE280 script with lightweight stubs
 or isolated storage. Run `npm ci` first for the IndexedDB and ZIP test
 dependencies. Local suites need no login, emulator or network service.
 
+## Browser end-to-end suite
+
+`npm run test:e2e` starts the real server against the `_test` database from
+`.env.test` (or `E2E_DATABASE_URL`) and drives Chromium with Playwright through
+registration, ledger and member creation, expense entry, invitation claim and
+approval, repayment, account settings (desktop and a Pixel 7 viewport), and axe
+accessibility checks of the main views in light and dark themes. Specs live in
+`tests/e2e/`. CI runs them after the API suite.
+
 ## Current PostgreSQL API suite
 
 Run `npm ci`. Set `TEST_DATABASE_URL` in ignored `.env.test` to a dedicated,

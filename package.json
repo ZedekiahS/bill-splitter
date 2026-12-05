@@ -12,7 +12,8 @@
     "test": "node scripts/run-tests.mjs",
     "test:api": "node scripts/run-tests.mjs --db",
     "format:check": "prettier --check .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test:e2e": "node --env-file-if-exists=.env.test node_modules/@playwright/test/cli.js test --trace off"
   },
   "dependencies": {
     "@fastify/compress": "^9.3.1",
@@ -24,6 +25,7 @@
     "yazl": "^3.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "axe-core": "^4.14.1",
     "fake-indexeddb": "^6.2.7",
     "jsdom": "^31.0.0",
