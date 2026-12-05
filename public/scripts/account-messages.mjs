@@ -115,4 +115,35 @@ export default {
   '备注不能超过 60 个字。': 'The note can be at most 60 characters.',
   '找不到这位成员的收款码。': "This member's payment code was not found.",
   '找不到这个账本。': 'Ledger not found.',
+  提醒设置: 'Reminders',
+  '欠款超过 3 天': 'Debts older than 3 days',
+  '欠款超过 7 天': 'Debts older than 7 days',
+  '欠款超过 14 天': 'Debts older than 14 days',
+  '欠款超过 30 天': 'Debts older than 30 days',
+  不提醒欠款: 'No debt reminders',
+  '这个浏览器不支持通知。iPhone 需要先“添加到主屏幕”，再从桌面图标打开。':
+    'This browser does not support notifications. On iPhone, add the app to the Home Screen first and open it from there.',
+  '通知权限被拒绝了，请在浏览器的网站设置里允许通知。':
+    'Notifications are blocked. Allow them in the browser’s site settings.',
+  '服务器还没有开启推送通知。': 'Push notifications are not set up on this server.',
+  这台设备已开启通知: 'Notifications are on for this device',
+  这台设备未开启通知: 'Notifications are off for this device',
+  关闭这台设备的通知: 'Turn off on this device',
+  在这台设备上开启通知: 'Turn on for this device',
+  发一条测试通知: 'Send a test notification',
+  '服务器还没有配置邮件服务。': 'Email is not set up on this server.',
+  '验证邮箱后才能开启邮件提醒。': 'Verify your email to turn on email reminders.',
+  '有新的待处理事项时，同时发一封邮件。': 'Also send an email when something new needs you.',
+  '有人申请认领成员、周期账单到期、或你的欠款超过设定天数时提醒你。同一件事只提醒一次，欠款每周最多一次；晚 9 点到早 9 点不发送。':
+    'Get reminded when someone asks to claim a member, a recurring bill is due, or a debt of yours is older than you choose. Each item is sent once, debts at most weekly, and nothing is sent between 9 PM and 9 AM.',
+  通知: 'Notifications',
+  邮件提醒: 'Email reminders',
+  欠款提醒: 'Debt reminders',
+  '测试通知已发送。': 'Test notification sent.',
+  '提醒设置已保存。': 'Reminder settings saved.',
+  '这台设备暂时无法开启通知，请换个浏览器重试。':
+    'Notifications could not be turned on for this device. Try another browser.',
+  '请先验证邮箱，再开启邮件提醒。': 'Verify your email before turning on email reminders.',
+  '没有可以接收通知的设备，请先在这台设备上开启通知。':
+    'No device can receive notifications yet. Turn them on for this device first.',
 };

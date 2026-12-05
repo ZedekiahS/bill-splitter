@@ -90,4 +90,13 @@ test('account settings change the display name', async ({ page }) => {
   await page.click('#account-profile-form [type=submit]');
   await expect(page.getByText('称呼已更新。')).toBeVisible();
   await expect(page.locator('#account-name')).toHaveText('Caroline');
+
+  await page.click('dialog[open] [data-action="close-dialog"]');
+  await page.click('[data-action="account"] >> visible=true');
+  await page.click('[data-action="account-reminders"]');
+  await expect(page.getByText('服务器还没有开启推送通知。')).toBeVisible();
+  await page.selectOption('#reminder-form [name=overdueDays]', '14');
+  await page.click('#reminder-form [type=submit]');
+  await expect(page.getByText('提醒设置已保存。')).toBeVisible();
+  await expect(page.locator('#reminder-form [name=overdueDays]')).toHaveValue('14');
 });

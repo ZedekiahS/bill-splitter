@@ -21,6 +21,7 @@ import { registerServiceWorker, clearPrivateCache } from './pwa.mjs';
 import { paymentSubmission, pendingBatchPayments } from './payment-submission.mjs';
 import accountMessages from './account-messages.mjs';
 import { createPaymentCodes, paymentCodeSlot } from './payment-codes.mjs';
+import { createReminderSettings } from './reminder-settings.mjs';
 import { createAccountSettings } from './account-settings.mjs';
 import {
   t,
@@ -2159,6 +2160,16 @@ const paymentCodes = createPaymentCodes({
   escape,
   memberName: (id) => memberName(id),
 });
+const reminderSettings = createReminderSettings({
+  apiRequest: (...args) => apiRequest(...args),
+  openDialog: (title, body) => openDialog(title, body),
+  submitForm,
+  errorSlot,
+  toast: (message) => toast(message),
+  t: (...args) => t(...args),
+  escape,
+  language: () => getLanguage(),
+});
 async function accountDialog() {
   if (!state.store) {
     showSignIn();
@@ -2175,7 +2186,7 @@ async function accountDialog() {
         : '');
   const settings = demo
     ? ''
-    : `<div class="account-actions"><button class="button secondary" data-action="account-profile">${t('修改称呼')}</button><button class="button secondary" data-action="account-password">${t('修改密码')}</button><button class="button secondary" data-action="account-payment-codes">${t('我的收款码')}</button><button class="button secondary" data-action="recovery-code">${t('设置恢复码')}</button>${user.emailVerified ? '' : `<button class="button secondary" data-action="account-verify" hidden>${t('验证邮箱')}</button>`}<button class="button secondary" data-action="account-export">${t('导出我的数据')}</button><button class="button secondary" data-action="account-signout-all">${t('退出所有设备')}</button><button class="button secondary" data-action="account-delete">${t('注销账号')}</button></div>`;
+    : `<div class="account-actions"><button class="button secondary" data-action="account-profile">${t('修改称呼')}</button><button class="button secondary" data-action="account-password">${t('修改密码')}</button><button class="button secondary" data-action="account-payment-codes">${t('我的收款码')}</button><button class="button secondary" data-action="account-reminders">${t('提醒设置')}</button><button class="button secondary" data-action="recovery-code">${t('设置恢复码')}</button>${user.emailVerified ? '' : `<button class="button secondary" data-action="account-verify" hidden>${t('验证邮箱')}</button>`}<button class="button secondary" data-action="account-export">${t('导出我的数据')}</button><button class="button secondary" data-action="account-signout-all">${t('退出所有设备')}</button><button class="button secondary" data-action="account-delete">${t('注销账号')}</button></div>`;
   openDialog(
     t('我的账号'),
     `<p>${account}</p>${settings}<div class="form-actions"><button class="button secondary" data-action="departed-statements">${t('已退出账本的结算')}</button>${demo ? `<a class="button primary" href="index.html">${t('登录账号')}</a>` : `<button class="button primary" id="sign-out">${t('退出登录')}</button>`}</div>`,
@@ -2186,6 +2197,7 @@ async function accountDialog() {
     ++dataGeneration;
     autoSync?.stop();
     try {
+      await reminderSettings.forgetDevice();
       await signOut();
       clearSession();
       location.href = 'index.html';
@@ -2547,6 +2559,7 @@ document.addEventListener('click', async (event) => {
   if (action === 'account-signout-all') accountSettings.signOutEverywhere();
   if (action === 'account-delete') accountSettings.deleteAccount();
   if (action === 'account-payment-codes') paymentCodes.manage();
+  if (action === 'account-reminders') reminderSettings.open();
   if (action === 'account') accountDialog();
   if (action === 'refresh') {
     el.disabled = true;

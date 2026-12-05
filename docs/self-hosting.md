@@ -217,3 +217,20 @@ dumps the live database, restores it into a new scratch database with
 ledger's member balances, and then drops the scratch database (`--keep` keeps it).
 Receipts kept in object storage are not part of the database dump; back up the
 bucket separately.
+
+## 收款码和提醒（可选）
+
+**收款码**：每个人在「我的账号 → 我的收款码」上传微信、支付宝或其他收款码截图（PNG/JPG/WebP，1 MB 以内，浏览器会自动压缩大图）。同一账本的现有成员在结算页给对方转账时，会看到「看收款码」按钮。图片存在 `bs_payment_codes` 表，导出个人数据时一并导出，注销账号时删除。应用只展示图片，不经手资金。
+
+**提醒**：服务器每 30 分钟检查一次开启了提醒的人，发送新的待处理事项：
+
+- 有人申请认领成员（发给账本管理员）
+- 周期账单到期待确认（发给管理员或模板创建人）
+- 自己的欠款超过设定天数（默认 7 天，每周最多提醒一次）
+
+每件事只发一次（记录在 `bs_reminders_sent`，90 天后清理）；按用户所在时区，晚 9 点到早 9 点不发送。多个服务器实例同时运行时，用数据库 advisory lock 保证只有一个实例发送。
+
+渠道：
+
+- **Web Push**：运行一次 `npx web-push generate-vapid-keys`，把生成的公钥和私钥填到 `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`，`VAPID_SUBJECT` 填一个联系邮箱（`mailto:...`）。用户在「我的账号 → 提醒设置」里为每台设备单独开启。iPhone 需要 iOS 16.4 以上，并先把网页「添加到主屏幕」再从桌面图标打开。Capacitor 打包的 App 不走 Web Push，以后需要接原生推送。
+- **邮件**：需要已配置 SMTP，且用户已验证邮箱，在提醒设置里勾选「邮件提醒」。

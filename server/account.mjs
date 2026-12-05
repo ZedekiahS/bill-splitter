@@ -146,6 +146,9 @@ export function accountService(pool, { auth, ledgers, mailer, publicBase, receip
           'bs_requests',
           'bs_memberships',
           'bs_payment_codes',
+          'bs_push_subscriptions',
+          'bs_reminder_prefs',
+          'bs_reminders_sent',
         ])
           await client.query(`DELETE FROM ${table} WHERE user_id=$1`, [user.uid]);
         // The id stays because shared records still reference it; nothing identifying does.

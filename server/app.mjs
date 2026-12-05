@@ -7,6 +7,7 @@ import { DomainError } from '../public/scripts/domain-error.mjs';
 import { ledgerService } from './ledgers.mjs';
 import { accountService } from './account.mjs';
 import { paymentCodeService } from './payment-codes.mjs';
+import { reminderService } from './reminders.mjs';
 import { exportStream } from './ledger-export.mjs';
 import { importUploads } from './import-uploads.mjs';
 import { exchangeRateService } from './exchange-rates.mjs';
@@ -32,6 +33,7 @@ export async function buildApp({
   receiptStorage = null,
   errorReporter = { enabled: false, capture() {} },
   publicBase = origins[0],
+  push = { enabled: false, publicKey: '' },
 }) {
   const allowed = new Set(origins);
   if (
@@ -71,6 +73,8 @@ export async function buildApp({
     publicBase,
     receiptStorage,
   });
+  const reminders = reminderService(pool, { ledgers, mailer, push, publicBase, log: app.log });
+  app.decorate('reminders', reminders);
   const uploads = importUploads();
   app.addContentTypeParser('application/octet-stream', (_request, stream, done) =>
     done(null, stream),
@@ -225,6 +229,15 @@ export async function buildApp({
       }),
     ),
   );
+  app.get('/api/reminders', (request) => reminders.config(request.user));
+  app.post('/api/reminders/subscribe', (request) =>
+    reminders.subscribe(request.user, request.body),
+  );
+  app.post('/api/reminders/unsubscribe', (request) =>
+    reminders.unsubscribe(request.user, request.body),
+  );
+  app.post('/api/reminders/settings', (request) => reminders.savePrefs(request.user, request.body));
+  app.post('/api/reminders/test', (request) => reminders.test(request.user));
   app.get('/api/ledgers', (request) => ledgers.list(request.user));
   app.get('/api/departed-statements', (request) => ledgers.departedStatements(request.user));
   app.post('/api/personal-budget', (request) =>

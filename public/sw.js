@@ -70,6 +70,7 @@ const ASSETS = [
   '/scripts/receipt-viewer.mjs',
   '/scripts/refund-entry.mjs',
   '/scripts/refund-messages.mjs',
+  '/scripts/reminder-settings.mjs',
   '/scripts/settlement-plans.mjs',
   '/scripts/statement-links.mjs',
   '/scripts/statement-messages.mjs',
@@ -134,4 +135,34 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith(networkFirst(request, SHELL, false));
+});
+
+// Reminders sent by the server (server/reminders.mjs) through Web Push.
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data?.json() || {};
+  } catch {}
+  event.waitUntil(
+    self.registration.showNotification(data.title || 'Bill Splitter', {
+      body: data.body || '',
+      tag: data.tag,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      data: {
+        url: /^\/[^/\\]/.test(data.url || '') ? data.url : '/app.html',
+      },
+    }),
+  );
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || '/app.html', self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+      const open = windows.find((client) => client.url.startsWith(self.location.origin));
+      if (open) return open.navigate(target).then((client) => (client || open).focus());
+      return self.clients.openWindow(target);
+    }),
+  );
 });

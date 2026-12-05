@@ -87,3 +87,21 @@ CREATE TABLE IF NOT EXISTS bs_payment_codes (
   mime text NOT NULL, bytes bytea NOT NULL, note text NOT NULL DEFAULT '',
   updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id, kind)
 );
+
+-- Reminders (server/reminders.mjs): Web Push devices, per-person settings and
+-- the keys of reminders already sent so each is sent once.
+CREATE TABLE IF NOT EXISTS bs_push_subscriptions (
+  endpoint text PRIMARY KEY, user_id uuid NOT NULL REFERENCES bs_users(id),
+  p256dh text NOT NULL, auth text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS bs_push_subscriptions_user ON bs_push_subscriptions(user_id);
+CREATE TABLE IF NOT EXISTS bs_reminder_prefs (
+  user_id uuid PRIMARY KEY REFERENCES bs_users(id), email boolean NOT NULL DEFAULT false,
+  overdue_days integer NOT NULL DEFAULT 7 CHECK (overdue_days BETWEEN 0 AND 30),
+  language text NOT NULL DEFAULT 'zh', time_zone text NOT NULL DEFAULT 'Asia/Shanghai'
+);
+CREATE TABLE IF NOT EXISTS bs_reminders_sent (
+  user_id uuid NOT NULL REFERENCES bs_users(id), key text NOT NULL,
+  sent_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id, key)
+);
+CREATE INDEX IF NOT EXISTS bs_reminders_sent_age ON bs_reminders_sent(sent_at);
