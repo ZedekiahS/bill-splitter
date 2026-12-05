@@ -14,6 +14,7 @@ import vm from 'node:vm';
 import { createAccountSettings } from '../public/scripts/account-settings.mjs';
 import { createPaymentCodes, paymentCodeSlot } from '../public/scripts/payment-codes.mjs';
 import { createReminderSettings } from '../public/scripts/reminder-settings.mjs';
+import { createSmartEntry, expenseOptions } from '../public/scripts/smart-entry.mjs';
 import { publicUrl, installReceiptLoader } from '../public/scripts/api-config.mjs';
 import { createStateStore } from '../public/scripts/ledger-domain.mjs';
 import { paymentSubmission } from '../public/scripts/payment-submission.mjs';
@@ -36,6 +37,8 @@ function fixture(status) {
     createAccountSettings,
     createPaymentCodes,
     createReminderSettings,
+    createSmartEntry,
+    expenseOptions,
     paymentCodeSlot,
     publicUrl,
     installReceiptLoader,

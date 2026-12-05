@@ -146,4 +146,26 @@ export default {
   '请先验证邮箱，再开启邮件提醒。': 'Verify your email before turning on email reminders.',
   '没有可以接收通知的设备，请先在这台设备上开启通知。':
     'No device can receive notifications yet. Turn them on for this device first.',
+  智能记账: 'Smart entry',
+  用一句话描述: 'Describe it in one sentence',
+  '例如：昨晚火锅 368 我付的 四个人平分':
+    'For example: hotpot last night 368, I paid, split four ways',
+  或者拍一张小票: 'Or take a photo of the receipt',
+  '小票图片会发送给 AI 服务识别，识别后也会作为收据附在账单上。':
+    'The photo is sent to an AI service to read it, and is attached to the bill as its receipt.',
+  '识别结果会先填进记账表单，请核对金额、付款人和分摊成员后再保存。':
+    'The result fills in the expense form. Check the amount, payer and people sharing before saving.',
+  '会按关键词识别金额、日期、付款人和人数，结果先填进记账表单，请核对后再保存。':
+    'Amount, date, payer and headcount are picked out by keywords and filled into the expense form. Check them before saving.',
+  识别并填写: 'Read and fill in',
+  '提到 {count} 个人，请在表单里勾选实际参与的成员。':
+    '{count} people were mentioned. Tick the members who took part in the form.',
+  '请用一句话描述这笔账，不超过 200 个字。':
+    'Describe the bill in one sentence of up to 200 characters.',
+  '服务器还没有开启小票识别。': 'Receipt recognition is not set up on this server.',
+  '请拍照或选择 JPG、PNG、WebP 图片。': 'Take a photo or choose a JPG, PNG or WebP image.',
+  '图片不能超过 5 MB。': 'The image must be 5 MB or smaller.',
+  '没能识别这条内容，请手动填写。': 'That could not be read. Please fill in the form yourself.',
+  '小票识别暂时不可用，请稍后重试或手动填写。':
+    'Receipt recognition is unavailable right now. Try again later or fill in the form yourself.',
 };

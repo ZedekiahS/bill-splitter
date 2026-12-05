@@ -190,7 +190,7 @@ export function openExpenseEditor(context, options = {}) {
   form.elements.amount.value = initial.amountCents ? amountText(initial.amountCents) : '';
   form.elements.date.value = editing
     ? initial.date
-    : options.occurrence?.date || continuation?.date || today;
+    : options.occurrence?.date || continuation?.date || options.suggestedDate || today;
   if (
     initial.payerMemberId &&
     [...form.elements.payer.options].some((o) => o.value === initial.payerMemberId)
@@ -694,6 +694,8 @@ export function openExpenseEditor(context, options = {}) {
     }
   }
   $('#receipt-files')?.addEventListener('change', (event) => addReceipts([...event.target.files]));
+  // Smart entry passes the photographed receipt along with its recognized fields.
+  if (!recovered && context.initialFiles?.length) addReceipts(context.initialFiles);
   const dropzone = $('#receipt-dropzone');
   dropzone?.addEventListener('dragover', (event) => {
     if ([...event.dataTransfer.types].includes('Files')) {

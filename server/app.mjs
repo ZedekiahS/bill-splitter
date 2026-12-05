@@ -8,6 +8,7 @@ import { ledgerService } from './ledgers.mjs';
 import { accountService } from './account.mjs';
 import { paymentCodeService } from './payment-codes.mjs';
 import { reminderService } from './reminders.mjs';
+import { assistService } from './assist.mjs';
 import { exportStream } from './ledger-export.mjs';
 import { importUploads } from './import-uploads.mjs';
 import { exchangeRateService } from './exchange-rates.mjs';
@@ -34,6 +35,7 @@ export async function buildApp({
   errorReporter = { enabled: false, capture() {} },
   publicBase = origins[0],
   push = { enabled: false, publicKey: '' },
+  assistant = { enabled: false },
 }) {
   const allowed = new Set(origins);
   if (
@@ -228,6 +230,14 @@ export async function buildApp({
         memberId: request.params.memberId,
       }),
     ),
+  );
+  const assist = assistService({ ledgers, assistant, auth, log: app.log });
+  app.get('/api/assist', () => assist.config());
+  app.post('/api/ledgers/:id/assist/sentence', (request) =>
+    assist.sentence(request.user, request.params.id, request.body),
+  );
+  app.post('/api/ledgers/:id/assist/receipt', (request) =>
+    assist.receipt(request.user, request.params.id, request.body),
   );
   app.get('/api/reminders', (request) => reminders.config(request.user));
   app.post('/api/reminders/subscribe', (request) =>

@@ -234,3 +234,14 @@ bucket separately.
 
 - **Web Push**：运行一次 `npx web-push generate-vapid-keys`，把生成的公钥和私钥填到 `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`，`VAPID_SUBJECT` 填一个联系邮箱（`mailto:...`）。用户在「我的账号 → 提醒设置」里为每台设备单独开启。iPhone 需要 iOS 16.4 以上，并先把网页「添加到主屏幕」再从桌面图标打开。Capacitor 打包的 App 不走 Web Push，以后需要接原生推送。
 - **邮件**：需要已配置 SMTP，且用户已验证邮箱，在提醒设置里勾选「邮件提醒」。
+
+## 智能记账：一句话记账和拍小票（可选 AI）
+
+记账页的「智能记账」按钮可以：
+
+- **一句话记账**：输入「昨晚火锅 368 我付的 四个人平分」，识别金额、日期、付款人、人数和分类，打开预先填好的记账表单，由用户核对后保存。不配置 AI 时用内置规则（`public/scripts/quick-entry.mjs`），本地演示模式也能用。
+- **拍小票**：需要 AI。照片在浏览器里压缩到 1600 像素以内再上传，识别出的金额、日期、商家和明细填进表单，照片同时作为收据附上。明细合计和总额对不上时只填总额。
+
+配置 `ANTHROPIC_API_KEY` 后启用 AI（默认模型 `claude-opus-5-5`，可用 `ASSIST_MODEL` 覆盖）。服务器在 Render 等海外机房时可以直接访问；部署在国内的服务器通常无法访问 Anthropic API。请求使用结构化输出（JSON Schema），模型拒绝时自动切换到 Anthropic 推荐的备用模型；AI 出错时一句话记账会退回内置规则。每个账号 15 分钟最多 30 次 AI 识别。
+
+隐私：小票照片和那句话会发送给 Anthropic 处理，界面里有提示。识别结果只用于填表，不会自动保存。

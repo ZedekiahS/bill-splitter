@@ -13,6 +13,7 @@ import vm from 'node:vm';
 import { createAccountSettings } from '../public/scripts/account-settings.mjs';
 import { createPaymentCodes, paymentCodeSlot } from '../public/scripts/payment-codes.mjs';
 import { createReminderSettings } from '../public/scripts/reminder-settings.mjs';
+import { createSmartEntry, expenseOptions } from '../public/scripts/smart-entry.mjs';
 import { publicUrl, installReceiptLoader } from '../public/scripts/api-config.mjs';
 import { JSDOM } from 'jsdom';
 import { mountConsumption } from '../public/scripts/consumption-view.mjs';
@@ -151,6 +152,8 @@ async function fixture(today = '2026-11-09') {
     createAccountSettings,
     createPaymentCodes,
     createReminderSettings,
+    createSmartEntry,
+    expenseOptions,
     paymentCodeSlot,
     publicUrl,
     installReceiptLoader,

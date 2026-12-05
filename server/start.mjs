@@ -15,6 +15,7 @@ const { createMailer } = await import('./mailer.mjs');
 const { createReceiptStorage } = await import('./receipt-storage.mjs');
 const { createErrorReporter } = await import('./error-reporting.mjs');
 const { createPushSender, startReminders } = await import('./reminders.mjs');
+const { createAssistant } = await import('./assist.mjs');
 const { revision } = await import('./revision.mjs');
 const errorReporter = createErrorReporter(process.env, { release: revision || undefined });
 process.on('unhandledRejection', (error) => errorReporter.capture(error, { kind: 'process' }));
@@ -37,6 +38,7 @@ const app = await buildApp({
   appOrigins: (process.env.APP_ORIGINS || '').split(',').map((s) => s.trim()),
   publicBase: process.env.PUBLIC_BASE_URL || undefined,
   push: createPushSender(process.env),
+  assistant: createAssistant(process.env),
 });
 await app.listen({ port, host: process.env.HOST || '127.0.0.1' });
 const stopMaintenance = startMaintenance(pool, app.log);

@@ -100,3 +100,26 @@ test('account settings change the display name', async ({ page }) => {
   await expect(page.getByText('提醒设置已保存。')).toBeVisible();
   await expect(page.locator('#reminder-form [name=overdueDays]')).toHaveValue('14');
 });
+
+test('smart entry turns a sentence into a pre-filled expense form', async ({ page }) => {
+  await register(page, 'Smart');
+  await createLedger(page, '周末');
+  await addMember(page, '小林');
+  await page.click('[data-action="smart-entry"] >> visible=true');
+  await page.fill('#smart-entry-form [name=text]', '昨天烧烤 120 小林付的 大家平分');
+  await page.click('#smart-entry-form [type=submit]');
+  const form = page.locator('#expense-form');
+  await expect(form.locator('[name=title]')).toHaveValue('烧烤');
+  await expect(form.locator('[name=amount]')).toHaveValue('120.00');
+  const yesterday = await page.evaluate(() => {
+    const d = new Date(Date.now() - 864e5);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  await expect(form.locator('[name=date]')).toHaveValue(yesterday);
+  await expect(form.locator('[name=payer] option:checked')).toHaveText(/小林/);
+  await expect(form.locator('[name=participant]:checked')).toHaveCount(2);
+  await form.getByRole('button', { name: '保存账单' }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await page.goto('/app.html#expenses');
+  await expect(page.getByRole('button', { name: /烧烤 .*小林垫付/ })).toBeVisible();
+});

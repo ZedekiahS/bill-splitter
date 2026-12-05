@@ -22,6 +22,7 @@ import { paymentSubmission, pendingBatchPayments } from './payment-submission.mj
 import accountMessages from './account-messages.mjs';
 import { createPaymentCodes, paymentCodeSlot } from './payment-codes.mjs';
 import { createReminderSettings } from './reminder-settings.mjs';
+import { createSmartEntry, expenseOptions } from './smart-entry.mjs';
 import { createAccountSettings } from './account-settings.mjs';
 import {
   t,
@@ -181,7 +182,7 @@ function heading(title, subtitle, actions = '') {
 const newExpenseButton = () =>
   archived()
     ? ''
-    : `<button class="button primary" data-action="new-expense">${icon('plus')}${t('记一笔')}</button>`;
+    : `<button class="button secondary" data-action="smart-entry">${t('智能记账')}</button><button class="button primary" data-action="new-expense">${icon('plus')}${t('记一笔')}</button>`;
 
 async function start() {
   installReceiptLoader();
@@ -1211,7 +1212,7 @@ function editMember(id) {
   );
 }
 
-async function newExpense(options = {}, resumeRecord = null) {
+async function newExpense(options = {}, resumeRecord = null, { files = [] } = {}) {
   if (!state.snapshot) return newLedger();
   const operation = dialogs.begin(),
     store = state.store,
@@ -1266,6 +1267,7 @@ async function newExpense(options = {}, resumeRecord = null) {
       isOwner: owner(),
       api: store.mode === 'api',
       fallbackDraft,
+      initialFiles: resumeRecord ? [] : files,
       draft: storageError || fallbackDraft ? null : { store: draftStore, key, scope, record },
       openDialog,
       submitForm,
@@ -2160,6 +2162,19 @@ const paymentCodes = createPaymentCodes({
   escape,
   memberName: (id) => memberName(id),
 });
+const smartEntry = createSmartEntry({
+  apiRequest: (...args) => apiRequest(...args),
+  openDialog: (title, body) => openDialog(title, body),
+  submitForm,
+  errorSlot,
+  toast: (message) => toast(message),
+  t: (...args) => t(...args),
+  local: () => demo || state.store?.mode !== 'api',
+  snapshot: () => state.snapshot,
+  uid: () => state.store.currentUser.uid,
+  today: () => ledgerDate(),
+  onDraft: (draft, files) => newExpense(expenseOptions(draft, randomId()), null, { files }),
+});
 const reminderSettings = createReminderSettings({
   apiRequest: (...args) => apiRequest(...args),
   openDialog: (title, body) => openDialog(title, body),
@@ -2543,6 +2558,7 @@ document.addEventListener('click', async (event) => {
   if (action === 'new-ledger') newLedger();
   if (action === 'new-member') newMember();
   if (action === 'new-expense') newExpense();
+  if (action === 'smart-entry') smartEntry.open();
   if (action === 'new-template') newExpense({ templateMode: true });
   if (action === 'toggle-archived') {
     state.showArchived = !state.showArchived;
