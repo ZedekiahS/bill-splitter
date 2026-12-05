@@ -143,7 +143,6 @@ psql --no-psqlrc --set=ON_ERROR_STOP=1 --single-transaction --dbname=bill_splitt
 
 导入接口会创建隔离的新账本，不恢复其他人的账号访问。ZIP/JSON 的限制及验证见导出规范。恢复码不能替代邮箱验证；未提前保存且忘记密码的账号不能通过自助猜测身份找回。上线前仍需实际配置和验证邮件投递及账号归属验证。
 
-
 ## Backup uploads (November 7)
 
 The current app sends ZIP/JSON directly as `application/octet-stream` to
@@ -163,3 +162,96 @@ them. Upload tokens are memory-local: with multiple instances, route upload and
 commit to the same instance; restarting it requires reselecting the file. A lost
 successful commit response is recoverable using the same idempotency key even
 when its staged files have been removed.
+
+## Mobile app shell (Capacitor)
+
+The server can serve a packaged app (Capacitor, or any WebView shell) that bundles
+`public/` and calls the hosted API.
+
+1. On the server, set `APP_ORIGINS` to the shell's origins, for example
+   `APP_ORIGINS=capacitor://localhost,https://localhost` (iOS and Android defaults).
+   Those origins get CORS responses without credentials; they authenticate with a
+   bearer session token instead of the cookie. Browser pages keep using the cookie.
+2. In the bundled `app.html` and `index.html`, add
+   `<meta name="bill-splitter-api-base" content="https://your-domain">` and
+   `<meta name="bill-splitter-public-base" content="https://your-domain">`.
+   The first sends API calls to the server; the second keeps invitation and
+   statement links pointing at the website rather than the app's local origin.
+3. Allow the API host in the shell's Content-Security-Policy `connect-src`.
+
+In the shell, the session token is kept in `localStorage`; private receipt images
+and downloads are fetched with the token and shown through `blob:` URLs. Opening
+invitation links directly in the app (Universal Links / App Links) is a separate
+store-configuration step.
+
+## Receipt files in object storage (optional)
+
+By default receipts are stored in PostgreSQL. To keep the database small, set
+`RECEIPT_STORAGE=s3` and the `S3_*` variables in `.env.example` for any
+S3-compatible service (AWS S3, Cloudflare R2, Aliyun OSS, MinIO). New receipts are
+then uploaded to the bucket and the database keeps only their metadata. Run
+`node --env-file=.env scripts/move-receipts-to-object-storage.mjs --dry-run`, then
+without `--dry-run`, to move existing receipts; each one is read back and compared
+before its database copy is cleared. Keep the bucket private and back it up
+alongside the database: a database backup alone no longer contains the files.
+
+## Error reporting and restore drills (optional)
+
+Set `SENTRY_DSN` to send server errors (HTTP 5xx and unhandled rejections) to
+Sentry or a compatible service such as GlitchTip. Reports contain only what the
+logs already allow: error type, database error code, application source
+locations, the route pattern and the release commit. Messages, URLs, headers,
+request bodies and account data are never sent. At most 30 reports are sent per
+ten minutes.
+
+Run a restore drill regularly, for example monthly, to prove that backups can be
+restored:
+
+```powershell
+node scripts/backup-drill.mjs
+```
+
+With `DATABASE_URL` and the libpq variables from the restore section set, it
+dumps the live database, restores it into a new scratch database with
+`scripts/restore-database.mjs`, compares users, ledgers, receipts and every
+ledger's member balances, and then drops the scratch database (`--keep` keeps it).
+Receipts kept in object storage are not part of the database dump; back up the
+bucket separately.
+
+## 收款码和提醒（可选）
+
+**收款码**：每个人在「我的账号 → 我的收款码」上传微信、支付宝或其他收款码截图（PNG/JPG/WebP，1 MB 以内，浏览器会自动压缩大图）。同一账本的现有成员在结算页给对方转账时，会看到「看收款码」按钮。图片存在 `bs_payment_codes` 表，导出个人数据时一并导出，注销账号时删除。应用只展示图片，不经手资金。
+
+**提醒**：服务器每 30 分钟检查一次开启了提醒的人，发送新的待处理事项：
+
+- 有人申请认领成员（发给账本管理员）
+- 周期账单到期待确认（发给管理员或模板创建人）
+- 自己的欠款超过设定天数（默认 7 天，每周最多提醒一次）
+
+每件事只发一次（记录在 `bs_reminders_sent`，90 天后清理）；按用户所在时区，晚 9 点到早 9 点不发送。多个服务器实例同时运行时，用数据库 advisory lock 保证只有一个实例发送。
+
+渠道：
+
+- **Web Push**：运行一次 `npx web-push generate-vapid-keys`，把生成的公钥和私钥填到 `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`，`VAPID_SUBJECT` 填一个联系邮箱（`mailto:...`）。用户在「我的账号 → 提醒设置」里为每台设备单独开启。iPhone 需要 iOS 16.4 以上，并先把网页「添加到主屏幕」再从桌面图标打开。Capacitor 打包的 App 不走 Web Push，以后需要接原生推送。
+- **邮件**：需要已配置 SMTP，且用户已验证邮箱，在提醒设置里勾选「邮件提醒」。
+
+## 智能记账：一句话记账和拍小票（可选 AI）
+
+记账页的「智能记账」按钮可以：
+
+- **一句话记账**：输入「昨晚火锅 368 我付的 四个人平分」，识别金额、日期、付款人、人数和分类，打开预先填好的记账表单，由用户核对后保存。不配置 AI 时用内置规则（`public/scripts/quick-entry.mjs`），本地演示模式也能用。
+- **拍小票**：需要 AI。照片在浏览器里压缩到 1600 像素以内再上传，识别出的金额、日期、商家和明细填进表单，照片同时作为收据附上。明细合计和总额对不上时只填总额。
+
+配置 `ANTHROPIC_API_KEY` 后启用 AI（默认模型 `claude-opus-5-5`，可用 `ASSIST_MODEL` 覆盖）。服务器在 Render 等海外机房时可以直接访问；部署在国内的服务器通常无法访问 Anthropic API。请求使用结构化输出（JSON Schema），模型拒绝时自动切换到 Anthropic 推荐的备用模型；AI 出错时一句话记账会退回内置规则。每个账号 15 分钟最多 30 次 AI 识别。
+
+隐私：小票照片和那句话会发送给 Anthropic 处理，界面里有提示。识别结果只用于填表，不会自动保存。
+
+## 结算链接回复（免登录）
+
+个人结算链接（7 天有效，可撤销）现在除了查看，还能：
+
+- 看到收款人上传的收款码；
+- 回复「账目没问题，我确认」，管理员在总览的「待处理」里看到；
+- 回复「我已转账」（金额不超过待付，可写备注），收款人在「待处理」里看到并一键打开「记录收款」，开启提醒的话也会收到通知。
+
+这些回复存在 `bs_statement_responses`，**不会改动账目**：还是由收款人或管理员在应用里确认收款。对应的欠款结清后，「我已转账」提示会自动关闭。每个链接每天最多 20 条回复。

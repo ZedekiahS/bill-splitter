@@ -9,20 +9,26 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server/start.mjs",
     "db:migrate": "node --env-file-if-exists=.env server/migrate.mjs",
-    "test": "node tests/bill-calculations.test.mjs && node tests/ledger-core.test.mjs && node tests/i18n.test.mjs && node tests/expense-search.test.mjs && node tests/expense-features.test.mjs && node tests/expense-features-store.test.mjs && node tests/invitation-navigation.test.mjs && node tests/api-client.test.mjs && node tests/auto-sync.test.mjs && node tests/expense-drafts.test.mjs && node tests/ledger-export.test.mjs && node tests/settlement-plans.test.mjs && node tests/reliability.test.mjs && node tests/entry-context.test.mjs && node tests/participant-groups.test.mjs && node tests/editor-recovery.test.mjs && node tests/expense-analytics.test.mjs && node tests/report-state.test.mjs && node tests/refunds.test.mjs && node tests/refund-entry.test.mjs && node tests/personal-budget.test.mjs && node tests/personal-entry.test.mjs && node tests/dialog-lifecycle.test.mjs && node tests/server-boundaries.test.mjs && node tests/exchange-rate.test.mjs && node tests/net-settlement-view.test.mjs && node tests/statement-links.test.mjs",
-    "test:api": "node --env-file-if-exists=.env.test --test --test-concurrency=1 tests/api.test.mjs tests/api-scenarios.test.mjs",
-    "format:files": "prettier \"public/scripts/{exchange-rate,expense-fx,fx-posting*,ledger-membership,membership-view,net-settlement*,suggested-transfers,*statement*}.mjs\" \"server/{exchange-rates,statement-links}.mjs\" \"tests/{exchange-rate,net-settlement-view,statement-links}.test.mjs\" scripts/restore-database.mjs tests/database-restore.integration.mjs public/statement.html .github/workflows/tests.yml",
-    "format:check": "npm run format:files -- --check",
-    "format": "npm run format:files -- --write"
+    "test": "node scripts/run-tests.mjs",
+    "test:api": "node scripts/run-tests.mjs --db",
+    "format:check": "prettier --check .",
+    "format": "prettier --write .",
+    "test:e2e": "node --env-file-if-exists=.env.test node_modules/@playwright/test/cli.js test --trace off"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@fastify/compress": "^9.3.1",
     "@fastify/static": "^10.1.8",
     "fastify": "^5.12.7",
+    "nodemailer": "^8.0.11",
     "pg": "^8.23.1",
+    "web-push": "^4.0.0",
     "yauzl": "^3.4.0",
     "yazl": "^3.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "axe-core": "^4.14.1",
     "fake-indexeddb": "^6.2.7",
     "jsdom": "^31.0.0",
     "prettier": "3.10.1"

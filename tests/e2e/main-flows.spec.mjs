@@ -1,0 +1,313 @@
+import { test, expect } from '@playwright/test';
+import { addExpense, addMember, createLedger, register } from './helpers.mjs';
+
+test('a new account creates a ledger, adds a member and splits an expense @mobile', async ({
+  page,
+}) => {
+  await register(page, 'Alice');
+  await createLedger(page, '合租生活');
+  await addMember(page, 'Bob');
+  await addExpense(page, { amount: '100', title: '周末火锅' });
+  await page.goto('/app.html#overview');
+  await expect(page.getByText('¥50.00').first()).toBeVisible();
+  await page.goto('/app.html#expenses');
+  await expect(page.getByText('周末火锅')).toBeVisible();
+});
+
+const QR_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+test('an invited friend claims a member, is approved and the owner records repayment', async ({
+  browser,
+}) => {
+  const owner = await (await browser.newContext()).newPage();
+  const friend = await (await browser.newContext()).newPage();
+  await register(owner, 'Owner');
+  await createLedger(owner, '旅行');
+  await addMember(owner, 'Friend');
+  await addExpense(owner, { amount: '80', title: '车票' });
+
+  await owner.goto('/app.html#members');
+  await owner.locator('[data-invite-member]').first().click();
+  const link = await owner.locator('#invite-url').inputValue();
+  await owner.click('dialog[open] [data-action="close-dialog"]');
+
+  await register(friend, 'Friend');
+  await friend.goto(link);
+  await friend.locator('#claim-form [type=submit]').click();
+  await expect(friend.getByText('认领申请已提交')).toBeVisible();
+
+  await owner.goto('/app.html#members');
+  await owner.reload();
+  await owner.getByRole('button', { name: '核对本人后批准' }).click();
+  await owner.getByRole('button', { name: '确认并批准' }).click();
+  await expect(owner.getByText('核对本人后批准')).toHaveCount(0);
+
+  await friend.goto('/app.html');
+  await expect(friend.locator('#ledger-picker')).toContainText('旅行');
+  await expect(friend.getByText('车票').first()).toBeVisible();
+
+  // The friend owes the owner, so the owner's payment code appears on the friend's settlement page.
+  await owner.click('[data-action="account"] >> visible=true');
+  await owner.click('[data-action="account-payment-codes"]');
+  await owner.click('[data-payment-code-edit="wechat"]');
+  await owner.setInputFiles('#payment-code-form [name=image]', {
+    name: 'wechat.png',
+    mimeType: 'image/png',
+    buffer: QR_PNG,
+  });
+  await owner.click('#payment-code-form [type=submit]');
+  await expect(owner.locator('dialog[open] [data-payment-code-remove="wechat"]')).toBeVisible();
+  await owner.click('dialog[open] [data-action="close-dialog"]');
+
+  await friend.goto('/app.html#settlements');
+  await friend.getByRole('button', { name: '看收款码' }).click();
+  await expect(friend.locator('dialog[open]')).toContainText('¥40.00');
+  const code = friend.locator('dialog[open] .payment-code img');
+  await expect(code).toHaveAttribute('alt', /微信收款码/);
+  await expect.poll(() => code.evaluate((img) => img.complete && img.naturalWidth)).toBe(1);
+  await friend.click('dialog[open] [data-action="close-dialog"]');
+
+  await owner.goto('/app.html#overview');
+  await expect(owner.getByText('¥40.00').first()).toBeVisible();
+  await owner.goto('/app.html#settlements');
+  await owner.getByRole('button', { name: '记录收款' }).first().click();
+  const dialog = owner.locator('dialog[open]');
+  await dialog.locator('[type=submit]').last().click();
+  await expect(owner.locator('dialog[open]')).toHaveCount(0);
+  await owner.goto('/app.html#overview');
+  await expect(owner.locator('.balance-strip .balance-amount').first()).toHaveText('¥0.00');
+  await expect(owner.getByText('已结清').first()).toBeVisible();
+});
+
+test('account settings change the display name', async ({ page }) => {
+  await register(page, 'Carol');
+  await page.click('[data-action="account"] >> visible=true');
+  await page.click('[data-action="account-profile"]');
+  await page.fill('#account-profile-form [name=displayName]', 'Caroline');
+  await page.click('#account-profile-form [type=submit]');
+  await expect(page.getByText('称呼已更新。')).toBeVisible();
+  await expect(page.locator('#account-name')).toHaveText('Caroline');
+
+  await page.click('dialog[open] [data-action="close-dialog"]');
+  await page.click('[data-action="account"] >> visible=true');
+  await page.click('[data-action="account-reminders"]');
+  await expect(page.getByText('服务器还没有开启推送通知。')).toBeVisible();
+  await page.selectOption('#reminder-form [name=overdueDays]', '14');
+  await page.click('#reminder-form [type=submit]');
+  await expect(page.getByText('提醒设置已保存。')).toBeVisible();
+  await expect(page.locator('#reminder-form [name=overdueDays]')).toHaveValue('14');
+});
+
+test('smart entry turns a sentence into a pre-filled expense form', async ({ page }) => {
+  await register(page, 'Smart');
+  await createLedger(page, '周末');
+  await addMember(page, '小林');
+  await page.click('[data-action="smart-entry"] >> visible=true');
+  await page.fill('#smart-entry-form [name=text]', '昨天烧烤 120 小林付的 大家平分');
+  await page.click('#smart-entry-form [type=submit]');
+  const form = page.locator('#expense-form');
+  await expect(form.locator('[name=title]')).toHaveValue('烧烤');
+  await expect(form.locator('[name=amount]')).toHaveValue('120.00');
+  const yesterday = await page.evaluate(() => {
+    const d = new Date(Date.now() - 864e5);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  await expect(form.locator('[name=date]')).toHaveValue(yesterday);
+  await expect(form.locator('[name=payer] option:checked')).toHaveText(/小林/);
+  await expect(form.locator('[name=participant]:checked')).toHaveCount(2);
+  await form.getByRole('button', { name: '保存账单' }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await page.goto('/app.html#expenses');
+  await expect(page.getByRole('button', { name: /烧烤 .*小林垫付/ })).toBeVisible();
+});
+
+test('two members can pay one bill together', async ({ page }) => {
+  await register(page, 'Joint');
+  await createLedger(page, '聚餐');
+  await addMember(page, '小林');
+  await addMember(page, '阿美');
+  await page.click('[data-action="new-expense"] >> visible=true');
+  const form = page.locator('#expense-form');
+  await form.locator('[name=amount]').fill('300');
+  await form.locator('[name=title]').fill('烤肉');
+  await form.locator('[data-joint-toggle]').click();
+  const inputs = form.locator('[data-joint-amount]');
+  await inputs.nth(0).fill('200');
+  await inputs.nth(1).fill('100');
+  await expect(form.locator('#joint-summary')).toContainText('¥300.00');
+  await form.getByRole('button', { name: '保存账单' }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await page.goto('/app.html#expenses');
+  await expect(page.getByText('共同付款 1/2')).toBeVisible();
+  await expect(page.getByText('共同付款 2/2')).toBeVisible();
+  await page.goto('/app.html#overview');
+  // I paid 200 and my share is 100: per bill I am owed part of mine and owe
+  // part of 小林's, and the two net to 100.
+  const amounts = page.locator('.balance-strip .balance-amount');
+  await expect(amounts.first()).not.toHaveText('¥0.00');
+  const [owed, owing] = (await amounts.allTextContents()).map((v) =>
+    Math.round(Number(v.replace(/[^\d.]/g, '')) * 100),
+  );
+  expect(owed - owing).toBe(10000);
+});
+
+test('a member without an account reports a payment through the statement link', async ({
+  browser,
+}) => {
+  const owner = await (await browser.newContext()).newPage();
+  await register(owner, 'Lender');
+  await createLedger(owner, '周末');
+  await addMember(owner, '访客');
+  await addExpense(owner, { amount: '80', title: '门票' });
+  const link = await owner.evaluate(async () => {
+    const call = (path, init = {}) =>
+      fetch(path, {
+        ...init,
+        headers: { 'Content-Type': 'application/json', 'X-Bill-Splitter': '1' },
+      }).then((r) => r.json());
+    const [ledger] = await call('/api/ledgers');
+    const view = await call(`/api/ledgers/${ledger.id}`);
+    const guest = view.members.find((m) => m.name === '访客');
+    const { token } = await call(`/api/ledgers/${ledger.id}/statement-links/${guest.id}`, {
+      method: 'POST',
+      body: '{}',
+    });
+    return `/statement.html#${token}`;
+  });
+
+  const guest = await (await browser.newContext()).newPage();
+  await guest.goto(link);
+  await expect(guest.getByText('Lender · ¥40.00 CNY')).toBeVisible();
+  await guest.getByRole('button', { name: '我已转账' }).click();
+  await guest.getByRole('button', { name: '告诉对方我已转账' }).click();
+  await expect(guest.getByText('已告诉对方。')).toBeVisible();
+  await expect(guest.getByText(/告诉 Lender 已转 ¥40.00/)).toBeVisible();
+
+  await owner.goto('/app.html#overview');
+  await owner.reload();
+  await expect(owner.getByText(/访客 通过结算链接说已转给 Lender ¥40.00/)).toBeVisible();
+  await owner.locator('#pending-tasks [data-batch-from]').click();
+  await owner.locator('dialog[open] [type=submit]').last().click();
+  await expect(owner.locator('dialog[open]')).toHaveCount(0);
+  await owner.reload();
+  await expect(owner.getByText(/通过结算链接说已转给/)).toHaveCount(0);
+});
+
+test('a trip ledger shows trip mode, defaults to the trip currency and ends into settle-up', async ({
+  page,
+}) => {
+  await register(page, 'Traveler');
+  await page.getByRole('button', { name: '新建账本' }).first().click();
+  await page.fill('#ledger-form [name=title]', 'Tokyo 5 days');
+  await page.selectOption('#ledger-form [name=projectType]', 'trip');
+  await page.selectOption('#ledger-form [name=tripCurrency]', 'USD');
+  await page.click('#ledger-form [type=submit]');
+  await expect(page.locator('#ledger-picker')).toContainText('Tokyo 5 days');
+  await addMember(page, '小林');
+  await page.click('[data-action="new-expense"] >> visible=true');
+  const form = page.locator('#expense-form');
+  await expect(form.locator('[name=fxCurrency]')).toHaveValue('USD');
+  await form.locator('[name=fxCurrency]').selectOption('CNY');
+  await form.locator('[name=amount]').fill('120');
+  await form.locator('[name=title]').fill('拉面');
+  await form.getByRole('button', { name: '保存账单' }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await page.goto('/app.html#overview');
+  const panel = page.locator('.trip-panel');
+  await expect(panel).toContainText('旅行模式');
+  await expect(panel).toContainText('¥120.00');
+  const download = page.waitForEvent('download');
+  await panel.getByRole('button', { name: '分享旅行小结' }).click();
+  // Headless Chromium drops non-ASCII download names, so this ledger uses an ASCII title.
+  expect((await download).suggestedFilename()).toBe('Tokyo 5 days.png');
+  await panel.getByRole('button', { name: '结束旅行并结算' }).click();
+  await page.locator('#trip-end-form').getByRole('button', { name: '结束旅行' }).click();
+  await expect(page).toHaveURL(/#settlements/);
+  await page.goto('/app.html#overview');
+  await expect(page.locator('.trip-panel')).toContainText('旅行已结束');
+});
+
+test('members comment on and react to an expense', async ({ page }) => {
+  await register(page, 'Talker');
+  await createLedger(page, '周末');
+  await addMember(page, '小林');
+  await addExpense(page, { amount: '88', title: '烧烤' });
+  await page.goto('/app.html#expenses');
+  await page.getByRole('button', { name: /烧烤/ }).click();
+  const dialog = page.locator('#action-dialog');
+  const discussion = dialog.locator('.expense-discussion');
+  await discussion.locator('textarea').fill('炭火钱算进去了');
+  await discussion.getByRole('button', { name: '发送' }).click();
+  await expect(discussion.locator('.comment-row')).toContainText('炭火钱算进去了');
+  await discussion.locator('[data-react="👍"]').click();
+  await expect(discussion.locator('[data-react="👍"]')).toHaveAttribute('aria-pressed', 'true');
+  await discussion.getByRole('button', { name: '删除' }).click();
+  await expect(discussion.locator('.comment-row')).toContainText('评论已删除');
+  await dialog.getByRole('button', { name: '完成' }).click();
+  await expect(page.locator('.expense-row').first()).not.toContainText('💬');
+});
+
+test('a Splitwise CSV export imports as a new ledger', async ({ page }) => {
+  await register(page, 'Importer');
+  await page.getByRole('button', { name: '导入账本' }).first().click();
+  const form = page.locator('#import-form');
+  await form.locator('[name=file]').setInputFiles({
+    name: 'Lisbon.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      [
+        'Date,Description,Category,Cost,Currency,Ana,Ben',
+        '2026-05-01,Dinner,Dining out,80.00,EUR,40.00,-40.00',
+        '2026-05-02,Ben paid Ana,Payment,10.00,EUR,-10.00,10.00',
+        '2026-05-03,Total balance,,,EUR,30.00,-30.00',
+      ].join('\n'),
+    ),
+  });
+  await expect(form).toContainText('Splitwise 导出');
+  await expect(form).toContainText('1笔转账记录');
+  await expect(form.locator('[name=title]')).toHaveValue('Lisbon');
+  await form.locator('[name=memberId]').selectOption({ label: 'Ana' });
+  await form.getByRole('button', { name: '导入为新账本' }).click();
+  await expect(page.locator('#ledger-picker')).toContainText('Lisbon');
+  await page.goto('/app.html#expenses');
+  await expect(page.getByText('转账：Ben paid Ana')).toBeVisible();
+});
+
+test('a family ledger records spending and income against monthly budgets', async ({ page }) => {
+  await register(page, 'Parent');
+  await page.getByRole('button', { name: '新建账本' }).first().click();
+  await page.fill('#ledger-form [name=title]', '我家');
+  await page.selectOption('#ledger-form [name=projectType]', 'family');
+  await page.click('#ledger-form [type=submit]');
+  await expect(page.locator('#ledger-picker')).toContainText('我家');
+  await addMember(page, '小美');
+  await page.goto('/app.html#overview');
+  await page.getByRole('button', { name: '设置预算' }).click();
+  await page.locator('#budget-form [name=food]').fill('1000');
+  await page.locator('#budget-form').getByRole('button', { name: '保存预算' }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await page.click('[data-action="new-expense"] >> visible=true');
+  const form = page.locator('#expense-form');
+  await expect(form.locator('.participant-fieldset')).toBeHidden();
+  await form.locator('[name=amount]').fill('1200');
+  await form.locator('[name=title]').fill('年货');
+  await form.locator('[name=category]').selectOption('food');
+  await form.getByRole('button', { name: '保存账单' }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await page.getByRole('button', { name: '记收入' }).first().click();
+  const income = page.locator('#income-form');
+  await income.locator('[name=amount]').fill('8000');
+  await income.locator('[name=title]').fill('工资');
+  await income.getByRole('button', { name: '保存收入' }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  const totals = page.locator('.family-totals');
+  await expect(totals).toContainText('¥8000.00');
+  await expect(totals).toContainText('¥1200.00');
+  await expect(totals).toContainText('¥6800.00');
+  await expect(page.locator('.family-budget.is-over')).toContainText('超支 ¥200.00');
+  await page.getByRole('button', { name: '年度报表' }).click();
+  await expect(page.locator('.family-year-table')).toBeVisible();
+});

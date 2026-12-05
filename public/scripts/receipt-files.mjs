@@ -1,18 +1,23 @@
+import { fail } from './domain-error.mjs';
 const MAX_RECEIPT_BYTES = 2 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
 
 export function detectedType(bytes) {
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-  if ([137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => bytes[index] === value)) return 'image/png';
-  const ascii = (start, text) => [...text].every((char, index) => bytes[start + index] === char.charCodeAt(0));
+  if ([137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => bytes[index] === value))
+    return 'image/png';
+  const ascii = (start, text) =>
+    [...text].every((char, index) => bytes[start + index] === char.charCodeAt(0));
   if (ascii(0, 'RIFF') && ascii(8, 'WEBP')) return 'image/webp';
   if (ascii(0, '%PDF-')) return 'application/pdf';
   return null;
 }
 
 function fileName(name, jpeg = false) {
-  const original = String(name || 'receipt').trim().replace(/[\u0000-\u001f\u007f]/g, '');
+  const original = String(name || 'receipt')
+    .trim()
+    .replace(/[\u0000-\u001f\u007f]/g, '');
   if (jpeg) return `${original.replace(/\.[^.]+$/, '').slice(0, 116) || 'receipt'}.jpg`;
   return original.slice(0, 120) || 'receipt';
 }
@@ -42,7 +47,9 @@ async function decodedImage(blob) {
 }
 
 function jpegBlob(canvas, quality) {
-  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error()), 'image/jpeg', quality));
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error())), 'image/jpeg', quality),
+  );
 }
 
 async function shrinkImage(bytes, type) {
@@ -70,7 +77,7 @@ async function shrinkImage(bytes, type) {
     }
     throw new Error();
   } catch {
-    throw new Error('无法处理这张图片，请换一张清晰的小尺寸图片。');
+    throw fail('无法处理这张图片，请换一张清晰的小尺寸图片。');
   } finally {
     image?.close?.();
   }
@@ -78,37 +85,64 @@ async function shrinkImage(bytes, type) {
 
 // Only local browser APIs are used; no receipt content leaves this page here.
 export async function readReceiptFile(file) {
-  if (!file || typeof file.arrayBuffer !== 'function' || !Number.isSafeInteger(file.size) || file.size < 1) {
-    throw new Error('收据文件为空或无法读取。');
+  if (
+    !file ||
+    typeof file.arrayBuffer !== 'function' ||
+    !Number.isSafeInteger(file.size) ||
+    file.size < 1
+  ) {
+    throw fail('收据文件为空或无法读取。');
   }
-  if (file.size > MAX_IMAGE_BYTES) throw new Error('图片不能超过 10 MB，PDF 不能超过 2 MB。');
+  if (file.size > MAX_IMAGE_BYTES) throw fail('图片不能超过 10 MB，PDF 不能超过 2 MB。');
   let bytes;
-  try { bytes = new Uint8Array(await file.arrayBuffer()); }
-  catch { throw new Error('收据文件为空或无法读取。'); }
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer());
+  } catch {
+    throw fail('收据文件为空或无法读取。');
+  }
   const type = detectedType(bytes);
-  if (!type || !TYPES.has(type) || file.type && file.type !== type) {
-    throw new Error('请选择有效的 JPG、PNG、WebP 图片或 PDF 收据。');
+  if (!type || !TYPES.has(type) || (file.type && file.type !== type)) {
+    throw fail('请选择有效的 JPG、PNG、WebP 图片或 PDF 收据。');
   }
   if (type === 'application/pdf' && bytes.length > MAX_RECEIPT_BYTES) {
-    throw new Error('PDF 不能超过 2 MB，请压缩后再添加。');
+    throw fail('PDF 不能超过 2 MB，请压缩后再添加。');
   }
   if (type.startsWith('image/') && bytes.length > MAX_RECEIPT_BYTES) {
     bytes = await shrinkImage(bytes, type);
-    return { name: fileName(file.name, true), type: 'image/jpeg', size: bytes.length, dataUrl: dataUrl(bytes, 'image/jpeg') };
+    return {
+      name: fileName(file.name, true),
+      type: 'image/jpeg',
+      size: bytes.length,
+      dataUrl: dataUrl(bytes, 'image/jpeg'),
+    };
   }
   return { name: fileName(file.name), type, size: bytes.length, dataUrl: dataUrl(bytes, type) };
 }
 
 export function receiptBlob(receipt) {
-  const invalid = () => new Error('收据文件无效，无法打开。');
-  if (!receipt || !TYPES.has(receipt.type) || !Number.isSafeInteger(receipt.size) || receipt.size < 1 || receipt.size > MAX_RECEIPT_BYTES) throw invalid();
+  const invalid = () => fail('收据文件无效，无法打开。');
+  if (
+    !receipt ||
+    !TYPES.has(receipt.type) ||
+    !Number.isSafeInteger(receipt.size) ||
+    receipt.size < 1 ||
+    receipt.size > MAX_RECEIPT_BYTES
+  )
+    throw invalid();
   const prefix = `data:${receipt.type};base64,`;
   if (typeof receipt.dataUrl !== 'string' || !receipt.dataUrl.startsWith(prefix)) throw invalid();
   const encoded = receipt.dataUrl.slice(prefix.length);
-  if (encoded.length > 4 * Math.ceil(MAX_RECEIPT_BYTES / 3) || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) throw invalid();
+  if (
+    encoded.length > 4 * Math.ceil(MAX_RECEIPT_BYTES / 3) ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)
+  )
+    throw invalid();
   let bytes;
-  try { bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0)); }
-  catch { throw invalid(); }
+  try {
+    bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
+  } catch {
+    throw invalid();
+  }
   if (bytes.length !== receipt.size || detectedType(bytes) !== receipt.type) throw invalid();
   return new Blob([bytes], { type: receipt.type });
 }

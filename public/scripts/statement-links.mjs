@@ -1,3 +1,4 @@
+import { publicUrl } from './api-config.mjs';
 import { apiRequest } from './api-store.mjs';
 import { getLanguage, registerMessages, t, translateError } from './i18n.mjs';
 import messages from './statement-messages.mjs';
@@ -9,12 +10,12 @@ export function mountStatementLinks(anchor, ledgerId, members, selectedId) {
   panel.className = 'entry-extras';
   panel.innerHTML = `<summary>${t('个人结算链接')}</summary>
     <label class="form-field"><span>${t('查看对象')}</span><select class="form-select"></select></label>
-    <p class="form-hint">${t('持有链接的人可以查看此人的待付、待收金额及往来成员姓名。链接 7 天内有效，可随时撤销。')}</p>
+    <p class="form-hint">${t('持有链接的人不用登录就能查看此人的待付、待收金额及往来成员姓名，看到收款人的收款码，并可以回复“确认账目”或“我已转账”（不会直接改动账目）。链接 7 天内有效，可随时撤销。')}</p>
     <p role="status"></p>
     <input class="form-input" type="url" aria-label="${t('个人结算链接')}" readonly hidden>
     <div class="form-actions">
       <button type="button" class="button secondary" data-command="retry" hidden>${t('重新获取链接状态')}</button>
-      <button type="button" class="button primary" data-command="create" hidden>${t('生成只读链接')}</button>
+      <button type="button" class="button primary" data-command="create" hidden>${t('生成结算链接')}</button>
       <button type="button" class="button secondary" data-command="copy" hidden>${t('复制链接')}</button>
       <button type="button" class="text-link" data-command="revoke" hidden>${t('撤销链接')}</button>
     </div>`;
@@ -34,7 +35,7 @@ export function mountStatementLinks(anchor, ledgerId, members, selectedId) {
     try {
       if (action === 'create') {
         const created = await apiRequest(route, { method: 'POST', body: {} });
-        const url = new URL('statement.html', location.href);
+        const url = publicUrl('statement.html');
         url.hash = created.token;
         address.value = url.href;
         link = created.link;

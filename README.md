@@ -225,6 +225,22 @@ See [budget reload consistency and feedback](docs/review/budget-reload-context-2
   financial records, history and attachment files. The current owner can archive a ledger
   as read-only and restore it later; archiving never cancels outstanding debt.
   See [the versioned export format](docs/ledger-export-format.md).
+- Trip ledgers show a trip panel (day X of N, today's spend, daily average, a per-day
+  bar strip), can default new expenses to a foreign currency, end the trip straight
+  into settle-up, and share a PNG summary card.
+- Members can comment on an expense and add one of six emoji reactions. Authors and
+  the owner can delete comments; archived ledgers are read-only. Export/import keeps them.
+- Import accepts a Splitwise group CSV export or a simple sheet with date, title,
+  amount, payer and (optional) participants columns. The CSV is turned into a ledger
+  backup in the browser and goes through the same preview and checks as a JSON
+  import. Splitwise rows with several people ahead are rebuilt from each member's
+  net amount, so balances match even when the original split cannot be recovered;
+  Splitwise payments become "转账" expenses that only offset balances.
+- Family ledgers (账本类型「家庭记账」) track a household's income and spending
+  instead of who owes whom: spending is recorded against the payer only (no splits,
+  no debts), members record income by type, monthly per-category budgets show
+  progress and overspend, and a yearly report lists income, spending and balance per
+  month. A ledger with existing splits cannot be switched to this type.
 
 Amounts use integer cents. Percentage inputs support two decimal places;
 unassigned percentages are covered by the payer and rounding preserves the
@@ -318,7 +334,6 @@ See [the complete follow-up checklist and evidence](docs/review/flow-completion-
 
 The [November 7 reliability review](docs/review/reliability-2026-11-07.md) covers stale single-payment protection, full-backup round trips, unified status filters and source-specific template drafts.
 
-
 ### 2026-11-07：连续记账与成员选择
 
 - 保存并继续记保留垫付人、日期、参与人、分摊方式；按比例保留比例及手动/自动状态。金额、用途、备注、附件和旧项目不会带入下一笔。
@@ -328,7 +343,6 @@ The [November 7 reliability review](docs/review/reliability-2026-11-07.md) cover
 - 手机默认收起成员、身份、日期筛选；收起后保留生效条件摘要，状态选择始终可见。
 
 验证记录：[连续记账体验复核](docs/review/entry-flow-2026-11-07.md)。
-
 
 ### 2026-11-07：批量名单与常用组合
 
@@ -360,7 +374,6 @@ The [November 7 reliability review](docs/review/reliability-2026-11-07.md) cover
 - 组合被删除后直接更新会显示准确状态，保留本地编辑。
 
 验证记录：[恢复与冲突边界复核](docs/review/recovery-boundaries-2026-11-09.md)。
-
 
 ### 项目、分类与个人消费（2026-11-09）
 
