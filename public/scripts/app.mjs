@@ -67,6 +67,7 @@ const escape = (value) =>
   );
 const params = new URLSearchParams(location.search);
 const demo = params.get('demo') === '1';
+let lastActivity = Date.now();
 const state = {
   store: null,
   ledgers: [],
@@ -382,7 +383,11 @@ function clearSession() {
   showSignIn();
 }
 function startAutoSync() {
-  autoSync ??= createAutoSync({ check: syncChanges, onUnauthorized: clearSession });
+  autoSync ??= createAutoSync({
+    check: syncChanges,
+    onUnauthorized: clearSession,
+    idle: () => Date.now() - lastActivity,
+  });
   autoSync.start();
 }
 function render({ consumptionData } = {}) {
@@ -2517,10 +2522,23 @@ window.addEventListener('popstate', leaveEntry);
 $('#language-picker').addEventListener('change', (event) => setLanguage(event.target.value));
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) activeEditor?.flush();
+  else lastActivity = Date.now();
   autoSync?.wake();
 });
 document.addEventListener('focusout', () => autoSync?.wake());
 window.addEventListener('online', () => autoSync?.wake());
+// Activity after a quiet period refreshes at once instead of waiting out the
+// longer idle interval.
+for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart'])
+  window.addEventListener(
+    type,
+    () => {
+      const wasIdle = Date.now() - lastActivity >= 60_000;
+      lastActivity = Date.now();
+      if (wasIdle) autoSync?.wake();
+    },
+    { passive: true, capture: true },
+  );
 window.addEventListener('focus', () => autoSync?.wake());
 window.addEventListener('pagehide', () => {
   leaveEntry();

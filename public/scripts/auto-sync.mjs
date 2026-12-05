@@ -1,5 +1,17 @@
 // One read at a time. Writes are never retried by this scheduler.
+// While the person is active the interval stays short; after a quiet minute it
+// lengthens step by step so idle open tabs stop polling every few seconds.
+// [idle shorter than, interval multiplier]: 3 s while active, 9 s after a quiet
+// minute, 60 s after five quiet minutes.
+export const IDLE_STEPS = [
+  [60_000, 1],
+  [5 * 60_000, 3],
+  [Infinity, 20],
+];
+export const idleDelay = (interval, idleMs) =>
+  interval * IDLE_STEPS.find(([limit]) => idleMs < limit)[1];
 export function createAutoSync({
+  idle = () => 0,
   check,
   onUnauthorized,
   visible = () => !document.hidden,
@@ -23,7 +35,7 @@ export function createAutoSync({
     running = true;
     try {
       await check();
-      delay = interval;
+      delay = idleDelay(interval, idle());
     } catch (error) {
       if (error.status === 401) {
         stop();

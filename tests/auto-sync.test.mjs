@@ -1,14 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAutoSync } from '../public/scripts/auto-sync.mjs';
+import { createAutoSync, idleDelay } from '../public/scripts/auto-sync.mjs';
 
-function fixture(check) {
+function fixture(check, idle) {
   let task,
     delay,
     shown = true,
     expired = 0;
   const sync = createAutoSync({
     check,
+    ...(idle ? { idle } : {}),
     visible: () => shown,
     onUnauthorized: () => expired++,
     setTimer(fn, ms) {
@@ -123,4 +124,27 @@ test('leaving a page during a read does not restart its timer', async () => {
   assert.equal(f.pending, false);
   f.sync.start();
   assert.equal(f.delay, 0);
+});
+
+test('idle pages poll less often and return to three seconds once the person is active', async () => {
+  assert.equal(idleDelay(3000, 0), 3000);
+  assert.equal(idleDelay(3000, 59_999), 3000);
+  assert.equal(idleDelay(3000, 60_000), 9000);
+  assert.equal(idleDelay(3000, 5 * 60_000), 60_000);
+  let quiet = 0;
+  const f = fixture(
+    async () => {},
+    () => quiet,
+  );
+  f.sync.start();
+  await f.tick();
+  assert.equal(f.delay, 3000);
+  quiet = 10 * 60_000;
+  await f.tick();
+  assert.equal(f.delay, 60_000);
+  quiet = 0;
+  f.sync.wake();
+  assert.equal(f.delay, 0);
+  await f.tick();
+  assert.equal(f.delay, 3000);
 });
