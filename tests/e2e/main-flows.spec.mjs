@@ -14,6 +14,11 @@ test('a new account creates a ledger, adds a member and splits an expense @mobil
   await expect(page.getByText('周末火锅')).toBeVisible();
 });
 
+const QR_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
 test('an invited friend claims a member, is approved and the owner records repayment', async ({
   browser,
 }) => {
@@ -44,6 +49,27 @@ test('an invited friend claims a member, is approved and the owner records repay
   await expect(friend.locator('#ledger-picker')).toContainText('旅行');
   await expect(friend.getByText('车票').first()).toBeVisible();
 
+  // The friend owes the owner, so the owner's payment code appears on the friend's settlement page.
+  await owner.click('[data-action="account"] >> visible=true');
+  await owner.click('[data-action="account-payment-codes"]');
+  await owner.click('[data-payment-code-edit="wechat"]');
+  await owner.setInputFiles('#payment-code-form [name=image]', {
+    name: 'wechat.png',
+    mimeType: 'image/png',
+    buffer: QR_PNG,
+  });
+  await owner.click('#payment-code-form [type=submit]');
+  await expect(owner.locator('dialog[open] [data-payment-code-remove="wechat"]')).toBeVisible();
+  await owner.click('dialog[open] [data-action="close-dialog"]');
+
+  await friend.goto('/app.html#settlements');
+  await friend.getByRole('button', { name: '看收款码' }).click();
+  await expect(friend.locator('dialog[open]')).toContainText('¥40.00');
+  const code = friend.locator('dialog[open] .payment-code img');
+  await expect(code).toHaveAttribute('alt', /微信收款码/);
+  await expect.poll(() => code.evaluate((img) => img.complete && img.naturalWidth)).toBe(1);
+  await friend.click('dialog[open] [data-action="close-dialog"]');
+
   await owner.goto('/app.html#overview');
   await expect(owner.getByText('¥40.00').first()).toBeVisible();
   await owner.goto('/app.html#settlements');
@@ -52,7 +78,8 @@ test('an invited friend claims a member, is approved and the owner records repay
   await dialog.locator('[type=submit]').last().click();
   await expect(owner.locator('dialog[open]')).toHaveCount(0);
   await owner.goto('/app.html#overview');
-  await expect(owner.getByText('¥40.00')).toHaveCount(0);
+  await expect(owner.locator('.balance-strip .balance-amount').first()).toHaveText('¥0.00');
+  await expect(owner.getByText('已结清').first()).toBeVisible();
 });
 
 test('account settings change the display name', async ({ page }) => {

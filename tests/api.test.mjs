@@ -76,7 +76,7 @@ const payload = (f) => ({
 before(async () => {
   await migrate(pool);
   await pool.query(
-    'TRUNCATE bs_email_tokens,bs_statement_links,bs_personal_budgets,bs_requests,bs_receipts,bs_invites,bs_memberships,bs_ledgers,bs_sessions,bs_identities,bs_users,bs_auth_limits',
+    'TRUNCATE bs_payment_codes,bs_email_tokens,bs_statement_links,bs_personal_budgets,bs_requests,bs_receipts,bs_invites,bs_memberships,bs_ledgers,bs_sessions,bs_identities,bs_users,bs_auth_limits',
   );
   app = await buildApp({ pool, origins: [origin] });
   alice = await register('Alice');

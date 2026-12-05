@@ -79,3 +79,11 @@ ALTER TABLE bs_receipts ADD COLUMN IF NOT EXISTS object_key text;
 ALTER TABLE bs_receipts DROP CONSTRAINT IF EXISTS bs_receipts_location_check;
 ALTER TABLE bs_receipts ADD CONSTRAINT bs_receipts_location_check
   CHECK ((bytes IS NULL) <> (object_key IS NULL));
+
+-- Payment QR codes shown to members of shared ledgers on the settlement page.
+CREATE TABLE IF NOT EXISTS bs_payment_codes (
+  user_id uuid NOT NULL REFERENCES bs_users(id),
+  kind text NOT NULL CHECK (kind IN ('wechat','alipay','other')),
+  mime text NOT NULL, bytes bytea NOT NULL, note text NOT NULL DEFAULT '',
+  updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id, kind)
+);

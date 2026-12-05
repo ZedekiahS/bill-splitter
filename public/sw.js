@@ -60,6 +60,7 @@ const ASSETS = [
   '/scripts/net-settlement.mjs',
   '/scripts/participant-groups.mjs',
   '/scripts/participant-tools.mjs',
+  '/scripts/payment-codes.mjs',
   '/scripts/payment-submission.mjs',
   '/scripts/percentage-entry.mjs',
   '/scripts/personal-budget.mjs',

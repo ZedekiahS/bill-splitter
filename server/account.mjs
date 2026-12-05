@@ -102,6 +102,11 @@ export function accountService(pool, { auth, ledgers, mailer, publicBase, receip
         'SELECT created_at AS "createdAt" FROM bs_users WHERE id=$1',
         [user.uid],
       );
+      const { rows: paymentCodes } = await pool.query(
+        `SELECT kind,note,mime,translate(encode(bytes,'base64'),E'\n','') AS data,updated_at AS "updatedAt"
+         FROM bs_payment_codes WHERE user_id=$1 ORDER BY kind`,
+        [user.uid],
+      );
       return {
         format: 'bill-splitter-account',
         version: 1,
@@ -116,6 +121,7 @@ export function accountService(pool, { auth, ledgers, mailer, publicBase, receip
         })),
         departedStatements: await ledgers.departedStatements(user),
         personalBudgets: budgets,
+        paymentCodes,
         note: '每个账本的完整记录和附件请在账本设置中分别导出。',
       };
     },
@@ -139,6 +145,7 @@ export function accountService(pool, { auth, ledgers, mailer, publicBase, receip
           'bs_email_tokens',
           'bs_requests',
           'bs_memberships',
+          'bs_payment_codes',
         ])
           await client.query(`DELETE FROM ${table} WHERE user_id=$1`, [user.uid]);
         // The id stays because shared records still reference it; nothing identifying does.

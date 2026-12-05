@@ -20,6 +20,7 @@ import { publicUrl, installReceiptLoader } from './api-config.mjs';
 import { registerServiceWorker, clearPrivateCache } from './pwa.mjs';
 import { paymentSubmission, pendingBatchPayments } from './payment-submission.mjs';
 import accountMessages from './account-messages.mjs';
+import { createPaymentCodes, paymentCodeSlot } from './payment-codes.mjs';
 import { createAccountSettings } from './account-settings.mjs';
 import {
   t,
@@ -468,6 +469,8 @@ function render({ consumptionData } = {}) {
       : '',
   );
   if (state.view === 'overview') renderPendingTasks();
+  if (state.view === 'settlements' && !demo)
+    paymentCodes.hydrate($('#main-content'), state.snapshot.ledger.id);
   if (['personal', 'project-stats'].includes(state.view)) renderConsumption(consumptionData);
   document.querySelector('.scope-control').hidden = state.view === 'personal';
   document.querySelector('[data-action="ledger-options"]').hidden = state.view === 'personal';
@@ -1008,7 +1011,7 @@ function settlementsView() {
       .join('')}</div>` +
     netOffersMarkup(groups, state.snapshot, state.store, { memberName, money, escape }) +
     (all ? suggestedTransfersMarkup(ledgerGroups, { memberName, money, escape }) : '') +
-    `<div class="overview-grid"><div class="main-column"><section class="panel"><div class="section-heading"><h2>${t('待结清')}</h2><span class="count-label">${t('{count}笔往来', { count: groups.length })}</span></div>${groups.length ? groups.map((group, index) => `${!all && (index === 0 || (groups[index - 1].fromMemberId === myId) !== (group.fromMemberId === myId)) ? `<h3>${t(group.fromMemberId === myId ? '我要付给谁' : '谁需要付给我')}</h3>` : ''}<div class="settlement-group"><div class="settlement-row">${avatar(memberName(group.fromMemberId))}<div class="member-info"><strong>${escape(memberName(group.fromMemberId))} → ${escape(memberName(group.toMemberId))}</strong><small>${t('{count}笔账单', { count: group.expenses.length })}</small></div><strong class="settlement-amount">${money(group.totalCents)}</strong>${canReceive(group.expenses[0], group.toMemberId) ? `<button class="button secondary small-button" data-batch-from="${escape(group.fromMemberId)}" data-batch-to="${escape(group.toMemberId)}">${t('记录收款')}</button>` : `<span class="badge neutral">${t('待收款人确认')}</span>`}</div><details><summary>${t('查看明细')}</summary>${group.expenses.map((e) => `<div class="settlement-line"><button class="text-link" data-expense="${escape(e.id)}">${escape(e.title)}</button><span>${escape(dateText(e.date))}</span><strong>${money(e.remainingCents)}</strong></div>`).join('')}</details></div>`).join('') : empty(t(all ? '这个账本已经结清' : '没有未结清的往来。'), all ? t('每一笔共同开销都已对上。') : '')}</section>
+    `<div class="overview-grid"><div class="main-column"><section class="panel"><div class="section-heading"><h2>${t('待结清')}</h2><span class="count-label">${t('{count}笔往来', { count: groups.length })}</span></div>${groups.length ? groups.map((group, index) => `${!all && (index === 0 || (groups[index - 1].fromMemberId === myId) !== (group.fromMemberId === myId)) ? `<h3>${t(group.fromMemberId === myId ? '我要付给谁' : '谁需要付给我')}</h3>` : ''}<div class="settlement-group"><div class="settlement-row">${avatar(memberName(group.fromMemberId))}<div class="member-info"><strong>${escape(memberName(group.fromMemberId))} → ${escape(memberName(group.toMemberId))}</strong><small>${t('{count}笔账单', { count: group.expenses.length })}</small></div><strong class="settlement-amount">${money(group.totalCents)}</strong>${!demo && group.fromMemberId === myId ? paymentCodeSlot(escape(group.toMemberId), escape(money(group.totalCents))) : ''}${canReceive(group.expenses[0], group.toMemberId) ? `<button class="button secondary small-button" data-batch-from="${escape(group.fromMemberId)}" data-batch-to="${escape(group.toMemberId)}">${t('记录收款')}</button>` : `<span class="badge neutral">${t('待收款人确认')}</span>`}</div><details><summary>${t('查看明细')}</summary>${group.expenses.map((e) => `<div class="settlement-line"><button class="text-link" data-expense="${escape(e.id)}">${escape(e.title)}</button><span>${escape(dateText(e.date))}</span><strong>${money(e.remainingCents)}</strong></div>`).join('')}</details></div>`).join('') : empty(t(all ? '这个账本已经结清' : '没有未结清的往来。'), all ? t('每一笔共同开销都已对上。') : '')}</section>
     <section class="panel-quiet"><div class="section-heading"><h2>${t('还款流水')}</h2><span class="count-label">${t('{count}条记录', { count: payments.length })}</span></div>${
       payments.length
         ? payments
@@ -2146,6 +2149,16 @@ const accountSettings = createAccountSettings({
     location.href = 'index.html';
   },
 });
+const paymentCodes = createPaymentCodes({
+  apiRequest: (...args) => apiRequest(...args),
+  openDialog: (title, body) => openDialog(title, body),
+  submitForm,
+  errorSlot,
+  toast: (message) => toast(message),
+  t: (...args) => t(...args),
+  escape,
+  memberName: (id) => memberName(id),
+});
 async function accountDialog() {
   if (!state.store) {
     showSignIn();
@@ -2162,7 +2175,7 @@ async function accountDialog() {
         : '');
   const settings = demo
     ? ''
-    : `<div class="account-actions"><button class="button secondary" data-action="account-profile">${t('修改称呼')}</button><button class="button secondary" data-action="account-password">${t('修改密码')}</button><button class="button secondary" data-action="recovery-code">${t('设置恢复码')}</button>${user.emailVerified ? '' : `<button class="button secondary" data-action="account-verify" hidden>${t('验证邮箱')}</button>`}<button class="button secondary" data-action="account-export">${t('导出我的数据')}</button><button class="button secondary" data-action="account-signout-all">${t('退出所有设备')}</button><button class="button secondary" data-action="account-delete">${t('注销账号')}</button></div>`;
+    : `<div class="account-actions"><button class="button secondary" data-action="account-profile">${t('修改称呼')}</button><button class="button secondary" data-action="account-password">${t('修改密码')}</button><button class="button secondary" data-action="account-payment-codes">${t('我的收款码')}</button><button class="button secondary" data-action="recovery-code">${t('设置恢复码')}</button>${user.emailVerified ? '' : `<button class="button secondary" data-action="account-verify" hidden>${t('验证邮箱')}</button>`}<button class="button secondary" data-action="account-export">${t('导出我的数据')}</button><button class="button secondary" data-action="account-signout-all">${t('退出所有设备')}</button><button class="button secondary" data-action="account-delete">${t('注销账号')}</button></div>`;
   openDialog(
     t('我的账号'),
     `<p>${account}</p>${settings}<div class="form-actions"><button class="button secondary" data-action="departed-statements">${t('已退出账本的结算')}</button>${demo ? `<a class="button primary" href="index.html">${t('登录账号')}</a>` : `<button class="button primary" id="sign-out">${t('退出登录')}</button>`}</div>`,
@@ -2189,6 +2202,10 @@ async function accountDialog() {
 document.addEventListener('click', async (event) => {
   const el = event.target.closest('button,a');
   if (!el) return;
+  if (el.dataset.paymentCodeMember) {
+    paymentCodes.show(state.snapshot.ledger.id, el.dataset.paymentCodeMember, el.dataset.amount);
+    return;
+  }
   if (el.dataset.viewReceipt) {
     openReceiptViewer(el.dataset.viewReceipt, el.dataset.receiptName, el);
     return;
@@ -2529,6 +2546,7 @@ document.addEventListener('click', async (event) => {
   if (action === 'account-export') accountSettings.exportData();
   if (action === 'account-signout-all') accountSettings.signOutEverywhere();
   if (action === 'account-delete') accountSettings.deleteAccount();
+  if (action === 'account-payment-codes') paymentCodes.manage();
   if (action === 'account') accountDialog();
   if (action === 'refresh') {
     el.disabled = true;

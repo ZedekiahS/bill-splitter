@@ -85,4 +85,34 @@ export default {
   '文件或请求太大，请减小后重试。': 'The upload is too large. Reduce the file size and try again.',
   '这次操作的内容已改变，请刷新后重试。': 'This operation has changed. Refresh and try again.',
   '页面不存在。': 'This page could not be found.',
+  我的收款码: 'My payment codes',
+  微信收款码: 'WeChat Pay code',
+  支付宝收款码: 'Alipay code',
+  其他收款码: 'Other payment code',
+  看收款码: 'Payment codes',
+  '付款给 {name}': 'Pay {name}',
+  '应付 {amount}': 'Amount due: {amount}',
+  '{name}的{kind}': "{name}'s {kind}",
+  '对方还没有上传收款码。': 'This person has not uploaded a payment code yet.',
+  '在手机上可以长按保存图片，再用微信或支付宝扫一扫识别。转账后请提醒对方在结算页记录收款。':
+    'On a phone, press and hold to save the image, then scan it in WeChat or Alipay. After paying, ask them to record the payment on the settlement page.',
+  '和你在同一个账本里的成员，在结算页给你转账时能看到这些收款码。':
+    'Members of ledgers you share can see these codes on the settlement page when they pay you.',
+  未上传: 'Not uploaded',
+  更换: 'Replace',
+  上传: 'Upload',
+  删除: 'Delete',
+  收款码图片: 'Payment code image',
+  '备注（可选）': 'Note (optional)',
+  '例如：支付宝账号 138****0000': 'For example: Alipay account 138****0000',
+  '在微信或支付宝里打开“收款码”，截图后上传。图片只给同账本的成员看。':
+    'Open "Receive money" in WeChat or Alipay, take a screenshot and upload it. Only members of ledgers you share can see it.',
+  '请上传 PNG、JPG 或 WebP 格式的收款码图片。':
+    'Upload the payment code as a PNG, JPG or WebP image.',
+  '收款码图片不能超过 1 MB，请截图后裁剪再上传。':
+    'The payment code image must be 1 MB or smaller. Crop the screenshot and try again.',
+  '请选择收款码类型。': 'Choose a payment code type.',
+  '备注不能超过 60 个字。': 'The note can be at most 60 characters.',
+  '找不到这位成员的收款码。': "This member's payment code was not found.",
+  '找不到这个账本。': 'Ledger not found.',
 };

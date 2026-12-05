@@ -57,7 +57,7 @@ export function publicUrl(path) {
 }
 
 // In token mode <img src="/api/..."> and download links cannot carry the bearer
-// token, so private receipt URLs are fetched and swapped for blob: URLs.
+// token, so private receipt and payment-code URLs are fetched and swapped for blob: URLs.
 const blobs = new Map();
 async function blobUrl(path) {
   if (!blobs.has(path))
@@ -75,7 +75,11 @@ async function blobUrl(path) {
     throw error;
   }
 }
-const PRIVATE = /^\/api\/ledgers\/[a-f0-9-]+\/receipts\/[a-f0-9-]+$/;
+const PRIVATE = new RegExp(
+  '^/api/(ledgers/[a-f0-9-]+/(receipts/[a-f0-9-]+|members/[A-Za-z0-9_-]+/payment-codes/[a-z]+)' +
+    '|account/payment-codes/[a-z]+)(\\?v=\\d+)?$',
+);
+export const privateApiPath = (path) => PRIVATE.test(path || '');
 function hydrate(root) {
   for (const [selector, attribute] of [
     ['img[src^="/api/"]', 'src'],
@@ -84,7 +88,7 @@ function hydrate(root) {
   ])
     for (const node of root.querySelectorAll?.(selector) || []) {
       const path = node.getAttribute(attribute);
-      if (!PRIVATE.test(path)) continue;
+      if (!privateApiPath(path)) continue;
       node.setAttribute(attribute, '');
       blobUrl(path).then(
         (url) => node.setAttribute(attribute, url),

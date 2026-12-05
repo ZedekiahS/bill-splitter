@@ -6,6 +6,7 @@ import { authService, HttpError } from './auth.mjs';
 import { DomainError } from '../public/scripts/domain-error.mjs';
 import { ledgerService } from './ledgers.mjs';
 import { accountService } from './account.mjs';
+import { paymentCodeService } from './payment-codes.mjs';
 import { exportStream } from './ledger-export.mjs';
 import { importUploads } from './import-uploads.mjs';
 import { exchangeRateService } from './exchange-rates.mjs';
@@ -196,6 +197,34 @@ export async function buildApp({
   app.get('/api/account/deletion-plan', (request) => account.deletionPlan(request));
   app.post('/api/account/delete', (request, reply) => account.deleteAccount(request, reply));
   const result = async (promise) => ({ result: (await promise) ?? null });
+  const paymentCodes = paymentCodeService(pool);
+  const sendCode = (reply, code) =>
+    reply
+      .header('Content-Type', code.mime)
+      .header('Cache-Control', 'private, no-store')
+      .send(code.bytes);
+  app.get('/api/account/payment-codes', (request) => paymentCodes.mine(request.user));
+  app.post('/api/account/payment-codes', (request) =>
+    paymentCodes.save(request.user, request.body),
+  );
+  app.post('/api/account/payment-codes/remove', (request) =>
+    paymentCodes.remove(request.user, request.body),
+  );
+  app.get('/api/account/payment-codes/:kind', async (request, reply) =>
+    sendCode(reply, await paymentCodes.image(request.user, request.params.kind)),
+  );
+  app.get('/api/ledgers/:id/payment-codes', (request) =>
+    paymentCodes.forLedger(request.user, request.params.id),
+  );
+  app.get('/api/ledgers/:id/members/:memberId/payment-codes/:kind', async (request, reply) =>
+    sendCode(
+      reply,
+      await paymentCodes.image(request.user, request.params.kind, {
+        ledgerId: request.params.id,
+        memberId: request.params.memberId,
+      }),
+    ),
+  );
   app.get('/api/ledgers', (request) => ledgers.list(request.user));
   app.get('/api/departed-statements', (request) => ledgers.departedStatements(request.user));
   app.post('/api/personal-budget', (request) =>
