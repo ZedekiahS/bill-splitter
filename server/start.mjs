@@ -13,6 +13,10 @@ const { buildApp } = await import('./app.mjs');
 const { startMaintenance } = await import('./maintenance.mjs');
 const { createMailer } = await import('./mailer.mjs');
 const { createReceiptStorage } = await import('./receipt-storage.mjs');
+const { createErrorReporter } = await import('./error-reporting.mjs');
+const { revision } = await import('./revision.mjs');
+const errorReporter = createErrorReporter(process.env, { release: revision || undefined });
+process.on('unhandledRejection', (error) => errorReporter.capture(error, { kind: 'process' }));
 const production = process.env.NODE_ENV === 'production',
   port = Number(process.env.PORT || 2801);
 const pool = database(process.env.DATABASE_URL);
@@ -28,6 +32,7 @@ const app = await buildApp({
   trustProxy: process.env.TRUST_PROXY || false,
   mailer: createMailer(process.env),
   receiptStorage: createReceiptStorage(process.env),
+  errorReporter,
   appOrigins: (process.env.APP_ORIGINS || '').split(',').map((s) => s.trim()),
   publicBase: process.env.PUBLIC_BASE_URL || undefined,
 });

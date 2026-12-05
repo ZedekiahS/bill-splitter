@@ -27,6 +27,7 @@ export async function buildApp({
   mailer = { enabled: false, async send() {} },
   appOrigins = [],
   receiptStorage = null,
+  errorReporter = { enabled: false, capture() {} },
   publicBase = origins[0],
 }) {
   const allowed = new Set(origins);
@@ -84,6 +85,8 @@ export async function buildApp({
       code = 'invalid';
       message = '请求内容无效，请刷新后重试。';
     }
+    if (status >= 500)
+      errorReporter.capture(error, { route: request.routeOptions.url || 'unmatched' });
     if (status >= 500)
       request.log.error(
         {

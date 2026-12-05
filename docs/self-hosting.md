@@ -194,3 +194,26 @@ then uploaded to the bucket and the database keeps only their metadata. Run
 without `--dry-run`, to move existing receipts; each one is read back and compared
 before its database copy is cleared. Keep the bucket private and back it up
 alongside the database: a database backup alone no longer contains the files.
+
+## Error reporting and restore drills (optional)
+
+Set `SENTRY_DSN` to send server errors (HTTP 5xx and unhandled rejections) to
+Sentry or a compatible service such as GlitchTip. Reports contain only what the
+logs already allow: error type, database error code, application source
+locations, the route pattern and the release commit. Messages, URLs, headers,
+request bodies and account data are never sent. At most 30 reports are sent per
+ten minutes.
+
+Run a restore drill regularly, for example monthly, to prove that backups can be
+restored:
+
+```powershell
+node scripts/backup-drill.mjs
+```
+
+With `DATABASE_URL` and the libpq variables from the restore section set, it
+dumps the live database, restores it into a new scratch database with
+`scripts/restore-database.mjs`, compares users, ledgers, receipts and every
+ledger's member balances, and then drops the scratch database (`--keep` keeps it).
+Receipts kept in object storage are not part of the database dump; back up the
+bucket separately.
