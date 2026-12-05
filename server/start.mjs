@@ -11,6 +11,7 @@ if (expected !== undefined) {
 const { database } = await import('./database.mjs');
 const { buildApp } = await import('./app.mjs');
 const { startMaintenance } = await import('./maintenance.mjs');
+const { createMailer } = await import('./mailer.mjs');
 const production = process.env.NODE_ENV === 'production',
   port = Number(process.env.PORT || 2801);
 const pool = database(process.env.DATABASE_URL);
@@ -24,6 +25,8 @@ const app = await buildApp({
     .map((s) => s.trim()),
   registration: process.env.ALLOW_REGISTRATION !== 'false',
   trustProxy: process.env.TRUST_PROXY || false,
+  mailer: createMailer(process.env),
+  publicBase: process.env.PUBLIC_BASE_URL || undefined,
 });
 await app.listen({ port, host: process.env.HOST || '127.0.0.1' });
 const stopMaintenance = startMaintenance(pool, app.log);

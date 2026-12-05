@@ -19,7 +19,7 @@ export class HttpError extends DomainError {
 const fail = (message, status = 400) => {
   throw new HttpError(status, message);
 };
-function email(value) {
+export function email(value) {
   if (
     typeof value !== 'string' ||
     value.length > 254 ||
@@ -28,7 +28,7 @@ function email(value) {
     fail('请输入有效的邮箱地址。');
   return value.trim().toLowerCase();
 }
-function password(value) {
+export function password(value) {
   if (typeof value !== 'string' || value.length < 10 || value.length > 128)
     fail('密码需为 10–128 个字符。');
   return value;
@@ -36,11 +36,11 @@ function password(value) {
 async function derive(value, salt) {
   return scrypt(value, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
 }
-async function encode(value) {
+export async function encode(value) {
   const salt = randomBytes(16).toString('hex');
   return `${salt}:${(await derive(value, salt)).toString('hex')}`;
 }
-async function matches(value, encoded) {
+export async function matches(value, encoded) {
   const [salt, key] = encoded.split(':');
   const actual = await derive(value, salt);
   return timingSafeEqual(actual, Buffer.from(key, 'hex'));
@@ -74,6 +74,10 @@ export function authService(pool, { secure = false, registration = true } = {}) 
     reply.header('Set-Cookie', cookie(raw, 7 * 86400));
   }
   return {
+    cookie,
+    token,
+    limit,
+    session,
     async recoveryCode(request) {
       const user = await this.current(request);
       if (!user) fail('登录已过期，请重新登录。', 401);
@@ -128,7 +132,8 @@ export function authService(pool, { secure = false, registration = true } = {}) 
       const raw = token(request);
       if (!/^[A-Za-z0-9_-]{43}$/.test(raw)) return null;
       const { rows } = await pool.query(
-        `SELECT u.id AS uid,u.display_name AS "displayName",i.subject AS email
+        `SELECT u.id AS uid,u.display_name AS "displayName",i.subject AS email,
+        coalesce(i.verified,false) AS "emailVerified"
         FROM bs_sessions s JOIN bs_users u ON u.id=s.user_id LEFT JOIN bs_identities i ON i.user_id=u.id AND i.provider='email'
         WHERE s.token_hash=$1 AND s.expires_at>now()`,
         [hash(raw)],

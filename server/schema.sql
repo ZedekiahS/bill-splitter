@@ -62,3 +62,12 @@ CREATE TABLE IF NOT EXISTS bs_statement_links (
 CREATE INDEX IF NOT EXISTS bs_requests_created ON bs_requests(created_at);
 CREATE INDEX IF NOT EXISTS bs_auth_limits_expiry ON bs_auth_limits(expires_at);
 CREATE INDEX IF NOT EXISTS bs_statement_links_expiry ON bs_statement_links(expires_at);
+
+-- One-time links sent by email (verification, password reset). Only hashes are stored.
+CREATE TABLE IF NOT EXISTS bs_email_tokens (
+  token_hash text PRIMARY KEY, user_id uuid NOT NULL REFERENCES bs_users(id),
+  purpose text NOT NULL CHECK (purpose IN ('verify','reset')), email text NOT NULL,
+  expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS bs_email_tokens_user ON bs_email_tokens(user_id, purpose);
+ALTER TABLE bs_users ADD COLUMN IF NOT EXISTS deleted_at timestamptz;

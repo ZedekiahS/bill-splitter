@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { authService, HttpError } from './auth.mjs';
 import { DomainError } from '../public/scripts/domain-error.mjs';
 import { ledgerService } from './ledgers.mjs';
+import { accountService } from './account.mjs';
 import { exportStream } from './ledger-export.mjs';
 import { importUploads } from './import-uploads.mjs';
 import { exchangeRateService } from './exchange-rates.mjs';
@@ -23,6 +24,8 @@ export async function buildApp({
   registration = true,
   trustProxy = false,
   logger = false,
+  mailer = { enabled: false, async send() {} },
+  publicBase = origins[0],
 }) {
   const allowed = new Set(origins);
   if (
@@ -42,6 +45,7 @@ export async function buildApp({
   installRequestLogging(app);
   const auth = authService(pool, { secure: production, registration }),
     ledgers = ledgerService(pool);
+  const account = accountService(pool, { auth, ledgers, mailer, publicBase });
   const uploads = importUploads();
   app.addContentTypeParser('application/octet-stream', (_request, stream, done) =>
     done(null, stream),
@@ -127,6 +131,19 @@ export async function buildApp({
   app.post('/api/auth/logout', (request, reply) => auth.logout(request, reply));
   app.post('/api/auth/recovery-code', (request) => auth.recoveryCode(request));
   app.post('/api/auth/recover', (request, reply) => auth.recover(request, reply));
+  app.get('/api/auth/config', () => account.config());
+  app.post('/api/auth/verify-email', (request) => account.verifyEmail(request));
+  app.post('/api/auth/reset-request', (request) => account.requestReset(request));
+  app.post('/api/auth/reset-password', (request, reply) => account.resetPassword(request, reply));
+  app.post('/api/account/profile', (request) => account.updateProfile(request));
+  app.post('/api/account/password', (request, reply) => account.changePassword(request, reply));
+  app.post('/api/account/sign-out-everywhere', (request, reply) =>
+    account.signOutEverywhere(request, reply),
+  );
+  app.post('/api/account/verification-email', (request) => account.sendVerification(request));
+  app.get('/api/account/export', (request) => account.exportData(request));
+  app.get('/api/account/deletion-plan', (request) => account.deletionPlan(request));
+  app.post('/api/account/delete', (request, reply) => account.deleteAccount(request, reply));
   const result = async (promise) => ({ result: (await promise) ?? null });
   app.get('/api/ledgers', (request) => ledgers.list(request.user));
   app.get('/api/departed-statements', (request) => ledgers.departedStatements(request.user));

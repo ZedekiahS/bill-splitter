@@ -11,7 +11,11 @@ import { randomUUID } from 'node:crypto';
 import { createStateStore } from '../public/scripts/ledger-domain.mjs';
 import { receiptBlob } from '../public/scripts/receipt-files.mjs';
 import { transaction } from './database.mjs';
-import { departedStatements } from '../public/scripts/ledger-membership.mjs';
+import {
+  departedStatements,
+  departureTemplates,
+  leaveLedger,
+} from '../public/scripts/ledger-membership.mjs';
 import { HttpError, hash } from './auth.mjs';
 import { readImport, restoreState } from './ledger-import.mjs';
 export const uuid = (value) =>
@@ -296,6 +300,59 @@ export function ledgerService(pool) {
         [user.uid],
       );
       return rows.map((row) => ({ ...row.ledger, id: row.id }));
+    },
+    // What deleting this account does to each current ledger. A ledger the account
+    // owns while other accounts still use it blocks deletion until ownership is
+    // handed over; a ledger no other account uses is deleted; any other ledger is
+    // left exactly as a member leaving it would.
+    async accountDeparture(user, { client = pool, apply = false } = {}) {
+      const { rows } = await client.query(
+        `SELECT l.id,l.body FROM bs_ledgers l ${currentMembership} WHERE m.user_id=$1 ORDER BY l.id${apply ? ' FOR UPDATE OF l' : ''}`,
+        [user.uid],
+      );
+      const plan = { blocked: [], remove: [], leave: [] };
+      for (const { id: ledgerId, body } of rows) {
+        const ledger = body.ledgers[ledgerId],
+          others = ledger.memberUids.filter((uid) => uid !== user.uid),
+          entry = { id: ledgerId, title: ledger.title };
+        if (ledger.ownerUid === user.uid) plan[others.length ? 'blocked' : 'remove'].push(entry);
+        else plan.leave.push(entry);
+        if (!apply || plan.blocked.length) continue;
+        if (ledger.ownerUid === user.uid) {
+          await client.query('DELETE FROM bs_receipts WHERE ledger_id=$1', [ledgerId]);
+          await client.query('DELETE FROM bs_invites WHERE ledger_id=$1', [ledgerId]);
+          await client.query('DELETE FROM bs_statement_links WHERE ledger_id=$1', [ledgerId]);
+          await client.query('DELETE FROM bs_memberships WHERE ledger_id=$1', [ledgerId]);
+          await client.query('DELETE FROM bs_ledgers WHERE id=$1', [ledgerId]);
+        } else {
+          const memberId = Object.entries(body.members[ledgerId]).find(
+            ([, member]) => member.uid === user.uid,
+          )?.[0];
+          const templates = departureTemplates(
+            Object.entries(body.templates[ledgerId] || {}).map(([tid, t]) => ({ ...t, id: tid })),
+            memberId,
+          );
+          const left = leaveLedger(body, ledgerId, user, new Date().toISOString(), templates);
+          // A deleted account keeps no private departure statement.
+          delete body.departures[ledgerId][left];
+          await client.query('DELETE FROM bs_statement_links WHERE ledger_id=$1 AND member_id=$2', [
+            ledgerId,
+            left,
+          ]);
+          await client.query('DELETE FROM bs_memberships WHERE ledger_id=$1 AND user_id=$2', [
+            ledgerId,
+            user.uid,
+          ]);
+          await save(client, ledgerId, body);
+        }
+      }
+      if (apply && plan.blocked.length)
+        throw new HttpError(
+          409,
+          '请先把你管理的共同账本移交给其他成员，再注销账号。',
+          'ownership_required',
+        );
+      return plan;
     },
     async departedStatements(user) {
       const { rows } = await pool.query(
