@@ -16,6 +16,8 @@ import { createReminderSettings } from '../public/scripts/reminder-settings.mjs'
 import { createSmartEntry, expenseOptions } from '../public/scripts/smart-entry.mjs';
 import { tripSummary, tripPanelMarkup, shareTripCard } from '../public/scripts/trip-mode.mjs';
 import { expenseCurrencies } from '../public/scripts/exchange-rate.mjs';
+import { discussionMarkup, mountDiscussion } from '../public/scripts/expense-discussion.mjs';
+import { commentCount } from '../public/scripts/expense-comments.mjs';
 import { publicUrl, installReceiptLoader } from '../public/scripts/api-config.mjs';
 import { JSDOM } from 'jsdom';
 import { mountConsumption } from '../public/scripts/consumption-view.mjs';
@@ -160,6 +162,9 @@ async function fixture(today = '2026-11-09') {
     tripPanelMarkup,
     shareTripCard,
     expenseCurrencies,
+    discussionMarkup,
+    mountDiscussion,
+    commentCount,
     paymentCodeSlot,
     publicUrl,
     installReceiptLoader,

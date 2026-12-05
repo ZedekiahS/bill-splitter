@@ -3504,3 +3504,68 @@ test('joint payers: one bill paid by two members balances exactly and reverses a
     after.expenses.filter((e) => e.joint?.id === jointId).every((e) => e.status === 'reversed'),
   );
 });
+
+test('expense comments and reactions: members discuss a bill, authors delete, export carries them', async () => {
+  const { id, b, c } = await trio();
+  await command(alice, id, 'addExpense', [
+    {
+      title: '民宿',
+      date: '2026-11-30',
+      amountCents: 90000,
+      payerMemberId: 'owner',
+      shares: { owner: 30000, [b]: 30000, [c]: 30000 },
+    },
+  ]);
+  const expenseId = (await snapshot(alice, id)).expenses[0].id;
+  const first = await command(bob, id, 'addComment', [expenseId, '  含清洁费吗？ ']);
+  await command(alice, id, 'addComment', [expenseId, '含的，发票在附件里']);
+  assert.equal(await command(chen, id, 'toggleReaction', [expenseId, '👍']), true);
+  assert.equal(await command(bob, id, 'toggleReaction', [expenseId, '👍']), true);
+  assert.equal(await command(bob, id, 'toggleReaction', [expenseId, '👍']), false);
+  await command(alice, id, 'toggleReaction', [expenseId, '✅']);
+  let view = await snapshot(chen, id);
+  assert.deepEqual(
+    view.comments.map((x) => [x.memberId, x.text]),
+    [
+      [b, '含清洁费吗？'],
+      ['owner', '含的，发票在附件里'],
+    ],
+  );
+  assert.deepEqual(view.reactions[expenseId], { '👍': [c], '✅': ['owner'] });
+
+  const status = async (user, type, args) =>
+    (await request(user, 'POST', `/api/ledgers/${id}/commands`, { type, args })).status;
+  assert.equal(await status(bob, 'addComment', [expenseId, '   ']), 400);
+  assert.equal(await status(bob, 'addComment', [expenseId, 'x'.repeat(501)]), 400);
+  assert.equal(await status(bob, 'addComment', ['missing', 'hi']), 400);
+  assert.equal(await status(bob, 'toggleReaction', [expenseId, '💩']), 400);
+  // Only the author or the admin deletes a comment.
+  assert.equal(await status(chen, 'deleteComment', [first]), 403);
+  await command(alice, id, 'deleteComment', [first]);
+  assert.equal(await status(bob, 'deleteComment', [first]), 400);
+  view = await snapshot(bob, id);
+  assert.equal(view.comments[0].text, '');
+  assert.ok(view.comments[0].deletedAt);
+
+  const response = await fetch(base + `/api/ledgers/${id}/export`, {
+    headers: { cookie: alice.cookie },
+  });
+  const imported = await good(alice, 'POST', '/api/ledger-import', {
+    format: 'zip',
+    content: Buffer.from(await response.arrayBuffer()).toString('base64'),
+    memberId: 'owner',
+  });
+  const copy = await snapshot(alice, imported),
+    me = copy.members.find((m) => m.uid).id;
+  assert.deepEqual(
+    copy.comments.map((x) => [x.memberId, x.text, x.expenseId]),
+    [[me, '含的，发票在附件里', copy.expenses[0].id]],
+  );
+  const reactions = copy.reactions[copy.expenses[0].id];
+  assert.deepEqual(Object.keys(reactions).sort(), ['✅', '👍'].sort());
+  assert.deepEqual(reactions['✅'], [me]);
+
+  // Archived ledgers are read-only for discussion too.
+  await command(alice, id, 'setLedgerStatus', ['archived']);
+  assert.equal(await status(bob, 'addComment', [expenseId, '还有问题']), 400);
+});

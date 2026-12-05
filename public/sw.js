@@ -31,6 +31,8 @@ const ASSETS = [
   '/scripts/entry-context.mjs',
   '/scripts/exchange-rate.mjs',
   '/scripts/expense-analytics.mjs',
+  '/scripts/expense-comments.mjs',
+  '/scripts/expense-discussion.mjs',
   '/scripts/expense-drafts.mjs',
   '/scripts/expense-entry.mjs',
   '/scripts/expense-features.mjs',

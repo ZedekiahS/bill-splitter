@@ -229,3 +229,23 @@ test('a trip ledger shows trip mode, defaults to the trip currency and ends into
   await page.goto('/app.html#overview');
   await expect(page.locator('.trip-panel')).toContainText('旅行已结束');
 });
+
+test('members comment on and react to an expense', async ({ page }) => {
+  await register(page, 'Talker');
+  await createLedger(page, '周末');
+  await addMember(page, '小林');
+  await addExpense(page, { amount: '88', title: '烧烤' });
+  await page.goto('/app.html#expenses');
+  await page.getByRole('button', { name: /烧烤/ }).click();
+  const dialog = page.locator('#action-dialog');
+  const discussion = dialog.locator('.expense-discussion');
+  await discussion.locator('textarea').fill('炭火钱算进去了');
+  await discussion.getByRole('button', { name: '发送' }).click();
+  await expect(discussion.locator('.comment-row')).toContainText('炭火钱算进去了');
+  await discussion.locator('[data-react="👍"]').click();
+  await expect(discussion.locator('[data-react="👍"]')).toHaveAttribute('aria-pressed', 'true');
+  await discussion.getByRole('button', { name: '删除' }).click();
+  await expect(discussion.locator('.comment-row')).toContainText('评论已删除');
+  await dialog.getByRole('button', { name: '完成' }).click();
+  await expect(page.locator('.expense-row').first()).not.toContainText('💬');
+});

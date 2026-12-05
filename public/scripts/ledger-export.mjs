@@ -105,6 +105,8 @@ export function ledgerExport(snapshot, exportedAt = new Date().toISOString()) {
     participantGroups: s.participantGroups || [],
     templates: s.templates || [],
     occurrences: s.occurrences || [],
+    comments: (s.comments || []).filter((c) => !c.deletedAt),
+    reactions: s.reactions || {},
   };
   const tables = {};
   tables['expenses.csv'] = csv([

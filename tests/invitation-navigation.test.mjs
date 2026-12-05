@@ -17,6 +17,8 @@ import { createReminderSettings } from '../public/scripts/reminder-settings.mjs'
 import { createSmartEntry, expenseOptions } from '../public/scripts/smart-entry.mjs';
 import { tripSummary, tripPanelMarkup, shareTripCard } from '../public/scripts/trip-mode.mjs';
 import { expenseCurrencies } from '../public/scripts/exchange-rate.mjs';
+import { discussionMarkup, mountDiscussion } from '../public/scripts/expense-discussion.mjs';
+import { commentCount } from '../public/scripts/expense-comments.mjs';
 import { publicUrl, installReceiptLoader } from '../public/scripts/api-config.mjs';
 import { createStateStore } from '../public/scripts/ledger-domain.mjs';
 import { paymentSubmission } from '../public/scripts/payment-submission.mjs';
@@ -45,6 +47,9 @@ function fixture(status) {
     tripPanelMarkup,
     shareTripCard,
     expenseCurrencies,
+    discussionMarkup,
+    mountDiscussion,
+    commentCount,
     paymentCodeSlot,
     publicUrl,
     installReceiptLoader,

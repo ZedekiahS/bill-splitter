@@ -30,6 +30,13 @@ import { applyPayment } from './ledger-core.mjs';
 import { recordNet, reverseNet, withdrawNet } from './net-settlement-commands.mjs';
 import { calendarDate, timeZone } from './ledger-time.mjs';
 import { transferOwnership, leaveLedger, departedStatements } from './ledger-membership.mjs';
+import {
+  addComment,
+  deleteComment,
+  toggleReaction,
+  commentRows,
+  reactionRows,
+} from './expense-comments.mjs';
 
 const today = () => {
   const d = new Date();
@@ -324,6 +331,8 @@ export function createStateStore({ read, mutate, user }) {
         participantGroups: rows(state.participantGroups?.[id]),
         templates: rows(state.templates[id]),
         occurrences: rows(state.occurrences[id]),
+        comments: commentRows(state, id),
+        reactions: reactionRows(state, id),
         invites,
         claims: invites.flatMap((invite) =>
           rows(state.claims[invite.id]).map((claim) => ({ ...claim, inviteToken: invite.id })),
@@ -915,6 +924,24 @@ export function createStateStore({ read, mutate, user }) {
           benefits: r.benefits,
           reason,
         });
+      });
+    },
+    async addComment(id, expenseId, text) {
+      return mutate((state, user, at) => {
+        writable(state.ledgers[id], user);
+        return addComment(state, id, user, at, expenseId, text);
+      });
+    },
+    async deleteComment(id, commentId) {
+      return mutate((state, user, at) => {
+        writable(state.ledgers[id], user);
+        return deleteComment(state, id, user, at, commentId);
+      });
+    },
+    async toggleReaction(id, expenseId, emoji) {
+      return mutate((state, user) => {
+        writable(state.ledgers[id], user);
+        return toggleReaction(state, id, user, expenseId, emoji);
       });
     },
     async recordNetSettlement(id, plan) {

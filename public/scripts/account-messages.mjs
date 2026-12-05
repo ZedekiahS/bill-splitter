@@ -229,4 +229,17 @@ export default {
   先付了: 'Paid upfront',
   '由 分账本 生成': 'Made with Bill Splitter',
   '无法生成图片。': 'Could not create the image.',
+  '{emoji} {count}人': '{emoji} {count}',
+  评论已删除: 'Comment deleted',
+  写评论: 'Write a comment',
+  '有疑问或补充？在这里说一句': 'Questions or details? Add a note here',
+  发送: 'Send',
+  评论与回应: 'Comments and reactions',
+  '{count}条评论': '{count} comments',
+  '评论不能为空，且不能超过 500 个字。': 'Comments cannot be empty or longer than 500 characters.',
+  '这笔账单的评论已达上限。': 'This expense has reached the comment limit.',
+  '这条评论已删除或不存在。': 'This comment was already deleted or does not exist.',
+  '只有评论者或账本管理员可以删除评论。':
+    'Only the author or the ledger admin can delete a comment.',
+  '不支持这个表情。': 'This reaction is not supported.',
 };

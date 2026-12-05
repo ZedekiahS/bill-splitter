@@ -60,6 +60,8 @@ import { mountStatementLinks } from './statement-links.mjs';
 import { suggestedTransfersMarkup } from './suggested-transfers.mjs';
 import { netOffersMarkup, netJournalMarkup, openNetSettlement } from './net-settlement-view.mjs';
 import { tripSummary, tripPanelMarkup, shareTripCard } from './trip-mode.mjs';
+import { discussionMarkup, mountDiscussion } from './expense-discussion.mjs';
+import { commentCount } from './expense-comments.mjs';
 import { expenseCurrencies } from './exchange-rate.mjs';
 import { bindExpenseSearch, filterExpenses } from './expense-search.mjs';
 import { createAutoSync } from './auto-sync.mjs';
@@ -741,7 +743,7 @@ function expenseRows(list) {
             ]
               .filter(Boolean)
               .join(' · ') || (debts.length ? t('我无待收付') : t('已结清'));
-      return `<button class="expense-row" data-expense="${escape(e.id)}"><span class="expense-icon">${icon('receipt')}</span><span class="expense-info"><span class="expense-title">${escape(e.title)} ${statusFor(e)}${e.joint ? ` <span class="badge neutral">${t('共同付款 {index}/{count}', { index: e.joint.index + 1, count: e.joint.count })}</span>` : ''}</span><span class="expense-meta">${t('{name}垫付', { name: escape(memberName(e.payerMemberId)) })} · ${escape(dateText(e.date))} · ${t('{count}人参与', { count: Object.keys(e.shares).length })}</span></span><span class="expense-amount"><strong>${money(netExpenseAmount(e))}</strong><small>${relation}</small></span>${icon('arrow')}</button>`;
+      return `<button class="expense-row" data-expense="${escape(e.id)}"><span class="expense-icon">${icon('receipt')}</span><span class="expense-info"><span class="expense-title">${escape(e.title)} ${statusFor(e)}${e.joint ? ` <span class="badge neutral">${t('共同付款 {index}/{count}', { index: e.joint.index + 1, count: e.joint.count })}</span>` : ''}${commentCount(state.snapshot, e.id) ? ` <span class="badge neutral" aria-label="${t('{count}条评论', { count: commentCount(state.snapshot, e.id) })}">💬 ${commentCount(state.snapshot, e.id)}</span>` : ''}</span><span class="expense-meta">${t('{name}垫付', { name: escape(memberName(e.payerMemberId)) })} · ${escape(dateText(e.date))} · ${t('{count}人参与', { count: Object.keys(e.shares).length })}</span></span><span class="expense-amount"><strong>${money(netExpenseAmount(e))}</strong><small>${relation}</small></span>${icon('arrow')}</button>`;
     })
     .join('')}</div>`;
 }
@@ -1534,9 +1536,28 @@ function showExpense(id) {
             },
           )}</p>`
         : ''
-    }<h3>${t('每个人的份额')}</h3>${shares}${debts ? `<h3>${t('待结清')}</h3>${debts}` : ''}${pendingMarkup}${pendingRefund ? `<p role="status">${t('退款保存结果待核实，请核实后再记录下一笔。')}</p>` : ''}${refunds ? `<h3>${t('退款记录')}</h3>${refunds}` : ''}${expenseExtras(e)}${errorSlot()}`,
+    }<h3>${t('每个人的份额')}</h3>${shares}${debts ? `<h3>${t('待结清')}</h3>${debts}` : ''}${pendingMarkup}${pendingRefund ? `<p role="status">${t('退款保存结果待核实，请核实后再记录下一笔。')}</p>` : ''}${refunds ? `<h3>${t('退款记录')}</h3>${refunds}` : ''}${expenseExtras(e)}${discussionMarkup(
+      state.snapshot,
+      e.id,
+      {
+        escape,
+        memberName,
+        myMemberId: mine()?.id,
+        isOwner: owner(),
+        canWrite: !archived() && Boolean(mine()),
+      },
+    )}${errorSlot()}`,
     `${postingButton}${archived() ? '' : `<button class="text-link" data-template-from-expense="${escape(e.id)}">${t('存为模板')}</button>`}<button class="text-link" data-expense-history="${escape(e.id)}">${t('操作历史')}</button>${e.status === 'active' && canReceive(e) ? `<button class="button secondary" data-refund="${escape(e.id)}" ${!pendingRefund && netExpenseAmount(e) === 0 ? 'disabled' : ''}>${t(pendingRefund ? '核实上次退款' : '记录退款')}</button>${e.joint ? `<button class="text-link danger-link" data-reverse-joint="${escape(e.joint.id)}">${t('撤销整笔共同付款')}</button>` : `<button class="button secondary" data-edit-expense="${escape(e.id)}">${t('补充与更正')}</button><button class="text-link danger-link" data-reverse-expense="${escape(e.id)}">${t('撤销这笔账单')}</button>`}` : ''}<button class="button secondary" data-action="close-dialog">${t('完成')}</button>`,
   );
+  mountDiscussion($('#action-dialog'), {
+    store: state.store,
+    ledgerId,
+    expenseId: e.id,
+    reload: async () => {
+      if ((await loadData(ledgerId)) && $('#action-dialog').open) dialogRefresh?.();
+    },
+    errorMessage,
+  });
   dialogRefresh = () => {
     const top = $('.dialog-body').scrollTop;
     showExpense(id);

@@ -16,6 +16,7 @@ import { timeZone } from '../public/scripts/ledger-time.mjs';
 import { receiptBlob } from '../public/scripts/receipt-files.mjs';
 import { checkBackupMetadata, MAX_BACKUP_RECEIPT_BYTES } from './backup-limits.mjs';
 import { expenseVersion } from '../public/scripts/expense-history.mjs';
+import { commentLimits, reactionEmojis } from '../public/scripts/expense-comments.mjs';
 const invalid = () => {
   throw fail('账本文件不完整或账目不一致，请使用原始导出文件。');
 };
@@ -757,6 +758,32 @@ export function restoreState({ data, files }, user, { memberId, title } = {}) {
   for (const m of members) {
     state.members[id][memberMap.get(m.id)].nameHistory = histories(m.nameHistory, 'name');
     state.members[id][memberMap.get(m.id)].statusHistory = histories(m.statusHistory, 'status');
+  }
+  state.comments = { [id]: {} };
+  for (const c of list(data.comments || [], 20000)) {
+    if (!c || typeof c.text !== 'string' || !c.text.trim() || c.text.length > commentLimits.length)
+      invalid();
+    state.comments[id][randomUUID()] = {
+      expenseId: mapped(expenseMap, c.expenseId),
+      memberId: mapped(memberMap, c.memberId),
+      text: c.text.trim(),
+      createdAt: instant(c.createdAt),
+      deletedAt: null,
+    };
+  }
+  state.reactions = { [id]: {} };
+  const reactions = data.reactions || {};
+  if (typeof reactions !== 'object' || Array.isArray(reactions)) invalid();
+  for (const [oldExpense, byEmoji] of Object.entries(reactions)) {
+    const expenseId = mapped(expenseMap, oldExpense),
+      result = {};
+    if (!byEmoji || typeof byEmoji !== 'object') invalid();
+    for (const [emoji, ids] of Object.entries(byEmoji)) {
+      if (!reactionEmojis.includes(emoji)) invalid();
+      const memberIds = [...new Set(list(ids, 50).map((old) => mapped(memberMap, old)))];
+      if (memberIds.length) result[emoji] = memberIds;
+    }
+    if (Object.keys(result).length) state.reactions[id][expenseId] = result;
   }
   for (const file of attachmentMap.values()) if (file.dataUrl) receiptBlob(file);
   return { id, state, attachmentCount: attachmentMap.size };
