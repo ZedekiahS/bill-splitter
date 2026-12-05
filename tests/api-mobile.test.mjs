@@ -15,6 +15,8 @@ const pool = database(url),
 let app;
 before(async () => {
   await migrate(pool);
+  // Registration is rate limited per address; start from a clean window.
+  await pool.query('DELETE FROM bs_auth_limits');
   app = await buildApp({ pool, origins: [web], appOrigins: [shell] });
 });
 after(async () => {
