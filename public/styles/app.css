@@ -483,6 +483,31 @@ small {
   background: var(--surface-subtle);
   border-color: var(--input-border);
 }
+.button.danger {
+  background: var(--danger);
+  color: white;
+}
+.button.danger:hover {
+  filter: brightness(0.92);
+}
+.checkbox-field {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 12px 0;
+}
+.account-actions {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  margin-top: 12px;
+}
+.account-status {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 0.85em;
+  color: var(--muted);
+}
 .button:active:not(:disabled) {
   transform: translateY(1px);
 }

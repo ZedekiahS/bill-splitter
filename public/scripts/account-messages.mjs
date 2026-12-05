@@ -1,4 +1,46 @@
 export default {
+  修改称呼: 'Change name',
+  修改密码: 'Change password',
+  验证邮箱: 'Verify email',
+  导出我的数据: 'Export my data',
+  退出所有设备: 'Sign out everywhere',
+  注销账号: 'Delete account',
+  已验证: 'Verified',
+  未验证: 'Not verified',
+  保存: 'Save',
+  '新称呼用于你之后创建或加入的账本，已有账本里的成员名字不会自动改变。':
+    'Your new name is used for ledgers you create or join from now on. Member names in existing ledgers do not change.',
+  '称呼已更新。': 'Your name has been updated.',
+  '修改后，其他设备需要重新登录。': 'Other devices will need to sign in again.',
+  '密码已更新，其他设备已退出登录。': 'Password updated. Other devices have been signed out.',
+  '包括这台设备在内，所有已登录的设备都会退出。':
+    'Every signed-in device, including this one, will be signed out.',
+  '我们会给 {email} 发一封验证邮件，链接 48 小时内有效。':
+    'We will send a verification email to {email}. The link is valid for 48 hours.',
+  发送验证邮件: 'Send verification email',
+  '验证邮件已发送，请查收。': 'Verification email sent. Check your inbox.',
+  '导出失败，请重试。': 'Export failed. Please try again.',
+  '你还是下面这些共同账本的管理员，而且还有其他成员在用。请先在账本的成员页把管理员移交给其他成员，再注销账号。':
+    'You still own these shared ledgers and other members use them. Hand ownership to another member on each ledger’s Members page before deleting your account.',
+  '注销后无法恢复。': 'This cannot be undone.',
+  '建议先导出你需要的账本。': 'Export any ledgers you want to keep first.',
+  '这些账本只有你在用，会被永久删除：':
+    'Only you use these ledgers. They will be permanently deleted:',
+  '你会退出这些账本。其他成员仍能看到历史记录，你的名字会显示为成员原来的名字：':
+    'You will leave these ledgers. Other members keep the history, and your entries keep your member name:',
+  我了解注销后无法恢复: 'I understand this cannot be undone',
+  永久注销账号: 'Delete my account permanently',
+  '请先把你管理的共同账本移交给其他成员，再注销账号。':
+    'Hand over the shared ledgers you own to another member before deleting your account.',
+  '当前密码不正确，请重试。': 'The current password is incorrect. Please try again.',
+  '请确认注销账号。': 'Confirm that you want to delete your account.',
+  '邮件服务尚未配置。': 'Email is not set up on this server.',
+  '链接无效或已过期，请重新申请。': 'This link is invalid or has expired. Request a new one.',
+  发送重设密码邮件: 'Email me a reset link',
+  '如果这个邮箱已注册，你会收到一封重设密码的邮件。链接 1 小时内有效。':
+    'If this email has an account, you will receive a reset link. It is valid for 1 hour.',
+  '为你的账号设置一个新密码。': 'Choose a new password for your account.',
+  '邮箱已验证。': 'Your email is verified.',
   '已保存，进入账本': 'Saved, open my ledger',
   设置恢复码: 'Set up a recovery code',
   '忘记密码时，可用恢复码找回账号。生成新码会使旧码失效。':

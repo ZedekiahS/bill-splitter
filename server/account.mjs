@@ -52,9 +52,9 @@ export function accountService(pool, { auth, ledgers, mailer, publicBase }) {
     if (!rows[0]?.live) throw new HttpError(400, '链接无效或已过期，请重新申请。', 'expired');
     return rows[0];
   }
-  const link = (param, raw) => `${publicBase}/app.html?${param}=${raw}`;
+  const link = (param, raw) => `${publicBase}/index.html?${param}=${raw}`;
   const requireMail = () => {
-    if (!mailer.enabled) throw new HttpError(503, '邮件服务尚未配置。', 'mail_unavailable');
+    if (!mailer.enabled) throw new HttpError(503, '邮件服务尚未配置。', 'mail_disabled');
   };
 
   return {

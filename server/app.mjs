@@ -53,7 +53,7 @@ export async function buildApp({
   app.addHook('onClose', () => uploads.close());
   app.setErrorHandler((error, request, reply) => {
     let status = 500,
-      code = 'unavailable',
+      code = 'server_error',
       message = '服务暂时不可用，请稍后重试。';
     if (error instanceof DomainError) {
       // Status and code are declared where the rule is enforced, never inferred

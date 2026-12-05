@@ -11,6 +11,7 @@ import { calendarDate } from './ledger-time.mjs';
 import { currentSession, createApiStore, signOut, apiRequest, uploadBackup } from './api-store.mjs';
 import { paymentSubmission, pendingBatchPayments } from './payment-submission.mjs';
 import accountMessages from './account-messages.mjs';
+import { createAccountSettings } from './account-settings.mjs';
 import {
   t,
   getLanguage,
@@ -2113,14 +2114,47 @@ function recoveryCodeDialog() {
     }),
   );
 }
-function accountDialog() {
+const accountSettings = createAccountSettings({
+  openDialog: (title, body) => openDialog(title, body),
+  submitForm,
+  errorSlot,
+  toast: (message) => toast(message),
+  t: (...args) => t(...args),
+  escape,
+  apiRequest: (...args) => apiRequest(...args),
+  currentUser: () => state.store?.currentUser || {},
+  onProfile(user) {
+    Object.assign(state.store.currentUser, { displayName: user.displayName });
+    $('#account-name').textContent = user.displayName;
+    $('.avatar-self').textContent = Array.from(user.displayName)[0];
+  },
+  onSignedOut() {
+    ++dataGeneration;
+    autoSync?.stop();
+    clearSession();
+    location.href = 'index.html';
+  },
+});
+async function accountDialog() {
   if (!state.store) {
     showSignIn();
     return;
   }
+  const user = state.store.currentUser;
+  const account = demo
+    ? t('登录后，可以用自己的账号加入共同账本。')
+    : t('已登录：{account}', {
+        account: escape(user.email || user.displayName || t('我的账号')),
+      }) +
+      (user.email
+        ? `<span class="account-status">${t(user.emailVerified ? '已验证' : '未验证')}</span>`
+        : '');
+  const settings = demo
+    ? ''
+    : `<div class="account-actions"><button class="button secondary" data-action="account-profile">${t('修改称呼')}</button><button class="button secondary" data-action="account-password">${t('修改密码')}</button><button class="button secondary" data-action="recovery-code">${t('设置恢复码')}</button>${user.emailVerified ? '' : `<button class="button secondary" data-action="account-verify" hidden>${t('验证邮箱')}</button>`}<button class="button secondary" data-action="account-export">${t('导出我的数据')}</button><button class="button secondary" data-action="account-signout-all">${t('退出所有设备')}</button><button class="button secondary" data-action="account-delete">${t('注销账号')}</button></div>`;
   openDialog(
     t('我的账号'),
-    `<p>${demo ? t('登录后，可以用自己的账号加入共同账本。') : t('已登录：{account}', { account: escape(state.store.currentUser.email || state.store.currentUser.displayName || t('我的账号')) })}</p><div class="form-actions"><button class="button secondary" data-action="departed-statements">${t('已退出账本的结算')}</button>${demo ? `<a class="button primary" href="index.html">${t('登录账号')}</a>` : `<button class="button secondary" data-action="recovery-code">${t('设置恢复码')}</button><button class="button primary" id="sign-out">${t('退出登录')}</button>`}</div>`,
+    `<p>${account}</p>${settings}<div class="form-actions"><button class="button secondary" data-action="departed-statements">${t('已退出账本的结算')}</button>${demo ? `<a class="button primary" href="index.html">${t('登录账号')}</a>` : `<button class="button primary" id="sign-out">${t('退出登录')}</button>`}</div>`,
   );
   $('#sign-out')?.addEventListener('click', async (event) => {
     const button = event.currentTarget;
@@ -2137,6 +2171,8 @@ function accountDialog() {
       button.disabled = false;
     }
   });
+  const verify = $('[data-action="account-verify"]');
+  if (verify && (await accountSettings.mailEnabled())) verify.hidden = false;
 }
 
 document.addEventListener('click', async (event) => {
@@ -2476,6 +2512,12 @@ document.addEventListener('click', async (event) => {
   if (action === 'import-ledger') importDialog();
   if (action === 'ledger-timezone') timeZoneDialog();
   if (action === 'recovery-code') recoveryCodeDialog();
+  if (action === 'account-profile') accountSettings.profile();
+  if (action === 'account-password') accountSettings.password();
+  if (action === 'account-verify') accountSettings.verifyEmail();
+  if (action === 'account-export') accountSettings.exportData();
+  if (action === 'account-signout-all') accountSettings.signOutEverywhere();
+  if (action === 'account-delete') accountSettings.deleteAccount();
   if (action === 'account') accountDialog();
   if (action === 'refresh') {
     el.disabled = true;

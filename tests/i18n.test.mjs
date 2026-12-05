@@ -135,6 +135,7 @@ test('all shared-ledger source messages and login labels have English translatio
       'refund-entry.mjs',
       'consumption-view.mjs',
       'membership-view.mjs',
+      'account-settings.mjs',
       'app.mjs',
       'participant-tools.mjs',
       'participant-groups.mjs',

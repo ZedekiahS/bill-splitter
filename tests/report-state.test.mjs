@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { createAccountSettings } from '../public/scripts/account-settings.mjs';
 import { JSDOM } from 'jsdom';
 import { mountConsumption } from '../public/scripts/consumption-view.mjs';
 import { categories, consumptionRows, personalData } from '../public/scripts/expense-analytics.mjs';
@@ -144,6 +145,7 @@ async function fixture(today = '2026-11-09') {
     personalConsumption: async () => personalData([snapshot], 'me'),
   };
   const context = vm.createContext({
+    createAccountSettings,
     Date: ReportDate,
     createDialogLifecycle,
     refundMessages,
