@@ -9,19 +9,19 @@
 - JSON：单独下载 `ledger.json`，包含结构化记录，附件只有元数据和相对路径。
 - ZIP：包含下列全部文件和实际附件；账本成员可下载，归档后仍可下载。
 
-| ZIP 文件 | 内容与主要字段 |
-| --- | --- |
-| `ledger.json` | `schemaVersion`, `exportedAt`, `ledger`, `members`, `expenses`, `payments`, `templates`, `occurrences` |
-| `expenses.csv` | `expense_id,date,title,currency,amount_cents,payer_id,payer_name,status,note,created_by,created_at,version,attachments` |
-| `shares.csv` | `expense_id,member_id,member_name,share_cents,repaid_cents,is_payer` |
-| `items.csv` | `expense_id,item_number,title,amount_cents,participant_ids` |
-| `payments.csv` | `payment_id,expense_id,date,from_member,to_member,amount_cents,type,reverses_id,reversed_by,note,created_by,created_at` |
-| `members.csv` | `member_id,name,balance_cents` |
-| `history.csv` | `expense_id,event_id,event_type,actor_uid,actor_name,at,reason,amount_cents,from_member,to_member,before,after` |
-| `ledger-status.csv` | `status,actor_uid,actor_name,at`，归档/恢复记录 |
-| `attachments.csv` | `path,original_name,mime,bytes,receipt_id` |
-| `attachments/00001.png` 等 | 当前及历史版本引用的附件，同一文件只打包一次 |
-| `README.txt` | 导出时间、格式版本、单位和读取说明 |
+| ZIP 文件                   | 内容与主要字段                                                                                                          |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `ledger.json`              | `schemaVersion`, `exportedAt`, `ledger`, `members`, `expenses`, `payments`, `templates`, `occurrences`                  |
+| `expenses.csv`             | `expense_id,date,title,currency,amount_cents,payer_id,payer_name,status,note,created_by,created_at,version,attachments` |
+| `shares.csv`               | `expense_id,member_id,member_name,share_cents,repaid_cents,is_payer`                                                    |
+| `items.csv`                | `expense_id,item_number,title,amount_cents,participant_ids`                                                             |
+| `payments.csv`             | `payment_id,expense_id,date,from_member,to_member,amount_cents,type,reverses_id,reversed_by,note,created_by,created_at` |
+| `members.csv`              | `member_id,name,balance_cents`                                                                                          |
+| `history.csv`              | `expense_id,event_id,event_type,actor_uid,actor_name,at,reason,amount_cents,from_member,to_member,before,after`         |
+| `ledger-status.csv`        | `status,actor_uid,actor_name,at`，归档/恢复记录                                                                         |
+| `attachments.csv`          | `path,original_name,mime,bytes,receipt_id`                                                                              |
+| `attachments/00001.png` 等 | 当前及历史版本引用的附件，同一文件只打包一次                                                                            |
+| `README.txt`               | 导出时间、格式版本、单位和读取说明                                                                                      |
 
 ## 字段规则
 
@@ -63,7 +63,6 @@
 - 原账本中已退出的成员在新账本里保留历史份额。除导入者选定的身份外，这些成员默认停用，新账本管理员可以重新启用并邀请。原账号的退出记录和个人旧账查看权限只属于原账本。
 - 原账本不修改；归档状态、已处理期次、账单版本和历史附件保留。本地草稿与登录信息不导入。
 
-
 ## 常用参与人组合
 
 `participantGroups` 是 schemaVersion 1 的可选数组；旧备份缺省为空。每项包含
@@ -75,7 +74,7 @@ JSON 和完整 ZIP 保留这些组合；恢复时为组合与成员重新分配�
 ## 关联退款与返还
 
 - `expenses[].refunds` 为可选数组；旧账本缺省为空。退款记录含 `id,date,amountCents,
-  toMemberId,itemIndex,benefits,allocations,note,status,createdByUid,createdAt`，
+toMemberId,itemIndex,benefits,allocations,note,status,createdByUid,createdAt`，
   撤销时另有 `reversedAt,reversedByUid,reverseReason`。`itemIndex` 从 0 开始，
   `null` 表示整笔账单；`allocations` 固定每个消费项目与成员减少的金额。
 - `amountCents/shares/items` 保留原消费；`repaid` 为有效的成员到原垫付人的付款，
@@ -91,6 +90,7 @@ JSON 和完整 ZIP 保留这些组合；恢复时为组合与成员重新分配�
 - 新版本支持无退款的旧备份；含退款的备份应由支持退款的版本恢复，旧应用不保证可读。
 
 个人月度预算为账号私有设置，不属于共同账本，不包含在任何账本 CSV、JSON 或 ZIP 中。完整服务器数据库备份应包含 `bs_personal_budgets` 表。
+
 ## 外币实际扣款
 
 已核对的外币账单保留原始 `amountCents`、`fx` 和分摊，另外保存 `fxPosting.amountCents`（账本币实际总扣款）。`fxPosting.memberOrder` 保存余数相等时的分配顺序，导入后成员 ID 会随账本重映射。未登记实际扣款的旧账继续使用原金额。

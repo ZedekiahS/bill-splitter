@@ -1,0 +1,46 @@
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { addExpense, addMember, createLedger, register } from './helpers.mjs';
+
+const axeSource = readFileSync(
+  createRequire(import.meta.url).resolve('axe-core/axe.min.js'),
+  'utf8',
+);
+test.use({ bypassCSP: true });
+
+async function violations(page) {
+  // Let dialog entrance transitions finish so colors are measured at rest.
+  await page.waitForTimeout(400);
+  await page.evaluate(axeSource);
+  return page.evaluate(async () => {
+    const result = await globalThis.axe.run(document, {
+      runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'],
+    });
+    return result.violations.map(
+      (v) =>
+        `${v.id}: ${v.nodes.map((n) => n.target.join(' ') + ' ' + (n.any[0]?.message || '')).join(', ')}`,
+    );
+  });
+}
+
+for (const colorScheme of ['light', 'dark'])
+  test(`main views have no axe violations in the ${colorScheme} theme`, async ({ browser }) => {
+    const page = await (await browser.newContext({ colorScheme, bypassCSP: true })).newPage();
+    await page.goto('/index.html');
+    expect(await violations(page), 'sign-in').toEqual([]);
+    await register(page, `A11y ${colorScheme}`);
+    await createLedger(page, '无障碍检查');
+    await addMember(page, 'Bo');
+    await addExpense(page, { amount: '42', title: '午饭' });
+    for (const view of ['overview', 'expenses', 'settlements', 'members', 'consumption']) {
+      await page.goto(`/app.html#${view}`);
+      await page.waitForLoadState('networkidle');
+      expect(await violations(page), view).toEqual([]);
+    }
+    await page.click('[data-action="new-expense"] >> visible=true');
+    expect(await violations(page), 'new expense dialog').toEqual([]);
+    await page.keyboard.press('Escape');
+    await page.click('[data-action="account"] >> visible=true');
+    expect(await violations(page), 'account dialog').toEqual([]);
+  });

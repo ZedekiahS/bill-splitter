@@ -57,7 +57,9 @@ They demonstrate the claim and approval flow, not cross-device sharing.
 - Open a settlement statement and choose the personal link option to share a
   member's current amounts owed and due. The owner can choose a temporary
   member. Anyone holding the link can view that summary for seven days or
-  until it is revoked. Editing a ledger still requires an account.
+  until it is revoked. New links are read-only by default. At creation you may
+  enable payment reports and acknowledgements. Recording receipt of money still
+  requires a signed-in owner or recipient. Payment codes are visible only to signed-in ledger members.
 - When entering an expense, open the foreign-currency option to record a
   purchase in CNY, USD, EUR, GBP, HKD, CAD, AUD, CHF or SGD. The ledger keeps
   its CNY or USD settlement currency. The app looks up the European Central
@@ -225,6 +227,27 @@ See [budget reload consistency and feedback](docs/review/budget-reload-context-2
   financial records, history and attachment files. The current owner can archive a ledger
   as read-only and restore it later; archiving never cancels outstanding debt.
   See [the versioned export format](docs/ledger-export-format.md).
+- Trip ledgers show a trip panel (day X of N, today's spend, daily average, a per-day
+  bar strip), can default new expenses to a foreign currency, end the trip straight
+  into settle-up, and share a PNG summary card.
+- Members can comment on an expense and add one of six emoji reactions. Authors and
+  the owner can delete comments; archived ledgers are read-only. Export/import keeps them.
+- Import accepts a Splitwise group CSV export or a simple sheet with date, title,
+  amount, payer and (optional) participants columns. The CSV is turned into a ledger
+  backup in the browser and goes through the same preview and checks as a JSON
+  import. Splitwise rows with several people ahead are rebuilt from each member's
+  net amount, so balances match even when the original split cannot be recovered;
+  the gross expense total is preserved. Transfers covering earlier debts are recorded
+  as repayments. The preview flags unmatched transfers and rows whose payer cannot be identified.
+- Family ledgers (账本类型「家庭记账」) track a household's income and spending
+  instead of who owes whom: spending is recorded against the payer only (no splits,
+  no debts), members record income by type, monthly per-category budgets show
+  progress and overspend, and a yearly report lists income, spending and balance per
+  month. A ledger with existing splits cannot be switched to this type. A family
+  ledger with income keeps its type and the members associated with that income.
+  When importing older backups, historical income stays with its original member.
+  If that member had already been deleted, the import groups their income under
+  a separate inactive member labelled “已移除的收入成员”.
 
 Amounts use integer cents. Percentage inputs support two decimal places;
 unassigned percentages are covered by the payer and rounding preserves the
@@ -318,7 +341,6 @@ See [the complete follow-up checklist and evidence](docs/review/flow-completion-
 
 The [November 7 reliability review](docs/review/reliability-2026-11-07.md) covers stale single-payment protection, full-backup round trips, unified status filters and source-specific template drafts.
 
-
 ### 2026-11-07：连续记账与成员选择
 
 - 保存并继续记保留垫付人、日期、参与人、分摊方式；按比例保留比例及手动/自动状态。金额、用途、备注、附件和旧项目不会带入下一笔。
@@ -328,7 +350,6 @@ The [November 7 reliability review](docs/review/reliability-2026-11-07.md) cover
 - 手机默认收起成员、身份、日期筛选；收起后保留生效条件摘要，状态选择始终可见。
 
 验证记录：[连续记账体验复核](docs/review/entry-flow-2026-11-07.md)。
-
 
 ### 2026-11-07：批量名单与常用组合
 
@@ -360,7 +381,6 @@ The [November 7 reliability review](docs/review/reliability-2026-11-07.md) cover
 - 组合被删除后直接更新会显示准确状态，保留本地编辑。
 
 验证记录：[恢复与冲突边界复核](docs/review/recovery-boundaries-2026-11-09.md)。
-
 
 ### 项目、分类与个人消费（2026-11-09）
 

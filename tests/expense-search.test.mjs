@@ -6,7 +6,7 @@ function fixture(value = '') {
   const input = new EventTarget();
   input.value = value;
   const changes = [];
-  bindExpenseSearch(input, value => changes.push(value));
+  bindExpenseSearch(input, (value) => changes.push(value));
   const send = (type, value, isComposing = false) => {
     input.value = value;
     const event = new Event(type);

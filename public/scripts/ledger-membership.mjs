@@ -1,3 +1,4 @@
+import { fail } from './domain-error.mjs';
 import { settlementGroups } from './settlement-plans.mjs';
 import { ensureHistory } from './expense-history.mjs';
 
@@ -10,7 +11,7 @@ export function transferOwnership(state, ledgerId, user, memberId) {
     target.status === 'inactive' ||
     !ledger.memberUids.includes(target.uid)
   ) {
-    throw new Error('请选择已加入且仍在使用账本的其他成员。');
+    throw fail('请选择已加入且仍在使用账本的其他成员。');
   }
   ledger.ownerUid = target.uid;
   for (const invite of Object.values(state.invites)) {
@@ -31,11 +32,11 @@ export function departureTemplates(templates, memberId) {
 
 export function leaveLedger(state, ledgerId, user, at, reviewedTemplates = []) {
   const ledger = state.ledgers[ledgerId];
-  if (ledger.ownerUid === user.uid) throw new Error('请先移交账本管理员，再退出账本。');
+  if (ledger.ownerUid === user.uid) throw fail('请先移交账本管理员，再退出账本。');
   const pair = Object.entries(state.members[ledgerId]).find(
     ([, member]) => member.uid === user.uid,
   );
-  if (!pair) throw new Error('你还不是该账本成员。认领申请须由管理员批准。');
+  if (!pair) throw fail('你还不是该账本成员。认领申请须由管理员批准。', 403);
   const [memberId, member] = pair;
   const templates = state.templates[ledgerId] || {};
   const paused = departureTemplates(
@@ -52,9 +53,7 @@ export function leaveLedger(state, ledgerId, user, at, reviewedTemplates = []) {
         t.updatedAt !== reviewedTemplates[i]?.updatedAt,
     )
   ) {
-    throw Object.assign(new Error('待暂停的周期模板已变化，请核对清单后再次确认退出。'), {
-      statusCode: 409,
-    });
+    throw fail('待暂停的周期模板已变化，请核对清单后再次确认退出。', 409);
   }
   for (const { id } of paused) {
     templates[id].status = 'paused';

@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS bs_receipts (
 );
 ALTER TABLE bs_receipts DROP CONSTRAINT IF EXISTS bs_receipts_bytes_check;
 ALTER TABLE bs_receipts ADD CONSTRAINT bs_receipts_bytes_check CHECK (octet_length(bytes) BETWEEN 1 AND 2097152);
+-- Retain request results for as long as the account can retry a saved draft.
 CREATE TABLE IF NOT EXISTS bs_requests (
   user_id uuid NOT NULL REFERENCES bs_users(id), key uuid NOT NULL, fingerprint text NOT NULL,
   result jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id,key)
@@ -57,3 +58,69 @@ CREATE TABLE IF NOT EXISTS bs_statement_links (
   member_id text NOT NULL, link_id uuid NOT NULL, token_hash text NOT NULL UNIQUE,
   expires_at timestamptz NOT NULL, PRIMARY KEY(ledger_id, member_id)
 );
+
+CREATE INDEX IF NOT EXISTS bs_auth_limits_expiry ON bs_auth_limits(expires_at);
+CREATE INDEX IF NOT EXISTS bs_statement_links_expiry ON bs_statement_links(expires_at);
+
+-- Preserve the private closing balance of former members when the last owner deletes a ledger.
+CREATE TABLE IF NOT EXISTS bs_closed_statements (
+  user_id uuid NOT NULL REFERENCES bs_users(id), ledger_id uuid NOT NULL,
+  statements jsonb NOT NULL, PRIMARY KEY(user_id,ledger_id)
+);
+ALTER TABLE bs_statement_links ADD COLUMN IF NOT EXISTS can_reply boolean NOT NULL DEFAULT false;
+
+-- One-time links sent by email (verification, password reset). Only hashes are stored.
+CREATE TABLE IF NOT EXISTS bs_email_tokens (
+  token_hash text PRIMARY KEY, user_id uuid NOT NULL REFERENCES bs_users(id),
+  purpose text NOT NULL CHECK (purpose IN ('verify','reset')), email text NOT NULL,
+  expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS bs_email_tokens_user ON bs_email_tokens(user_id, purpose);
+ALTER TABLE bs_users ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+
+-- Receipts may live in S3-compatible object storage (server/receipt-storage.mjs);
+-- then bytes is NULL and object_key names the stored file.
+ALTER TABLE bs_receipts ALTER COLUMN bytes DROP NOT NULL;
+ALTER TABLE bs_receipts ADD COLUMN IF NOT EXISTS object_key text;
+ALTER TABLE bs_receipts DROP CONSTRAINT IF EXISTS bs_receipts_location_check;
+ALTER TABLE bs_receipts ADD CONSTRAINT bs_receipts_location_check
+  CHECK ((bytes IS NULL) <> (object_key IS NULL));
+
+-- Payment QR codes shown to members of shared ledgers on the settlement page.
+CREATE TABLE IF NOT EXISTS bs_payment_codes (
+  user_id uuid NOT NULL REFERENCES bs_users(id),
+  kind text NOT NULL CHECK (kind IN ('wechat','alipay','other')),
+  mime text NOT NULL, bytes bytea NOT NULL, note text NOT NULL DEFAULT '',
+  updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id, kind)
+);
+
+-- Reminders (server/reminders.mjs): Web Push devices, per-person settings and
+-- the keys of reminders already sent so each is sent once.
+CREATE TABLE IF NOT EXISTS bs_push_subscriptions (
+  endpoint text PRIMARY KEY, user_id uuid NOT NULL REFERENCES bs_users(id),
+  p256dh text NOT NULL, auth text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS bs_push_subscriptions_user ON bs_push_subscriptions(user_id);
+CREATE TABLE IF NOT EXISTS bs_reminder_prefs (
+  user_id uuid PRIMARY KEY REFERENCES bs_users(id), email boolean NOT NULL DEFAULT false,
+  overdue_days integer NOT NULL DEFAULT 7 CHECK (overdue_days BETWEEN 0 AND 30),
+  language text NOT NULL DEFAULT 'zh', time_zone text NOT NULL DEFAULT 'Asia/Shanghai'
+);
+CREATE TABLE IF NOT EXISTS bs_reminders_sent (
+  user_id uuid NOT NULL REFERENCES bs_users(id), key text NOT NULL,
+  sent_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id, key)
+);
+CREATE INDEX IF NOT EXISTS bs_reminders_sent_age ON bs_reminders_sent(sent_at);
+
+-- Replies sent through a personal statement link without signing in: "I agree
+-- with this statement" or "I have paid X". They never change balances; the
+-- receiver records the payment in the app as before.
+CREATE TABLE IF NOT EXISTS bs_statement_responses (
+  id uuid PRIMARY KEY, ledger_id uuid NOT NULL REFERENCES bs_ledgers(id) ON DELETE CASCADE,
+  member_id text NOT NULL, link_id uuid NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('confirm','paid')), to_member_id text,
+  amount_cents bigint NOT NULL CHECK (amount_cents >= 0), note text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','done','dismissed')),
+  created_at timestamptz NOT NULL DEFAULT now(), handled_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS bs_statement_responses_open ON bs_statement_responses(ledger_id) WHERE status='open';

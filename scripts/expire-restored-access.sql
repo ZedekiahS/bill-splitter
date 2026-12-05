@@ -1,5 +1,5 @@
 -- Run offline against the restored database, in a single transaction.
-TRUNCATE public.bs_sessions, public.bs_statement_links;
+TRUNCATE public.bs_sessions, public.bs_statement_links, public.bs_email_tokens;
 
 -- bs_invites maps tokens to ledgers. As with an ordinary revocation, the
 -- ledger status closes both new claims and approval of earlier pending claims.

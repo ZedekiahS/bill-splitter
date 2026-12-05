@@ -1,3 +1,4 @@
+import { fail } from './domain-error.mjs';
 import { applyPayment } from './ledger-core.mjs';
 import { calendarDate } from './ledger-time.mjs';
 import { appendHistory, ensureHistory } from './expense-history.mjs';
@@ -5,10 +6,8 @@ import { randomId } from './random-id.mjs';
 import { canApproveNetSettlement, matchesNetPlan, netSettlementPlan } from './net-settlement.mjs';
 import { paymentGroups } from './settlement-plans.mjs';
 
-const conflict = () =>
-  Object.assign(new Error('待结金额已变化，请重新核对分配后确认。'), { statusCode: 409 });
-const forbidden = () =>
-  Object.assign(new Error('当前账号不能确认这笔净额结算。'), { statusCode: 403 });
+const conflict = () => fail('待结金额已变化，请重新核对分配后确认。', 409);
+const forbidden = () => fail('当前账号不能确认这笔净额结算。', 403);
 const rows = (table) => Object.entries(table || {}).map(([id, value]) => ({ ...value, id }));
 
 function authorize(state, id, user, at, action, pair, details) {
@@ -113,13 +112,13 @@ export function recordNet(state, id, user, at, requested) {
 
 export function reverseNet(state, id, user, at, payload) {
   const batchId = payload?.batchId;
-  if (typeof batchId !== 'string' || !batchId) throw new Error('请选择要撤销的双向净额结算。');
+  if (typeof batchId !== 'string' || !batchId) throw fail('请选择要撤销的双向净额结算。');
   const entries = rows(state.payments[id]).filter((p) => p.batchId === batchId);
   if (
     !entries.length ||
     entries.some((p) => !p.netSettlement || p.type !== 'payment' || p.reversedBy)
   )
-    throw new Error('这条还款记录不可再次撤销。');
+    throw fail('这条还款记录不可再次撤销。');
   const [group] = paymentGroups(entries);
   const versions = JSON.stringify(
     entries

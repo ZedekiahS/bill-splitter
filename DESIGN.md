@@ -17,17 +17,17 @@ dividers, restrained panels, and aligned amounts provide hierarchy without chart
 or decorative imagery. Typography uses local system fonts, including Chinese
 fallbacks; monetary figures use tabular numerals.
 
-| CSS token | Value | Purpose |
-| --- | --- | --- |
-| `--app-background` | `#f8f8f4` | Page canvas |
-| `--surface` | `#ffffff` | Content and dialog surfaces |
-| `--surface-subtle` | `#f1f3ee` | Quiet grouped content |
-| `--sidebar-background` | `#f0f2eb` | Desktop navigation |
-| `--ink` | `#202b27` | Main text |
-| `--muted` | `#647069` | Supporting text |
-| `--primary` | `#24594d` | Main action and selected emphasis |
-| `--border` | `#e1e6de` | Content separation |
-| `--danger` | `#a33f34` | Destructive corrections and errors |
+| CSS token              | Value     | Purpose                            |
+| ---------------------- | --------- | ---------------------------------- |
+| `--app-background`     | `#f8f8f4` | Page canvas                        |
+| `--surface`            | `#ffffff` | Content and dialog surfaces        |
+| `--surface-subtle`     | `#f1f3ee` | Quiet grouped content              |
+| `--sidebar-background` | `#f0f2eb` | Desktop navigation                 |
+| `--ink`                | `#202b27` | Main text                          |
+| `--muted`              | `#647069` | Supporting text                    |
+| `--primary`            | `#24594d` | Main action and selected emphasis  |
+| `--border`             | `#e1e6de` | Content separation                 |
+| `--danger`             | `#a33f34` | Destructive corrections and errors |
 
 Tokens live in `public/styles/app.css`. Page background and content surfaces are
 separate so future background customization can preserve text contrast. No

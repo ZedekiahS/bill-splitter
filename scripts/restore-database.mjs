@@ -36,6 +36,7 @@ async function restore(file, database) {
       '--data-only',
       '--schema=public',
       '--table=bs_sessions',
+      '--table=bs_email_tokens',
       '--table=bs_statement_links',
     ).filter((line) => /^\d+; \d+ \d+ TABLE DATA /.test(line)),
   );
