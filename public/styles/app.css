@@ -8,6 +8,7 @@
   --muted: #647069;
   --primary: #24594d;
   --primary-hover: #19463b;
+  --primary-ink: var(--primary);
   --primary-tint: #e4ede5;
   --border: #e1e6de;
   --input-border: #b8c3bb;
@@ -112,14 +113,14 @@ button {
 }
 input,
 textarea {
-  caret-color: var(--primary);
+  caret-color: var(--primary-ink);
 }
 button:disabled {
   cursor: wait;
   opacity: 0.56;
 }
 a {
-  color: var(--primary);
+  color: var(--primary-ink);
   text-underline-offset: 0.2em;
 }
 button,
@@ -130,7 +131,7 @@ a {
   outline-offset: 4px;
 }
 :focus-visible {
-  outline: 3px solid var(--primary);
+  outline: 3px solid var(--primary-ink);
 }
 ::selection {
   background: var(--c-d7e8d8);
@@ -242,7 +243,7 @@ small {
   flex: 0 0 38px;
   width: 38px;
   height: 42px;
-  color: var(--primary);
+  color: var(--primary-ink);
   font-size: 39px;
   font-weight: 700;
   line-height: 1;
@@ -256,6 +257,9 @@ small {
   font-size: 11px;
   font-weight: 400;
   letter-spacing: 0.03em;
+}
+.login-aside .brand small {
+  color: var(--c-52604f);
 }
 .primary-nav {
   display: grid;
@@ -284,7 +288,7 @@ small {
   background: var(--c-e8ece3);
 }
 .nav-item.active {
-  color: var(--primary);
+  color: var(--primary-ink);
   background: var(--c-dee8dc);
   font-weight: 650;
 }
@@ -380,7 +384,7 @@ small {
 }
 .avatar-self {
   background: var(--c-d8e5d8);
-  color: var(--primary);
+  color: var(--primary-ink);
 }
 .workspace {
   display: flex;
@@ -438,7 +442,7 @@ small {
   font-size: 13px;
 }
 .language-picker:hover {
-  color: var(--primary);
+  color: var(--primary-ink);
   background: var(--surface-subtle);
 }
 .topbar-actions {
@@ -461,7 +465,7 @@ small {
 }
 .icon-button:hover {
   background: var(--surface-subtle);
-  color: var(--primary);
+  color: var(--primary-ink);
 }
 .main-content {
   width: 100%;
@@ -513,7 +517,7 @@ small {
 }
 .button.quiet {
   background: transparent;
-  color: var(--primary);
+  color: var(--primary-ink);
 }
 .button.quiet:hover {
   background: var(--surface-subtle);
@@ -579,7 +583,7 @@ small {
   padding: 3px 0;
   border: 0;
   background: transparent;
-  color: var(--primary);
+  color: var(--primary-ink);
   font-size: 13px;
   text-decoration: none;
   white-space: nowrap;
@@ -646,7 +650,7 @@ small {
   white-space: nowrap;
 }
 .amount-in {
-  color: var(--primary);
+  color: var(--primary-ink);
 }
 .balance-note {
   margin-top: 7px;
@@ -858,7 +862,7 @@ small {
 }
 .share-symbol {
   display: inline-flex;
-  color: var(--primary);
+  color: var(--primary-ink);
   margin-bottom: 15px;
 }
 .share-symbol svg {
@@ -880,7 +884,7 @@ small {
   line-height: 1.9;
 }
 .share-panel .button {
-  color: var(--primary);
+  color: var(--primary-ink);
   background: transparent;
   border-color: var(--c-c2d1be);
   font-size: 12px;
@@ -916,7 +920,7 @@ small {
   flex: 0 0 32px;
   border-radius: 50%;
   background: var(--c-e5ede1);
-  color: var(--primary);
+  color: var(--primary-ink);
 }
 .activity-icon svg {
   width: 16px;
@@ -1002,7 +1006,7 @@ p.muted {
 }
 .chip.active {
   background: var(--primary-tint);
-  color: var(--primary);
+  color: var(--primary-ink);
   font-weight: 600;
 }
 .search-field {
@@ -1019,7 +1023,7 @@ p.muted {
   color: var(--muted);
 }
 .search-field:focus-within {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--primary-ink);
   outline-offset: 2px;
 }
 .search-field svg {
@@ -1131,7 +1135,7 @@ p.muted {
   width: 32px;
   height: 32px;
   margin-bottom: 7px;
-  color: var(--primary);
+  color: var(--primary-ink);
 }
 .empty-state h3 {
   font-size: 20px;
@@ -1264,7 +1268,7 @@ dialog.wide-dialog {
 .form-input:focus,
 .form-select:focus {
   border-color: var(--primary);
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--primary-ink);
   outline-offset: 2px;
 }
 .form-input[readonly] {
@@ -1464,7 +1468,7 @@ dialog.wide-dialog {
 .split-converted {
   min-width: 0;
   text-align: right;
-  color: var(--primary);
+  color: var(--primary-ink);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -1484,7 +1488,7 @@ dialog.wide-dialog {
   color: var(--muted);
 }
 .split-summary[data-state='success'] {
-  color: var(--primary);
+  color: var(--primary-ink);
 }
 .split-summary[data-state='error'] {
   color: var(--danger);
@@ -1553,7 +1557,7 @@ dialog.wide-dialog {
   margin-bottom: 26px;
   border-radius: 16px;
   background: var(--primary-tint);
-  color: var(--primary);
+  color: var(--primary-ink);
 }
 .invite-emblem svg {
   width: 29px;
@@ -1799,7 +1803,7 @@ dialog.wide-dialog {
   }
   .mobile-nav .nav-item.active {
     background: transparent;
-    color: var(--primary);
+    color: var(--primary-ink);
   }
   .mobile-nav .nav-item.active svg {
     stroke-width: 2.3px;
@@ -2400,7 +2404,7 @@ dialog.wide-dialog {
   cursor: pointer;
 }
 .entry-extras > summary:hover {
-  color: var(--primary);
+  color: var(--primary-ink);
 }
 .entry-extras[open] > summary {
   margin-bottom: 8px;
@@ -2421,7 +2425,7 @@ dialog.wide-dialog {
   padding: 8px 13px;
   border: 1px solid var(--input-border);
   border-radius: var(--radius-control);
-  color: var(--primary);
+  color: var(--primary-ink);
   background: var(--surface);
   font: inherit;
   cursor: pointer;
@@ -2531,7 +2535,7 @@ dialog.wide-dialog {
   min-height: 44px;
   padding-block: 12px;
   cursor: pointer;
-  color: var(--primary);
+  color: var(--primary-ink);
 }
 .history-versions {
   display: grid;
@@ -2717,7 +2721,7 @@ dialog.wide-dialog {
 .item-members label:has(input:checked) {
   border-color: var(--input-border);
   background: var(--primary-tint);
-  color: var(--primary);
+  color: var(--primary-ink);
 }
 .item-members input {
   flex: 0 0 16px;
@@ -2792,7 +2796,7 @@ dialog.wide-dialog {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
-  color: var(--primary);
+  color: var(--primary-ink);
   font-size: 12px;
   text-align: left;
   text-decoration: none;
@@ -2903,7 +2907,7 @@ dialog.wide-dialog {
   margin-block: 12px 24px;
 }
 .entry-member-add summary {
-  color: var(--primary);
+  color: var(--primary-ink);
   cursor: pointer;
   padding-block: 10px;
 }
@@ -2984,7 +2988,7 @@ dialog.wide-dialog {
   accent-color: var(--primary);
 }
 .draft-comparison small {
-  color: var(--primary);
+  color: var(--primary-ink);
 }
 @media (max-width: 600px) {
   .draft-comparison {
@@ -3229,7 +3233,7 @@ dialog.wide-dialog {
 }
 .participant-shortcuts summary {
   cursor: pointer;
-  color: var(--primary);
+  color: var(--primary-ink);
   min-height: 44px;
   padding-block: 12px;
 }
@@ -3542,7 +3546,7 @@ dialog.wide-dialog {
 }
 .report-view-switch button[aria-pressed='true'] {
   border-bottom-color: var(--primary);
-  color: var(--primary);
+  color: var(--primary-ink);
   font-weight: 650;
 }
 .report-comparison {
@@ -3584,7 +3588,7 @@ dialog.wide-dialog {
   max-width: 100%;
 }
 .comparison-period small {
-  color: var(--primary);
+  color: var(--primary-ink);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -3599,7 +3603,7 @@ dialog.wide-dialog {
   cursor: pointer;
   min-height: 44px;
   padding-block: 12px;
-  color: var(--primary);
+  color: var(--primary-ink);
 }
 .category-changes {
   max-width: 640px;
@@ -3806,7 +3810,7 @@ dialog.wide-dialog.personal-entry-dialog {
 .entry-sharing > summary,
 .entry-split-method > summary {
   cursor: pointer;
-  color: var(--primary);
+  color: var(--primary-ink);
   padding-block: 12px;
 }
 .entry-sharing-fields {
@@ -3822,8 +3826,9 @@ dialog.wide-dialog.personal-entry-dialog {
     --sidebar-background: #171e1b;
     --ink: #e4ebe6;
     --muted: #9fada5;
-    --primary: #3f8a76;
-    --primary-hover: #4c9a85;
+    --primary: #2b6f5e;
+    --primary-hover: #327c69;
+    --primary-ink: #74c5ad;
     --primary-tint: #23352f;
     --border: #2c3733;
     --input-border: #4a5853;
