@@ -147,7 +147,9 @@ export function mountExpenseFx({
     changed();
   }
   currency.value = selectedCurrency;
-  original.value = recovered?.original || '';
+  original.value =
+    recovered?.original ??
+    (initial.originalAmountCents ? (initial.originalAmountCents / 100).toFixed(2) : '');
   rate.value = recovered?.rate || '';
   panel.open = active();
   displayFields();

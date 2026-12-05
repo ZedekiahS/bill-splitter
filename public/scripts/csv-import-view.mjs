@@ -19,14 +19,17 @@ export async function csvImportFile(file) {
       const lines = [
         t('识别为：{format}', { format: t(formats[parsed.format]) }),
         parsed.paymentCount
-          ? t('{count}笔转账记录会作为“转账”账单导入，只用来抵消欠款。', {
+          ? t('{count}笔转账记录会计入还款流水，抵扣对应的欠款。', {
               count: parsed.paymentCount,
             })
           : '',
         parsed.approximateCount
-          ? t('{count}笔账单无法还原原始分摊，已按各自余额拆成等额部分，总余额不变。', {
-              count: parsed.approximateCount,
-            })
+          ? t(
+              '{count}笔账单的原始分摊无法还原。已按净额估算各人垫付和自用金额，保留总支出和个人净额。',
+              {
+                count: parsed.approximateCount,
+              },
+            )
           : '',
       ].filter(Boolean);
       const skipped = parsed.skipped.length

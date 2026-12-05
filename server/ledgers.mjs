@@ -320,7 +320,16 @@ export function ledgerService(pool, { receiptStorage = null } = {}) {
     // left exactly as a member leaving it would.
     async accountDeparture(user, { client = pool, apply = false } = {}) {
       const { rows } = await client.query(
-        `SELECT l.id,l.body FROM bs_ledgers l ${currentMembership} WHERE m.user_id=$1 ORDER BY l.id${apply ? ' FOR UPDATE OF l' : ''}`,
+        `SELECT l.id,l.body FROM bs_ledgers l
+         WHERE EXISTS (SELECT 1 FROM bs_memberships m WHERE m.ledger_id=l.id AND m.user_id=$1
+           AND (l.body->'ledgers'->l.id::text->'memberUids') ? $1::text)
+         ${
+           apply
+             ? `OR EXISTS (SELECT 1 FROM jsonb_each(l.body->'claims') AS inv(token,claims)
+           WHERE inv.claims->$1::text->>'status'='pending')`
+             : ''
+         }
+         ORDER BY l.id${apply ? ' FOR UPDATE OF l' : ''}`,
         [user.uid],
       );
       const plan = { blocked: [], remove: [], leave: [] };
@@ -328,10 +337,45 @@ export function ledgerService(pool, { receiptStorage = null } = {}) {
         const ledger = body.ledgers[ledgerId],
           others = ledger.memberUids.filter((uid) => uid !== user.uid),
           entry = { id: ledgerId, title: ledger.title };
+        if (apply) {
+          for (const claims of Object.values(body.claims || {}))
+            if (claims[user.uid]?.status === 'pending') delete claims[user.uid];
+        }
+        if (!ledger.memberUids.includes(user.uid)) {
+          if (apply) await save(client, ledgerId, body);
+          continue;
+        }
+        const closing = [];
+        if (ledger.ownerUid === user.uid && !others.length && body.departures?.[ledgerId]) {
+          const accessible = await client.query(
+            'SELECT user_id FROM bs_memberships WHERE ledger_id=$1 AND user_id<>$2 ORDER BY user_id',
+            [ledgerId, user.uid],
+          );
+          for (const { user_id: uid } of accessible.rows) {
+            const statements = departedStatements(body, ledgerId, uid);
+            if (statements.length) closing.push({ uid, statements });
+          }
+          if (
+            closing.some(({ statements }) =>
+              statements.some((s) => s.pay.length || s.receive.length),
+            )
+          ) {
+            plan.blocked.push({ ...entry, reason: 'departed_balance' });
+            continue;
+          }
+        }
         if (ledger.ownerUid === user.uid) plan[others.length ? 'blocked' : 'remove'].push(entry);
         else plan.leave.push(entry);
         if (!apply || plan.blocked.length) continue;
         if (ledger.ownerUid === user.uid) {
+          // Former members retain only their own final settlement summary.
+          for (const { uid, statements } of closing) {
+            await client.query(
+              `INSERT INTO bs_closed_statements(user_id,ledger_id,statements)
+               SELECT user_id,ledger_id,$3::jsonb FROM bs_memberships WHERE user_id=$1 AND ledger_id=$2`,
+              [uid, ledgerId, JSON.stringify(statements)],
+            );
+          }
           const { rows: objects } = await client.query(
             'DELETE FROM bs_receipts WHERE ledger_id=$1 RETURNING object_key',
             [ledgerId],
@@ -366,6 +410,8 @@ export function ledgerService(pool, { receiptStorage = null } = {}) {
           await save(client, ledgerId, body);
         }
       }
+      if (apply && plan.blocked.some((item) => item.reason === 'departed_balance'))
+        throw new HttpError(409, '请先结清已退出成员的往来，再注销账号。', 'departed_balance');
       if (apply && plan.blocked.length)
         throw new HttpError(
           409,
@@ -376,11 +422,15 @@ export function ledgerService(pool, { receiptStorage = null } = {}) {
     },
     async departedStatements(user) {
       const { rows } = await pool.query(
-        `SELECT l.id,l.body FROM bs_ledgers l JOIN bs_memberships m ON m.ledger_id=l.id
-        WHERE m.user_id=$1 AND l.body ? 'departures' ORDER BY l.id`,
+        `SELECT l.id,l.body,NULL::jsonb AS statements FROM bs_ledgers l JOIN bs_memberships m ON m.ledger_id=l.id
+         WHERE m.user_id=$1 AND l.body ? 'departures'
+         UNION ALL SELECT ledger_id,NULL::jsonb,statements FROM bs_closed_statements WHERE user_id=$1
+         ORDER BY id`,
         [user.uid],
       );
-      return rows.flatMap(({ id, body }) => departedStatements(body, id, user.uid));
+      return rows.flatMap(
+        ({ id, body, statements }) => statements ?? departedStatements(body, id, user.uid),
+      );
     },
     async get(user, ledgerId) {
       const state = await load(pool, ledgerId, user);
@@ -407,6 +457,23 @@ export function ledgerService(pool, { receiptStorage = null } = {}) {
         throw new HttpError(400, '请求内容无效，请刷新后重试。');
       return write(user, key, ledgerId, body, async (client) => {
         const state = await load(client, ledgerId, user, { lock: true });
+        const payment = body.type === 'recordPaymentBatch' && body.args[0];
+        if (payment?.statementResponseId !== undefined) {
+          const receipt = await client.query(
+            `UPDATE bs_statement_responses SET status='done',handled_at=now()
+             WHERE ledger_id=$1 AND id=$2 AND kind='paid' AND status='open'
+               AND member_id=$3 AND to_member_id=$4 AND amount_cents=$5`,
+            [
+              ledgerId,
+              id(payment.statementResponseId),
+              payment.fromMemberId,
+              payment.toMemberId,
+              payment.amountCents,
+            ],
+          );
+          if (!receipt.rowCount)
+            throw new HttpError(409, '转账申报已处理或金额不符，请刷新后核对。');
+        }
         const result = await engine(state, user)[body.type](ledgerId, ...body.args);
         if (body.type === 'leaveLedger')
           await client.query('DELETE FROM bs_statement_links WHERE ledger_id=$1 AND member_id=$2', [
@@ -426,6 +493,13 @@ export function ledgerService(pool, { receiptStorage = null } = {}) {
       if (!['claim', 'approve'].includes(body?.type))
         throw new HttpError(400, '请求内容无效，请刷新后重试。');
       return write(user, key, token, body, async (client) => {
+        // Serialize membership changes with account deletion, before locking the ledger.
+        const claimant = body.type === 'approve' ? id(body.uid) : user.uid;
+        const active = await client.query(
+          'SELECT id FROM bs_users WHERE id=$1 AND deleted_at IS NULL FOR SHARE',
+          [claimant],
+        );
+        if (!active.rowCount) throw new HttpError(409, '申请账号已注销，请重新申请。');
         const ledgerId = await inviteLedger(client, token),
           state = await load(client, ledgerId, user, { invite: true, lock: true }),
           store = engine(state, user);

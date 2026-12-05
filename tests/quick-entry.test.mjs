@@ -46,6 +46,9 @@ test('sentences yield amount, date, payer, headcount and title', () => {
       '超市 ¥123.40 老王垫付',
       { title: '超市', amount: '123.40', payerName: '老王', category: 'shopping' },
     ],
+    ['午饭 12.30 元', { date: '', amount: '12.30' }],
+    ['Coffee 10.25 CNY', { date: '', amount: '10.25' }],
+    ['2026.12.01 午饭 12.30 元', { date: '2026-12-01', amount: '12.30' }],
     ['上周五KTV 600 我们五个人', { title: 'KTV', amount: '600', date: '2026-11-27', headcount: 5 }],
     ['12月20日 演唱会门票 880', { date: '2025-12-20', amount: '880', category: 'entertainment' }],
   ];
@@ -113,4 +116,27 @@ test('a draft opens the expense form as a fresh entry', () => {
       note: '海底捞',
     },
   });
+});
+
+test('foreign receipt amounts go to the exchange-rate input, not the ledger amount', () => {
+  const receipt = toDraft(
+    {
+      title: 'Hotel',
+      amount: '100',
+      currency: 'USD',
+      items: [
+        { title: 'a', amount: '50' },
+        { title: 'b', amount: '50' },
+      ],
+    },
+    snapshot,
+    'u1',
+  );
+  const { initial } = expenseOptions(receipt, 'receipt', 'CNY');
+  assert.equal(initial.amountCents, undefined);
+  assert.equal(initial.foreignCurrency, 'USD');
+  assert.equal(initial.originalAmountCents, 10000);
+  assert.equal(initial.items, undefined);
+  assert.equal(expenseOptions(receipt, 'same', 'USD').initial.amountCents, 10000);
+  assert.throws(() => expenseOptions({ ...receipt, currency: 'XYZ' }, 'other', 'CNY'), /外币/);
 });

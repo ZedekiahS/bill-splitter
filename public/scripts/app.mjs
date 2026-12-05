@@ -886,7 +886,7 @@ async function renderPendingTasks() {
   if (!target.isConnected || scope !== currentDraftScope()) return;
   const replyRows = replies.map((r) =>
     r.kind === 'paid'
-      ? `<p class="statement-reply">${t('{from} 通过结算链接说已转给 {to} {amount}', { from: escape(memberName(r.fromMemberId)), to: escape(memberName(r.toMemberId)), amount: money(r.amountCents) })}${r.note ? ` · ${escape(r.note)}` : ''} <button class="text-link" data-batch-from="${escape(r.fromMemberId)}" data-batch-to="${escape(r.toMemberId)}">${t('记录收款')}</button> <button class="text-link" data-close-response="${escape(r.id)}">${t('忽略')}</button></p>`
+      ? `<p class="statement-reply">${t('{from} 通过结算链接说已转给 {to} {amount}', { from: escape(memberName(r.fromMemberId)), to: escape(memberName(r.toMemberId)), amount: money(r.amountCents) })}${r.note ? ` · ${escape(r.note)}` : ''} <button class="text-link" data-response-id="${escape(r.id)}" data-response-amount="${r.amountCents}" data-batch-from="${escape(r.fromMemberId)}" data-batch-to="${escape(r.toMemberId)}">${t('记录收款')}</button> <button class="text-link" data-close-response="${escape(r.id)}">${t('忽略')}</button></p>`
       : `<p class="statement-reply">${t('{from} 通过结算链接确认了账目（共 {amount}）', { from: escape(memberName(r.fromMemberId)), amount: money(r.amountCents) })} <button class="text-link" data-close-response="${escape(r.id)}">${t('知道了')}</button></p>`,
   );
   const actions = [
@@ -1785,7 +1785,7 @@ function showMemberDetail(memberId) {
   });
   dialogRefresh = () => showMemberDetail(memberId);
 }
-function batchPaymentDialog(fromMemberId, toMemberId) {
+function batchPaymentDialog(fromMemberId, toMemberId, response = null) {
   const store = state.store,
     ledgerId = state.snapshot.ledger.id;
   const submission = paymentSubmission(
@@ -1809,14 +1809,14 @@ function batchPaymentDialog(fromMemberId, toMemberId) {
   if (!permissionExpense || !canReceive(permissionExpense, toMemberId)) return;
   openDialog(
     t('确认收到一笔还款'),
-    `<p class="payment-direction">${escape(memberName(fromMemberId))} → ${escape(memberName(toMemberId))}</p><form id="batch-payment-form"><p id="batch-outstanding" class="muted"></p><label class="form-field"><span class="field-label">${t('本次实际收到')}</span><input class="form-input amount-input" name="amount" inputmode="decimal" value="${amountText(submission.pending?.payload.amountCents ?? group?.totalCents ?? 0)}" required autofocus></label><div class="form-grid"><label class="form-field"><span class="field-label">${t('收款日期')}</span><input class="form-input" name="date" type="date" value="${localDate()}" required></label><label class="form-field"><span class="field-label">${t('备注（选填）')}</span><input class="form-input" name="note" maxlength="120"></label></div><h3>${t('抵扣明细')}</h3><p class="form-hint">${t('按账单日期从早到晚抵扣，确认前请核对。')}</p><div id="batch-plan"></div>${errorSlot()}<div class="form-actions"><button class="button secondary" type="button" data-action="close-dialog">${t('取消')}</button><button type="submit" class="button primary">${t('确认已收到')}</button></div></form>`,
+    `<p class="payment-direction">${escape(memberName(fromMemberId))} → ${escape(memberName(toMemberId))}</p><form id="batch-payment-form"><p id="batch-outstanding" class="muted"></p><label class="form-field"><span class="field-label">${t('本次实际收到')}</span><input class="form-input amount-input" name="amount" inputmode="decimal" value="${amountText(submission.pending?.payload.amountCents ?? response?.amountCents ?? group?.totalCents ?? 0)}" required autofocus></label><div class="form-grid"><label class="form-field"><span class="field-label">${t('收款日期')}</span><input class="form-input" name="date" type="date" value="${localDate()}" required></label><label class="form-field"><span class="field-label">${t('备注（选填）')}</span><input class="form-input" name="note" maxlength="120"></label></div><h3>${t('抵扣明细')}</h3><p class="form-hint">${t('按账单日期从早到晚抵扣，确认前请核对。')}</p><div id="batch-plan"></div>${errorSlot()}<div class="form-actions"><button class="button secondary" type="button" data-action="close-dialog">${t('取消')}</button><button type="submit" class="button primary">${t('确认已收到')}</button></div></form>`,
   );
   const form = $('#batch-payment-form'),
     button = form.querySelector('[type="submit"]');
   const preview = () => {
     const pending = submission.pending?.payload;
     for (const name of ['amount', 'date', 'note']) {
-      form.elements[name].readOnly = Boolean(pending);
+      form.elements[name].readOnly = Boolean(pending) || (name === 'amount' && Boolean(response));
       if (pending)
         form.elements[name].value =
           name === 'amount' ? amountText(pending.amountCents) : pending[name] || '';
@@ -1867,6 +1867,7 @@ function batchPaymentDialog(fromMemberId, toMemberId) {
         date: data.get('date'),
         note: data.get('note').trim(),
         allocations: plan,
+        ...(response ? { statementResponseId: response.id } : {}),
       };
       try {
         busy = true;
@@ -2306,7 +2307,8 @@ const smartEntry = createSmartEntry({
   snapshot: () => state.snapshot,
   uid: () => state.store.currentUser.uid,
   today: () => ledgerDate(),
-  onDraft: (draft, files) => newExpense(expenseOptions(draft, randomId()), null, { files }),
+  onDraft: (draft, files) =>
+    newExpense(expenseOptions(draft, randomId(), state.snapshot.ledger.currency), null, { files }),
 });
 const reminderSettings = createReminderSettings({
   apiRequest: (...args) => apiRequest(...args),
@@ -2408,7 +2410,13 @@ document.addEventListener('click', async (event) => {
     return;
   }
   if (el.dataset.batchFrom) {
-    batchPaymentDialog(el.dataset.batchFrom, el.dataset.batchTo);
+    batchPaymentDialog(
+      el.dataset.batchFrom,
+      el.dataset.batchTo,
+      el.dataset.responseId
+        ? { id: el.dataset.responseId, amountCents: Number(el.dataset.responseAmount) }
+        : null,
+    );
     return;
   }
   if (el.dataset.memberStatus) {

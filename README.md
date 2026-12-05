@@ -57,7 +57,9 @@ They demonstrate the claim and approval flow, not cross-device sharing.
 - Open a settlement statement and choose the personal link option to share a
   member's current amounts owed and due. The owner can choose a temporary
   member. Anyone holding the link can view that summary for seven days or
-  until it is revoked. Editing a ledger still requires an account.
+  until it is revoked. New links are read-only by default. At creation you may
+  enable payment reports and acknowledgements. Recording receipt of money still
+  requires a signed-in owner or recipient. Payment codes are visible only to signed-in ledger members.
 - When entering an expense, open the foreign-currency option to record a
   purchase in CNY, USD, EUR, GBP, HKD, CAD, AUD, CHF or SGD. The ledger keeps
   its CNY or USD settlement currency. The app looks up the European Central
@@ -235,12 +237,17 @@ See [budget reload consistency and feedback](docs/review/budget-reload-context-2
   backup in the browser and goes through the same preview and checks as a JSON
   import. Splitwise rows with several people ahead are rebuilt from each member's
   net amount, so balances match even when the original split cannot be recovered;
-  Splitwise payments become "转账" expenses that only offset balances.
+  the gross expense total is preserved. Transfers covering earlier debts are recorded
+  as repayments. The preview flags unmatched transfers and rows whose payer cannot be identified.
 - Family ledgers (账本类型「家庭记账」) track a household's income and spending
   instead of who owes whom: spending is recorded against the payer only (no splits,
   no debts), members record income by type, monthly per-category budgets show
   progress and overspend, and a yearly report lists income, spending and balance per
-  month. A ledger with existing splits cannot be switched to this type.
+  month. A ledger with existing splits cannot be switched to this type. A family
+  ledger with income keeps its type and the members associated with that income.
+  When importing older backups, historical income stays with its original member.
+  If that member had already been deleted, the import groups their income under
+  a separate inactive member labelled “已移除的收入成员”.
 
 Amounts use integer cents. Percentage inputs support two decimal places;
 unassigned percentages are covered by the payer and rounding preserves the

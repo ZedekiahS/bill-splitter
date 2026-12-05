@@ -795,10 +795,30 @@ export function restoreState({ data, files }, user, { memberId, title } = {}) {
   state.ledgers[id].familyBudgets = budgetData(data.ledger.familyBudgets || {});
   const incomes = list(data.incomes || [], familyLimits.incomes);
   if (state.ledgers[id].projectType === 'family') requireNoSplits(state, id);
-  else if (incomes.length) invalid();
+  // Older exports can retain historical income after a project type change.
   state.incomes = { [id]: {} };
+  let missingIncomeMembers = 0;
   for (const row of incomes) {
     if (!row || typeof row !== 'object') invalid();
+    // Earlier versions allowed a temporary member with income to be removed.
+    // Keep that person's records together without assigning an account or access.
+    if (!memberMap.has(row.memberId)) {
+      if (
+        typeof row.memberId !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(row.memberId)
+      )
+        invalid();
+      const restoredId = randomUUID();
+      memberMap.set(row.memberId, restoredId);
+      state.members[id][restoredId] = {
+        name: '已移除的收入成员 ' + ++missingIncomeMembers,
+        uid: null,
+        status: 'inactive',
+        createdAt: instant(row.createdAt),
+        createdByUid: user.uid,
+        claimInviteId: null,
+      };
+    }
     state.incomes[id][randomUUID()] = {
       ...incomeData({ ...row, memberId: mapped(memberMap, row.memberId) }, state.members[id]),
       createdByUid: user.uid,

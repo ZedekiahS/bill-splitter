@@ -1,4 +1,21 @@
 export default {
+  '请先结清已退出成员的往来，再注销账号。':
+    'Settle outstanding amounts with former members before deleting your account.',
+  '申请账号已注销，请重新申请。':
+    'The applicant has deleted their account. A new claim is required.',
+  '账本还有收入记录，不能更改家庭账本类型。':
+    'A family ledger with income records cannot change type.',
+  '转账申报已处理或金额不符，请刷新后核对。':
+    'This report has already been handled or the payment differs. Refresh and check it.',
+  '净额无法还原这笔消费，请手动补录':
+    'The net balances cannot identify who paid. Enter this expense manually.',
+  '转账双方或金额无法确认，请手动核对':
+    'The transfer parties or amount could not be confirmed. Check this row manually.',
+  '转账无法匹配此前的欠款，请手动核对':
+    'No matching earlier debt covers this transfer. Check this row manually.',
+  '识别到暂不支持的外币，请核对币种并手动折算后记账。':
+    'This currency is unsupported. Check the currency and convert the amount manually before saving.',
+
   '当前离线，显示的是上次同步的数据。联网后再保存修改。':
     'You are offline. Showing the data from the last sync. Save changes once you are back online.',
   修改称呼: 'Change name',
@@ -249,10 +266,10 @@ export default {
   'Splitwise 导出': 'Splitwise export',
   通用表格: 'Simple sheet',
   '识别为：{format}': 'Detected: {format}',
-  '{count}笔转账记录会作为“转账”账单导入，只用来抵消欠款。':
-    '{count} transfers will be imported as "transfer" expenses that only offset balances.',
-  '{count}笔账单无法还原原始分摊，已按各自余额拆成等额部分，总余额不变。':
-    '{count} expenses could not be split exactly as before, so they were rebuilt from each member’s balance; totals are unchanged.',
+  '{count}笔转账记录会计入还款流水，抵扣对应的欠款。':
+    '{count} transfers will be recorded as repayments against outstanding expenses.',
+  '{count}笔账单的原始分摊无法还原。已按净额估算各人垫付和自用金额，保留总支出和个人净额。':
+    'For {count} bills the original shares are unknown. Payer amounts are estimated from the net balances; total spending and each person’s balance are preserved.',
   '{count}行未导入': '{count} rows not imported',
   '第{line}行：{reason}': 'Row {line}: {reason}',
   日期或金额无法识别: 'date or amount not recognized',

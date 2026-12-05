@@ -36,7 +36,7 @@ export function registerStatementLinks(app, pool) {
   app.get(route, (request) =>
     manage(request, async (client, id, member) => {
       const { rows } = await client.query(
-        'SELECT link_id AS id,expires_at AS "expiresAt" FROM bs_statement_links WHERE ledger_id=$1 AND member_id=$2 AND expires_at>now()',
+        'SELECT link_id AS id,can_reply AS "canReply",expires_at AS "expiresAt" FROM bs_statement_links WHERE ledger_id=$1 AND member_id=$2 AND expires_at>now()',
         [id, member],
       );
       return { link: rows[0] || null };
@@ -47,13 +47,13 @@ export function registerStatementLinks(app, pool) {
       const token = randomBytes(32).toString('base64url');
       const { rows } = await client.query(
         `
-      INSERT INTO bs_statement_links(ledger_id,member_id,link_id,token_hash,expires_at)
-      VALUES($1,$2,$3,$4,now()+interval '7 days')
+      INSERT INTO bs_statement_links(ledger_id,member_id,link_id,token_hash,can_reply,expires_at)
+      VALUES($1,$2,$3,$4,$5,now()+interval '7 days')
       ON CONFLICT(ledger_id,member_id) DO UPDATE SET link_id=excluded.link_id,
-        token_hash=excluded.token_hash,expires_at=excluded.expires_at
+        token_hash=excluded.token_hash,can_reply=excluded.can_reply,expires_at=excluded.expires_at
         WHERE bs_statement_links.expires_at<=now()
-      RETURNING link_id AS id,expires_at AS "expiresAt"`,
-        [id, member, randomUUID(), hash(token)],
+      RETURNING link_id AS id,can_reply AS "canReply",expires_at AS "expiresAt"`,
+        [id, member, randomUUID(), hash(token), request.body?.canReply === true],
       );
       if (!rows.length) throw new HttpError(409, '此成员已有有效链接，请先撤销。');
       return { link: rows[0], token };
@@ -76,7 +76,7 @@ export function registerStatementLinks(app, pool) {
       rows: [row],
     } = await client.query(
       `
-      SELECT s.ledger_id,s.member_id,s.link_id,b.body->'members'->(b.id::text) AS members,
+      SELECT s.ledger_id,s.member_id,s.link_id,s.can_reply,b.body->'members'->(b.id::text) AS members,
              b.body->'expenses'->(b.id::text) AS expenses,
              b.body->'ledgers'->(b.id::text)->>'currency' AS currency,
              b.body->'ledgers'->(b.id::text)->>'title' AS title
@@ -102,16 +102,14 @@ export function registerStatementLinks(app, pool) {
       pay: [],
       receive: [],
     };
-    const payees = [];
+    if (row.can_reply) summary.canReply = true;
     for (const group of row.groups) {
       if (group.fromMemberId === row.member_id) {
         summary.pay.push({
-          memberId: group.toMemberId,
+          ...(row.can_reply ? { memberId: group.toMemberId } : {}),
           name: row.members[group.toMemberId].name,
           amountCents: group.totalCents,
-          paymentCodes: [],
         });
-        if (row.members[group.toMemberId].uid) payees.push(row.members[group.toMemberId].uid);
       }
       if (group.toMemberId === row.member_id)
         summary.receive.push({
@@ -119,16 +117,7 @@ export function registerStatementLinks(app, pool) {
           amountCents: group.totalCents,
         });
     }
-    if (payees.length) {
-      const { rows: codes } = await pool.query(
-        'SELECT user_id,kind FROM bs_payment_codes WHERE user_id=ANY($1::uuid[]) ORDER BY kind',
-        [payees],
-      );
-      for (const pay of summary.pay) {
-        const uid = row.members[pay.memberId].uid;
-        pay.paymentCodes = codes.filter((c) => c.user_id === uid).map((c) => c.kind);
-      }
-    }
+    if (!row.can_reply) return summary;
     const { rows: responses } = await pool.query(
       `SELECT kind,to_member_id,amount_cents::float8 AS "amountCents",status,created_at AS "createdAt"
        FROM bs_statement_responses WHERE link_id=$1 ORDER BY created_at DESC LIMIT 20`,
@@ -141,27 +130,11 @@ export function registerStatementLinks(app, pool) {
     return summary;
   });
 
-  // The person holding the link can see the payment codes of those they owe.
-  app.post('/api/statement/payment-code', { bodyLimit: 1024 }, async (request, reply) => {
-    const row = await statement(pool, request.body?.token);
-    const { memberId, kind } = request.body || {};
-    const group = row.groups.find(
-      (g) => g.fromMemberId === row.member_id && g.toMemberId === memberId,
-    );
-    const uid = group && row.members[memberId]?.uid;
-    if (!uid || typeof kind !== 'string') throw new HttpError(404, '找不到这位成员的收款码。');
-    const { rows } = await pool.query(
-      'SELECT mime,bytes FROM bs_payment_codes WHERE user_id=$1 AND kind=$2',
-      [uid, kind],
-    );
-    if (!rows[0]) throw new HttpError(404, '找不到这位成员的收款码。');
-    return reply.header('Content-Type', rows[0].mime).send(rows[0].bytes);
-  });
-
   app.post('/api/statement/respond', { bodyLimit: 2048 }, async (request) => {
     const body = request.body || {};
     return transaction(pool, async (client) => {
       const row = await statement(client, body.token, { lock: true });
+      if (!row.can_reply) throw new HttpError(403, '此结算链接只允许查看。');
       const note = typeof body.note === 'string' ? body.note.trim() : '';
       if (note.length > 200) throw new HttpError(400, '备注不能超过 200 个字。');
       const {
@@ -273,7 +246,7 @@ export function registerStatementLinks(app, pool) {
     const { rows } = await responsesFor(pool, request.user, id);
     if (!rows.some((r) => r.id === response)) throw new HttpError(404, '这条回复已处理或不存在。');
     await pool.query(
-      "UPDATE bs_statement_responses SET status='dismissed',handled_at=now() WHERE id=$1",
+      "UPDATE bs_statement_responses SET status='dismissed',handled_at=now() WHERE id=$1 AND status='open'",
       [response],
     );
     return { ok: true };

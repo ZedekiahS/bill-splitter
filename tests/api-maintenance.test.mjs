@@ -13,7 +13,7 @@ const pool = database(url);
 before(() => migrate(pool));
 after(() => pool.end());
 
-test('maintenance removes only expired sessions, limits, statement links and old request records', async () => {
+test('maintenance removes only expired sessions, limits, statement links and preserves retry records of any age', async () => {
   const user = randomUUID();
   await pool.query("INSERT INTO bs_users(id,display_name) VALUES($1,'Cleanup')", [user]);
   const tag = randomUUID();
@@ -35,12 +35,12 @@ test('maintenance removes only expired sessions, limits, statement links and old
     [user, oldKey, liveKey],
   );
   const removed = await purgeExpired(pool);
-  assert.ok(removed.sessions >= 1 && removed.authLimits >= 1 && removed.requests >= 1);
+  assert.ok(removed.sessions >= 1 && removed.authLimits >= 1);
   const count = async (sql, values) => (await pool.query(sql, values)).rowCount;
   assert.equal(await count('SELECT 1 FROM bs_sessions WHERE token_hash=$1', [`old-${tag}`]), 0);
   assert.equal(await count('SELECT 1 FROM bs_sessions WHERE token_hash=$1', [`live-${tag}`]), 1);
   assert.equal(await count('SELECT 1 FROM bs_auth_limits WHERE key=$1', [`old-${tag}`]), 0);
   assert.equal(await count('SELECT 1 FROM bs_auth_limits WHERE key=$1', [`live-${tag}`]), 1);
-  assert.equal(await count('SELECT 1 FROM bs_requests WHERE key=$1', [oldKey]), 0);
+  assert.equal(await count('SELECT 1 FROM bs_requests WHERE key=$1', [oldKey]), 1);
   assert.equal(await count('SELECT 1 FROM bs_requests WHERE key=$1', [liveKey]), 1);
 });

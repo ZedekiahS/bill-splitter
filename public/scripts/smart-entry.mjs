@@ -1,3 +1,4 @@
+import { expenseCurrencies } from './exchange-rate.mjs';
 // "Smart entry" dialog: describe a bill in one sentence, or photograph a
 // receipt. The result opens the normal expense form pre-filled; nothing is
 // saved until the person checks it and presses Save.
@@ -76,10 +77,11 @@ export function createSmartEntry({
         let draft;
         if (photo) {
           const image = await photoData(photo);
-          ({ draft } = await apiRequest(
+          const receipt = await apiRequest(
             `/api/ledgers/${encodeURIComponent(ledgerId)}/assist/receipt`,
             { method: 'POST', body: image },
-          ));
+          );
+          draft = { ...receipt.draft, currency: receipt.currency || receipt.draft.currency };
         } else if (local())
           draft = toDraft(
             parseSentence(text, {
@@ -94,7 +96,8 @@ export function createSmartEntry({
             `/api/ledgers/${encodeURIComponent(ledgerId)}/assist/sentence`,
             { method: 'POST', body: { text } },
           ));
-        onDraft(draft, photo ? [photo] : []);
+        if (snapshot()?.ledger.id !== ledgerId) return;
+        await onDraft(draft, photo ? [photo] : []);
         if (draft.headcount && draft.participantIds.length !== draft.headcount)
           toast(t('提到 {count} 个人，请在表单里勾选实际参与的成员。', { count: draft.headcount }));
       }),
@@ -104,18 +107,27 @@ export function createSmartEntry({
 }
 
 // The expense form's options for a recognized draft.
-export function expenseOptions(draft, entryId) {
+export function expenseOptions(draft, entryId, ledgerCurrency) {
+  const foreign = draft.currency && draft.currency !== ledgerCurrency;
+  if (
+    foreign &&
+    (!expenseCurrencies.includes(draft.currency) || !expenseCurrencies.includes(ledgerCurrency))
+  )
+    throw new Error('识别到暂不支持的外币，请核对币种并手动折算后记账。');
   return {
     entryId,
     participantIds: draft.participantIds,
     suggestedDate: draft.date || undefined,
     initial: {
       title: draft.title,
-      amountCents: draft.amountCents || undefined,
+      amountCents: foreign ? undefined : draft.amountCents || undefined,
+      ...(foreign
+        ? { foreignCurrency: draft.currency, originalAmountCents: draft.amountCents }
+        : {}),
       payerMemberId: draft.payerMemberId || undefined,
       category: draft.category,
       note: draft.merchant && draft.merchant !== draft.title ? draft.merchant : undefined,
-      ...(draft.items?.length ? { items: draft.items } : {}),
+      ...(!foreign && draft.items?.length ? { items: draft.items } : {}),
     },
   };
 }
