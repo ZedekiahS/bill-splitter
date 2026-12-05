@@ -10,6 +10,7 @@ if (expected !== undefined) {
 }
 const { database } = await import('./database.mjs');
 const { buildApp } = await import('./app.mjs');
+const { startMaintenance } = await import('./maintenance.mjs');
 const production = process.env.NODE_ENV === 'production',
   port = Number(process.env.PORT || 2801);
 const pool = database(process.env.DATABASE_URL);
@@ -25,9 +26,11 @@ const app = await buildApp({
   trustProxy: process.env.TRUST_PROXY || false,
 });
 await app.listen({ port, host: process.env.HOST || '127.0.0.1' });
+const stopMaintenance = startMaintenance(pool, app.log);
 console.log(`Bill Splitter: http://${process.env.HOST || '127.0.0.1'}:${port}`);
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.on(signal, async () => {
+    stopMaintenance();
     await app.close();
     await pool.end();
     process.exit(0);

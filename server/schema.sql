@@ -57,3 +57,8 @@ CREATE TABLE IF NOT EXISTS bs_statement_links (
   member_id text NOT NULL, link_id uuid NOT NULL, token_hash text NOT NULL UNIQUE,
   expires_at timestamptz NOT NULL, PRIMARY KEY(ledger_id, member_id)
 );
+
+-- Periodic cleanup (server/maintenance.mjs) removes old idempotency records by age.
+CREATE INDEX IF NOT EXISTS bs_requests_created ON bs_requests(created_at);
+CREATE INDEX IF NOT EXISTS bs_auth_limits_expiry ON bs_auth_limits(expires_at);
+CREATE INDEX IF NOT EXISTS bs_statement_links_expiry ON bs_statement_links(expires_at);

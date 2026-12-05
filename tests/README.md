@@ -7,7 +7,8 @@ historical evidence, not the current suite total. The November 16 full run passe
 366 local tests and 82 PostgreSQL/API tests. See the [current results and remaining
 device checks](../docs/review/full-acceptance-2026-11-16.md).
 
-`npm test` runs every `tests/*.test.mjs` except the PostgreSQL (`api*`) and
+`npm test` runs every `tests/*.test.mjs` except PostgreSQL suites (files that read
+`TEST_DATABASE_URL`, run by `npm run test:api`) and the
 archived Firestore suites, so new test files are included automatically.
 
 Run commands from the repository directory with Node 22+. Calculation suites use
