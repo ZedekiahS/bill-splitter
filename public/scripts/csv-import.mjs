@@ -43,9 +43,13 @@ export function parseCsv(text) {
 }
 
 function cents(value) {
-  const clean = String(value ?? '')
-    .replace(/[\s,¥$€£]/g, '')
+  let clean = String(value ?? '')
+    .replace(/[\s¥$€£]/g, '')
     .replace(/^\((.*)\)$/, '-$1');
+  if (/^-?\d+,\d{1,2}$/.test(clean)) clean = clean.replace(',', '.');
+  else if (/^-?\d{1,3}(,\d{3})+\.\d{1,2}$/.test(clean)) clean = clean.replaceAll(',', '');
+  else if (/^-?\d{1,3}(\.\d{3})+,\d{1,2}$/.test(clean))
+    clean = clean.replaceAll('.', '').replace(',', '.');
   if (!/^-?\d+(\.\d{1,2})?$/.test(clean)) return null;
   const negative = clean.startsWith('-'),
     [whole, fraction = ''] = clean.replace('-', '').split('.');
@@ -116,6 +120,11 @@ function splitwiseRows(header, body) {
     if (nets.reduce((a, b) => a + b, 0) !== 0)
       return skipped.push({ line, reason: '各成员金额合计不为零' });
     const payment = lower(row[2] || '') === 'payment';
+    const credit = nets.filter((n) => n > 0).reduce((sum, n) => sum + n, 0);
+    if (!credit || credit > cost)
+      return skipped.push({ line, reason: '净额无法还原这笔消费，请手动补录' });
+    if (payment && (credit !== cost || nets.filter((n) => n !== 0).length !== 2))
+      return skipped.push({ line, reason: '转账双方或金额无法确认，请手动核对' });
     bills.push({
       line,
       date: day,
@@ -154,6 +163,19 @@ function fromNets(cost, nets) {
       left -= take;
     }
     parts.push({ payer, amountCents: credit, shares });
+  }
+  // The net columns omit what each creditor spent on themselves. Distribute
+  // that remainder in proportion to their credit, preserving cost and all nets.
+  let grossLeft = BigInt(cost),
+    creditLeft = BigInt(creditors.reduce((sum, [, n]) => sum + n, 0));
+  for (const part of parts) {
+    const credit = BigInt(part.amountCents);
+    const gross = (grossLeft * credit) / creditLeft;
+    const own = Number(gross - credit);
+    if (own) part.shares[part.payer] = own;
+    part.amountCents = Number(gross);
+    grossLeft -= gross;
+    creditLeft -= credit;
   }
   return { parts, approximate: true };
 }
@@ -256,13 +278,13 @@ function genericRows(header, body) {
 }
 
 function finish(members, bills, skipped, format) {
-  if (!bills.length) throw fail('CSV 里没有可导入的账单。');
+  if (!bills.length) throw fail('CSV 里没有可导入的账单。' + (skipped[0]?.reason || ''));
   const counts = new Map();
   for (const bill of bills)
     if (bill.currency) counts.set(bill.currency, (counts.get(bill.currency) || 0) + 1);
   const currency = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] || 'CNY';
   if (!/^[A-Z]{3}$/.test(currency)) throw fail('币种应为三位代码，例如 CNY。');
-  const kept = bills.filter((bill) => {
+  let kept = bills.filter((bill) => {
     if (!bill.currency || bill.currency === currency) return true;
     skipped.push({
       line: bill.line,
@@ -271,6 +293,8 @@ function finish(members, bills, skipped, format) {
     });
     return false;
   });
+  if (format === 'splitwise') kept = matchTransfers(kept, skipped);
+  if (!kept.length) throw fail('CSV 里没有可导入的账单。' + (skipped[0]?.reason || ''));
   const used = new Set(
     kept.flatMap((b) => b.parts.flatMap((p) => [p.payer, ...Object.keys(p.shares)])),
   );
@@ -285,34 +309,95 @@ function finish(members, bills, skipped, format) {
   };
 }
 
+// Match transfers to earlier open expenses of the same debtor and creditor.
+function matchTransfers(bills, skipped) {
+  const debts = new Map(),
+    unmatched = new Set();
+  for (const bill of [...bills].sort((a, b) => a.date.localeCompare(b.date) || a.line - b.line)) {
+    if (!bill.payment) {
+      bill.parts.forEach((part, i) => {
+        for (const [debtor, amount] of Object.entries(part.shares)) {
+          if (debtor === part.payer || !amount) continue;
+          const key = JSON.stringify([debtor, part.payer]);
+          if (!debts.has(key)) debts.set(key, []);
+          debts.get(key).push({ expenseId: `e${bill.line}-${i}`, left: amount });
+        }
+      });
+      continue;
+    }
+    const { payer: from, shares, amountCents } = bill.parts[0];
+    const [to] = Object.keys(shares);
+    const debtsForPair = debts.get(JSON.stringify([from, to])) || [];
+    if (debtsForPair.reduce((sum, row) => sum + row.left, 0) < amountCents) {
+      skipped.push({ line: bill.line, reason: '转账无法匹配此前的欠款，请手动核对' });
+      unmatched.add(bill);
+      continue;
+    }
+    bill.allocations = [];
+    let left = amountCents;
+    for (const row of debtsForPair) {
+      if (!left) break;
+      const paid = Math.min(left, row.left);
+      if (!paid) continue;
+      bill.allocations.push({ expenseId: row.expenseId, from, to, amountCents: paid });
+      row.left -= paid;
+      left -= paid;
+    }
+  }
+  return bills.filter((bill) => !unmatched.has(bill));
+}
+
 // Builds a schemaVersion 1 ledger backup so the normal import checks and preview apply.
 export function csvBackup(
   parsed,
   { title, now = new Date().toISOString(), timeZone = 'Asia/Shanghai' },
 ) {
   const ids = new Map(parsed.members.map((name, i) => [name, `m${i + 1}`]));
-  const expenses = parsed.bills.flatMap((bill) =>
-    bill.parts.map((part, index) => ({
-      id: `e${bill.line}-${index}`,
-      title: `${bill.payment ? '转账：' : ''}${bill.title}`.slice(0, 120),
-      date: bill.date,
-      amountCents: part.amountCents,
-      payerMemberId: ids.get(part.payer),
-      shares: Object.fromEntries(
-        Object.entries(part.shares).map(([name, v]) => [ids.get(name), v]),
-      ),
-      category: bill.category,
-      note: [bill.note, bill.approximate ? '由 CSV 导入，分摊按余额还原' : 'CSV 导入']
-        .filter(Boolean)
-        .join(' · ')
-        .slice(0, 500),
-      status: 'active',
-      repaid: {},
-      receipts: [],
-      createdAt: now,
-      version: 1,
-    })),
-  );
+  const expenses = parsed.bills
+    .filter((bill) => !bill.payment)
+    .flatMap((bill) =>
+      bill.parts.map((part, index) => ({
+        id: `e${bill.line}-${index}`,
+        title: bill.title.slice(0, 120),
+        date: bill.date,
+        amountCents: part.amountCents,
+        payerMemberId: ids.get(part.payer),
+        shares: Object.fromEntries(
+          Object.entries(part.shares).map(([name, v]) => [ids.get(name), v]),
+        ),
+        category: bill.category,
+        note: [bill.note, bill.approximate ? '由 CSV 导入，分摊按余额还原' : 'CSV 导入']
+          .filter(Boolean)
+          .join(' · ')
+          .slice(0, 500),
+        status: 'active',
+        repaid: {},
+        receipts: [],
+        createdAt: now,
+        version: 1,
+      })),
+    );
+  const byId = new Map(expenses.map((expense) => [expense.id, expense]));
+  const payments = [];
+  for (const bill of parsed.bills.filter((b) => b.payment)) {
+    for (const allocation of bill.allocations) {
+      const { expenseId, from, to, amountCents } = allocation;
+      const expense = byId.get(expenseId),
+        fromMemberId = ids.get(from);
+      expense.repaid[fromMemberId] = (expense.repaid[fromMemberId] || 0) + amountCents;
+      payments.push({
+        id: `p${bill.line}-${expenseId}`,
+        type: 'payment',
+        expenseId,
+        fromMemberId,
+        toMemberId: ids.get(to),
+        amountCents,
+        date: bill.date,
+        note: bill.title,
+        createdAt: now,
+      });
+    }
+  }
   return {
     schemaVersion: 1,
     exportedAt: now,
@@ -333,7 +418,7 @@ export function csvBackup(
       status: 'active',
     })),
     expenses,
-    payments: [],
+    payments,
     participantGroups: [],
     templates: [],
     occurrences: [],

@@ -1,8 +1,10 @@
 export default {
   个人结算链接: 'Personal settlement link',
   查看对象: 'Statement for',
-  '持有链接的人不用登录就能查看此人的待付、待收金额及往来成员姓名，看到收款人的收款码，并可以回复“确认账目”或“我已转账”（不会直接改动账目）。链接 7 天内有效，可随时撤销。':
-    'Anyone with the link can, without signing in, see this person’s outstanding amounts, the names of the people involved and their payment codes, and reply “amounts look right” or “I have paid” (this does not change the ledger). The link expires in 7 days and can be revoked at any time.',
+  '无需登录即可查看此人的待付、待收及往来成员姓名。链接 7 天内有效，可随时撤销。':
+    'Anyone with the link can see this person’s outstanding amounts and counterparties. The link expires in seven days and can be revoked.',
+  允许持有人确认账目和申报已转账: 'Allow the holder to confirm amounts and report a payment',
+  '此结算链接只允许查看。': 'This statement link is read-only.',
   生成结算链接: 'Create settlement link',
   撤销链接: 'Revoke link',
   复制链接: 'Copy link',

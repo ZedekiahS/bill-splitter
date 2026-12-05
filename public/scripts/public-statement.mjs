@@ -88,24 +88,6 @@ function payForm(row, item) {
   item.append(form);
   amount.focus();
 }
-async function showCodes(row, item, trigger) {
-  trigger.disabled = true;
-  const box = document.createElement('div');
-  box.className = 'payment-code-list';
-  for (const kind of row.paymentCodes) {
-    try {
-      const response = await post('/api/statement/payment-code', { memberId: row.memberId, kind });
-      const figure = document.createElement('figure');
-      figure.className = 'payment-code';
-      const img = document.createElement('img');
-      img.src = URL.createObjectURL(await response.blob());
-      img.alt = t('{name}的收款码', { name: row.name });
-      figure.append(img);
-      box.append(figure);
-    } catch {}
-  }
-  item.append(box);
-}
 function render() {
   if (!summary) {
     panel.textContent = t(notice);
@@ -132,14 +114,9 @@ function render() {
     list.className = 'statement-list';
     for (const row of rows) {
       const item = element('li', `${row.name} · ${money(row.amountCents)}`);
-      if (payable && row.memberId) {
+      if (summary.canReply && payable && row.memberId) {
         const actions = document.createElement('div');
         actions.className = 'form-actions';
-        if (row.paymentCodes?.length) {
-          const codes = button('看收款码');
-          codes.onclick = () => showCodes(row, item, codes);
-          actions.append(codes);
-        }
         const paid = button('我已转账');
         paid.onclick = () => {
           paid.disabled = true;
@@ -152,7 +129,7 @@ function render() {
     }
     panel.append(list);
   }
-  if (summary.pay.length) {
+  if (summary.canReply && summary.pay.length) {
     const confirm = button('账目没问题，我确认', 'button primary');
     confirm.onclick = () =>
       respond({ kind: 'confirm' }, confirm, '已告诉账本管理员你确认了这些账目。');
@@ -176,7 +153,8 @@ function render() {
       );
     panel.append(list);
   }
-  panel.append(status('这里的回复不会直接改动账目，由收款人在应用里确认收款。'));
+  if (summary.canReply)
+    panel.append(status('这里的回复不会直接改动账目，由收款人在应用里确认收款。'));
 }
 async function load() {
   const current = ++generation,

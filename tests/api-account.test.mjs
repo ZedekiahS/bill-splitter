@@ -23,7 +23,7 @@ before(async () => {
   await migrate(pool);
   // Registration is rate limited per address; start from a clean window.
   await pool.query('DELETE FROM bs_auth_limits');
-  app = await buildApp({ pool, origins: [origin], mailer });
+  app = await buildApp({ pool, origins: [origin], mailer, registerLimit: 25 });
 });
 after(async () => {
   await app.close();
@@ -105,9 +105,17 @@ test('profile name and password changes; password change signs out other devices
 test('sign out everywhere revokes every session', async () => {
   const bob = await register('Bob');
   const other = { cookie: cookieOf(await login(bob.email)) };
+  await pool.query(
+    "INSERT INTO bs_push_subscriptions(endpoint,user_id,p256dh,auth) VALUES($1,$2,'key','auth')",
+    ['https://example.test/push/' + randomUUID(), bob.uid],
+  );
   await good('POST', '/api/account/sign-out-everywhere', {}, bob);
   assert.equal(await me(bob), null);
   assert.equal(await me(other), null);
+  assert.equal(
+    (await pool.query('SELECT 1 FROM bs_push_subscriptions WHERE user_id=$1', [bob.uid])).rowCount,
+    0,
+  );
 });
 
 test('email verification and password reset use single-use emailed links', async () => {
@@ -124,6 +132,7 @@ test('email verification and password reset use single-use emailed links', async
     400,
   );
 
+  const { code } = await good('POST', '/api/auth/recovery-code', { password: PASSWORD }, cara);
   const sent = outbox.length;
   await good('POST', '/api/auth/reset-request', { email: `nobody-${randomUUID()}@example.test` });
   assert.equal(outbox.length, sent, 'unknown addresses get the same answer and no mail');
@@ -131,6 +140,16 @@ test('email verification and password reset use single-use emailed links', async
   const reset = lastLink('reset-password');
   await good('POST', '/api/auth/reset-password', { token: reset, password: 'Reset-strong-789!' });
   assert.equal(await me(cara), null, 'reset signs out every session');
+  assert.equal(
+    (
+      await request('POST', '/api/auth/recover', {
+        email: cara.email,
+        code,
+        password: 'Another-strong-456!',
+      })
+    ).statusCode,
+    401,
+  );
   assert.equal((await login(cara.email, 'Reset-strong-789!')).statusCode, 200);
   assert.equal(
     (
@@ -237,4 +256,72 @@ test('account export lists ledgers and private budgets without other secrets', a
     [['Trip', 'owner']],
   );
   assert.ok(!JSON.stringify(data).includes('password'));
+});
+
+test('deletion preserves the former member’s private statement and requires settlement first', async () => {
+  const owner = await register('FinalOwner'),
+    former = await register('Former');
+  const ledger = await good(
+    'POST',
+    '/api/ledgers',
+    { title: 'Final trip', currency: 'CNY' },
+    owner,
+  );
+  const guest = await command(owner, ledger, 'addMember', ['Former']);
+  const invite = await command(owner, ledger, 'createInvite', [guest]);
+  await good('POST', `/api/invites/${invite}/commands`, { type: 'claim' }, former);
+  await good(
+    'POST',
+    `/api/invites/${invite}/commands`,
+    { type: 'approve', uid: former.uid },
+    owner,
+  );
+  const expenseId = await command(owner, ledger, 'addExpense', [
+    {
+      title: 'Meal',
+      date: '2026-12-01',
+      payerMemberId: guest,
+      amountCents: 5000,
+      shares: { owner: 5000 },
+    },
+  ]);
+  await command(former, ledger, 'leaveLedger', [[]]);
+  const close = () =>
+    request('POST', '/api/account/delete', { confirm: true, password: PASSWORD }, owner);
+  assert.equal((await close()).json().error.code, 'departed_balance');
+  const statements = () => good('GET', '/api/departed-statements', undefined, former);
+  assert.equal((await statements())[0].receive[0].amountCents, 5000);
+  await command(owner, ledger, 'recordPayment', [
+    {
+      expenseId,
+      fromMemberId: 'owner',
+      toMemberId: guest,
+      expectedVersion: 1,
+      expectedRemaining: 5000,
+      amountCents: 5000,
+      date: '2026-12-02',
+    },
+  ]);
+  const settled = await statements();
+  assert.deepEqual(settled[0].receive, []);
+  assert.equal((await close()).statusCode, 200);
+  assert.deepEqual(await statements(), settled);
+});
+test('deleting a pending claimant frees the member for a new claim', async () => {
+  const owner = await register('ClaimOwner'),
+    pending = await register('Pending');
+  const ledger = await good('POST', '/api/ledgers', { title: 'Claim', currency: 'CNY' }, owner);
+  const member = await command(owner, ledger, 'addMember', ['Pending']);
+  const token = await command(owner, ledger, 'createInvite', [member]);
+  const route = `/api/invites/${token}/commands`;
+  await good('POST', route, { type: 'claim' }, pending);
+  await good('POST', '/api/account/delete', { confirm: true, password: PASSWORD }, pending);
+  assert.equal(
+    (await request('POST', route, { type: 'approve', uid: pending.uid }, owner)).statusCode,
+    409,
+  );
+  assert.equal((await good('GET', `/api/ledgers/${ledger}`, undefined, owner)).claims.length, 0);
+  const replacement = await register('Replacement');
+  await good('POST', route, { type: 'claim' }, replacement);
+  await good('POST', route, { type: 'approve', uid: replacement.uid }, owner);
 });

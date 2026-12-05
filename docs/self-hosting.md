@@ -108,7 +108,7 @@ node --env-file=.env.test scripts/lan-preview.mjs
 使用数据库服务的自动备份，或为自管 PostgreSQL 制作自定义格式的逻辑备份。通过 libpq 环境变量或密码文件指定源库。备份含个人资料、密码摘要、账单和收据，应加密并限制访问。新备份可在导出时直接排除登录会话和访客分享链接的数据。
 
 ```powershell
-pg_dump --format=custom --exclude-table-data=public.bs_sessions --exclude-table-data=public.bs_statement_links --file=backup.dump
+pg_dump --format=custom --exclude-table-data=public.bs_sessions --exclude-table-data=public.bs_statement_links --exclude-table-data=public.bs_email_tokens --file=backup.dump
 ```
 
 恢复时，在 `PATH` 中提供与备份兼容的 `pg_restore`、`createdb` 和 `psql`，并配置目标 PostgreSQL 的 `PGHOST`、`PGPORT`、`PGUSER` 和密码文件。使用有建库权限的账号，并给目标库起一个全新名称。下面的命令从仓库目录还原到新库 `bill_splitter_restored`。
@@ -117,7 +117,7 @@ pg_dump --format=custom --exclude-table-data=public.bs_sessions --exclude-table-
 node scripts/restore-database.mjs backup.dump bill_splitter_restored
 ```
 
-入口会新建数据库，跳过会话及个人分享链接数据，并撤销备份时仍开放的成员邀请。旧邀请上的待审申请也无法再获批，已经批准的成员身份和历史记录继续保留。该流程适用于以前包含有效凭证的完整备份。账本、附件和历史请求的幂等记录随数据恢复。只有脚本成功并核对账目、附件后，才将应用的 `DATABASE_URL` 指向新库并重启。脚本以恢复账号创建对象。如果应用连接使用另一角色，请先按原部署重新授予所需权限。[PostgreSQL 归档恢复说明](https://www.postgresql.org/docs/18/app-pgrestore.html)
+入口会新建数据库，跳过会话、个人分享链接和一次性邮件凭证，并撤销备份时仍开放的成员邀请。旧邀请上的待审申请也无法再获批，已经批准的成员身份和历史记录继续保留。该流程适用于以前包含有效凭证的完整备份。账本、附件和历史请求的幂等记录随数据恢复。只有脚本成功并核对账目、附件后，才将应用的 `DATABASE_URL` 指向新库并重启。脚本以恢复账号创建对象。如果应用连接使用另一角色，请先按原部署重新授予所需权限。[PostgreSQL 归档恢复说明](https://www.postgresql.org/docs/18/app-pgrestore.html)
 
 如果创建目标库之后出错，该库会留在原处供排查，脚本会报告库名。已有目标库会被拒绝覆盖。保持失败的库离线，修复报错后使用另一个全新库名重试。
 
@@ -248,10 +248,6 @@ bucket separately.
 
 ## 结算链接回复（免登录）
 
-个人结算链接（7 天有效，可撤销）现在除了查看，还能：
+个人结算链接默认只读，7 天内有效，签发人可随时撤销。签发时勾选「允许持有人确认账目和申报已转账」后，访客可以确认金额或申报一笔已转账款。升级前生成的链接保持只读。收款码仅登录后的同账本成员可查看。
 
-- 看到收款人上传的收款码；
-- 回复「账目没问题，我确认」，管理员在总览的「待处理」里看到；
-- 回复「我已转账」（金额不超过待付，可写备注），收款人在「待处理」里看到并一键打开「记录收款」，开启提醒的话也会收到通知。
-
-这些回复存在 `bs_statement_responses`，**不会改动账目**：还是由收款人或管理员在应用里确认收款。对应的欠款结清后，「我已转账」提示会自动关闭。每个链接每天最多 20 条回复。
+这些回复存在 `bs_statement_responses`，**不会改动账目**：还是由收款人或管理员在应用里确认收款。从通知记录部分收款时会带入该次申报的金额。确认成功后，该条通知关闭，其余欠款继续显示。每个链接每天最多 20 条回复。

@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS bs_receipts (
 );
 ALTER TABLE bs_receipts DROP CONSTRAINT IF EXISTS bs_receipts_bytes_check;
 ALTER TABLE bs_receipts ADD CONSTRAINT bs_receipts_bytes_check CHECK (octet_length(bytes) BETWEEN 1 AND 2097152);
+-- Retain request results for as long as the account can retry a saved draft.
 CREATE TABLE IF NOT EXISTS bs_requests (
   user_id uuid NOT NULL REFERENCES bs_users(id), key uuid NOT NULL, fingerprint text NOT NULL,
   result jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(user_id,key)
@@ -58,10 +59,15 @@ CREATE TABLE IF NOT EXISTS bs_statement_links (
   expires_at timestamptz NOT NULL, PRIMARY KEY(ledger_id, member_id)
 );
 
--- Periodic cleanup (server/maintenance.mjs) removes old idempotency records by age.
-CREATE INDEX IF NOT EXISTS bs_requests_created ON bs_requests(created_at);
 CREATE INDEX IF NOT EXISTS bs_auth_limits_expiry ON bs_auth_limits(expires_at);
 CREATE INDEX IF NOT EXISTS bs_statement_links_expiry ON bs_statement_links(expires_at);
+
+-- Preserve the private closing balance of former members when the last owner deletes a ledger.
+CREATE TABLE IF NOT EXISTS bs_closed_statements (
+  user_id uuid NOT NULL REFERENCES bs_users(id), ledger_id uuid NOT NULL,
+  statements jsonb NOT NULL, PRIMARY KEY(user_id,ledger_id)
+);
+ALTER TABLE bs_statement_links ADD COLUMN IF NOT EXISTS can_reply boolean NOT NULL DEFAULT false;
 
 -- One-time links sent by email (verification, password reset). Only hashes are stored.
 CREATE TABLE IF NOT EXISTS bs_email_tokens (

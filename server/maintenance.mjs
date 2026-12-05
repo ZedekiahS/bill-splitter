@@ -1,8 +1,5 @@
-// Periodic removal of rows that can no longer be used. Idempotency records are
-// kept long enough for any realistic client retry of an uncertain write.
-export const REQUEST_RETENTION_DAYS = 30;
-
-export async function purgeExpired(pool, { requestRetentionDays = REQUEST_RETENTION_DAYS } = {}) {
+// Financial requests may be replayed from a long-lived offline draft.
+export async function purgeExpired(pool) {
   const run = async (sql, values = []) => (await pool.query(sql, values)).rowCount;
   return {
     sessions: await run('DELETE FROM bs_sessions WHERE expires_at < now()'),
@@ -12,10 +9,6 @@ export async function purgeExpired(pool, { requestRetentionDays = REQUEST_RETENT
     // Long enough that a still-pending item is not sent again.
     reminders: await run(
       "DELETE FROM bs_reminders_sent WHERE sent_at < now() - interval '90 days'",
-    ),
-    requests: await run(
-      'DELETE FROM bs_requests WHERE created_at < now() - make_interval(days => $1)',
-      [requestRetentionDays],
     ),
   };
 }

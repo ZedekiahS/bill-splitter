@@ -120,7 +120,16 @@ export function createAccountSettings({
     if (plan.blocked.length) {
       openDialog(
         t('注销账号'),
-        `<p>${t('你还是下面这些共同账本的管理员，而且还有其他成员在用。请先在账本的成员页把管理员移交给其他成员，再注销账号。')}</p>${list(plan.blocked)}`,
+        plan.blocked
+          .map(
+            (item) =>
+              `<p>${escape(item.title)} · ${t(
+                item.reason === 'departed_balance'
+                  ? '请先结清已退出成员的往来，再注销账号。'
+                  : '请先把你管理的共同账本移交给其他成员，再注销账号。',
+              )}</p>`,
+          )
+          .join(''),
       );
       return;
     }

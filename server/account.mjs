@@ -87,7 +87,10 @@ export function accountService(pool, { auth, ledgers, mailer, publicBase, receip
 
     async signOutEverywhere(request, reply) {
       const user = await signedIn(request);
-      await pool.query('DELETE FROM bs_sessions WHERE user_id=$1', [user.uid]);
+      await transaction(pool, async (client) => {
+        await client.query('DELETE FROM bs_sessions WHERE user_id=$1', [user.uid]);
+        await client.query('DELETE FROM bs_push_subscriptions WHERE user_id=$1', [user.uid]);
+      });
       reply.header('Set-Cookie', auth.cookie('', 0));
       return { ok: true };
     },
@@ -137,6 +140,7 @@ export function accountService(pool, { auth, ledgers, mailer, publicBase, receip
       if (request.body?.confirm !== true) throw new HttpError(400, '请确认注销账号。');
       const plan = await transaction(pool, async (client) => {
         await checkPassword(client, user.uid, request.body?.password);
+        await client.query('SELECT id FROM bs_users WHERE id=$1 FOR UPDATE', [user.uid]);
         const plan = await ledgers.accountDeparture(user, { client, apply: true });
         for (const table of [
           'bs_sessions',
@@ -145,6 +149,7 @@ export function accountService(pool, { auth, ledgers, mailer, publicBase, receip
           'bs_email_tokens',
           'bs_requests',
           'bs_memberships',
+          'bs_closed_statements',
           'bs_payment_codes',
           'bs_push_subscriptions',
           'bs_reminder_prefs',
@@ -235,7 +240,7 @@ export function accountService(pool, { auth, ledgers, mailer, publicBase, receip
         );
         // Receiving the link also proves ownership of the address.
         await client.query(
-          "UPDATE bs_identities SET password_hash=$2,verified=true WHERE provider='email' AND user_id=$1 AND subject=$3",
+          "UPDATE bs_identities SET password_hash=$2,verified=true,recovery_hash=NULL WHERE provider='email' AND user_id=$1 AND subject=$3",
           [userId, encoded, address],
         );
         await client.query('DELETE FROM bs_sessions WHERE user_id=$1', [userId]);

@@ -68,10 +68,14 @@ function relativeDate(text, today) {
       weekday = new Date(base).getUTCDay() || 7;
     return { date: iso(base - (weekday - target + 7) * DAY_MS), match: week[0] };
   }
-  const full = /(?:(\d{4})[年\-/.])?(\d{1,2})[月\-/.](\d{1,2})[日号]?/.exec(text);
+  // A bare dotted pair (12.30) is an amount. Accept dotted dates with an explicit year.
+  const full =
+    /(?<![\d.])(?:(\d{4})[年\-/.](\d{1,2})[月\-/.]|(\d{1,2})[月\-/])(\d{1,2})(?!\d)[日号]?/.exec(
+      text,
+    );
   if (full) {
     const year = full[1] || today.slice(0, 4),
-      date = `${year}-${full[2].padStart(2, '0')}-${full[3].padStart(2, '0')}`;
+      date = `${year}-${(full[2] || full[3]).padStart(2, '0')}-${full[4].padStart(2, '0')}`;
     if (!Number.isNaN(Date.parse(`${date}T00:00:00Z`)))
       return {
         date: !full[1] && date > today ? `${Number(year) - 1}${date.slice(4)}` : date,
@@ -201,6 +205,9 @@ export function toDraft(parsed, snapshot, uid) {
       .trim()
       .slice(0, 100),
     amountCents: amountCents || itemsTotal || 0,
+    currency: String(parsed.currency || '')
+      .trim()
+      .toUpperCase(),
     date: /^\d{4}-\d{2}-\d{2}$/.test(parsed.date || '') ? parsed.date : '',
     payerMemberId: payer?.id || '',
     participantIds: participants,

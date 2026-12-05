@@ -124,6 +124,59 @@ test('smart entry turns a sentence into a pre-filled expense form', async ({ pag
   await expect(page.getByRole('button', { name: /烧烤 .*小林垫付/ })).toBeVisible();
 });
 
+test('a recognized foreign receipt uses the exchange rate before saving', async ({ browser }) => {
+  const context = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    await register(page, 'Receipt');
+    await createLedger(page, '小票');
+    await page.route('**/api/assist', (route) =>
+      route.fulfill({ json: { ai: true, receipts: true } }),
+    );
+    await page.route('**/assist/receipt', (route) =>
+      route.fulfill({
+        json: {
+          currency: 'USD',
+          draft: {
+            title: 'Hotel',
+            amountCents: 10000,
+            payerMemberId: 'owner',
+            participantIds: ['owner'],
+            items: [],
+          },
+        },
+      }),
+    );
+    await page.route('**/api/exchange-rate**', (route) => route.fulfill({ status: 503, json: {} }));
+    await page.click('[data-action="smart-entry"] >> visible=true');
+    await page.locator('#smart-entry-form [name=photo]').setInputFiles({
+      name: 'receipt.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    });
+    await page.click('#smart-entry-form [type=submit]');
+    const form = page.locator('#expense-form');
+    await expect(form.locator('[name=fxCurrency]')).toHaveValue('USD');
+    await expect(form.locator('[name=fxOriginal]')).toHaveValue('100.00');
+    await expect(form.locator('[name=amount]')).toHaveValue('');
+    await form.locator('[name=fxRate]').fill('7');
+    await expect(form.locator('[name=amount]')).toHaveValue('700.00');
+    await form.getByRole('button', { name: '保存账单' }).click();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    const saved = await page.evaluate(async () => {
+      const [ledger] = await (await fetch('/api/ledgers')).json();
+      return (await (await fetch('/api/ledgers/' + ledger.id)).json()).expenses[0];
+    });
+    expect(saved.amountCents).toBe(70000);
+    expect(saved.fx.originalAmountCents).toBe(10000);
+  } finally {
+    await context.close();
+  }
+});
+
 test('two members can pay one bill together', async ({ page }) => {
   await register(page, 'Joint');
   await createLedger(page, '聚餐');
@@ -173,7 +226,7 @@ test('a member without an account reports a payment through the statement link',
     const guest = view.members.find((m) => m.name === '访客');
     const { token } = await call(`/api/ledgers/${ledger.id}/statement-links/${guest.id}`, {
       method: 'POST',
-      body: '{}',
+      body: JSON.stringify({ canReply: true }),
     });
     return `/statement.html#${token}`;
   });
@@ -182,14 +235,16 @@ test('a member without an account reports a payment through the statement link',
   await guest.goto(link);
   await expect(guest.getByText('Lender · ¥40.00 CNY')).toBeVisible();
   await guest.getByRole('button', { name: '我已转账' }).click();
+  await guest.locator('.statement-pay-form input').first().fill('20.00');
   await guest.getByRole('button', { name: '告诉对方我已转账' }).click();
   await expect(guest.getByText('已告诉对方。')).toBeVisible();
-  await expect(guest.getByText(/告诉 Lender 已转 ¥40.00/)).toBeVisible();
+  await expect(guest.getByText(/告诉 Lender 已转 ¥20.00/)).toBeVisible();
 
   await owner.goto('/app.html#overview');
   await owner.reload();
-  await expect(owner.getByText(/访客 通过结算链接说已转给 Lender ¥40.00/)).toBeVisible();
+  await expect(owner.getByText(/访客 通过结算链接说已转给 Lender ¥20.00/)).toBeVisible();
   await owner.locator('#pending-tasks [data-batch-from]').click();
+  await expect(owner.locator('#batch-payment-form [name=amount]')).toHaveValue('20.00');
   await owner.locator('dialog[open] [type=submit]').last().click();
   await expect(owner.locator('dialog[open]')).toHaveCount(0);
   await owner.reload();
@@ -273,7 +328,8 @@ test('a Splitwise CSV export imports as a new ledger', async ({ page }) => {
   await form.getByRole('button', { name: '导入为新账本' }).click();
   await expect(page.locator('#ledger-picker')).toContainText('Lisbon');
   await page.goto('/app.html#expenses');
-  await expect(page.getByText('转账：Ben paid Ana')).toBeVisible();
+  await expect(page.locator('.expense-row')).toHaveCount(1);
+  await expect(page.locator('.expense-row')).toContainText('Dinner');
 });
 
 test('a family ledger records spending and income against monthly budgets', async ({ page }) => {

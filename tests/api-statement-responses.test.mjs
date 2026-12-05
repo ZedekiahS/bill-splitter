@@ -80,7 +80,7 @@ async function anonymous(path, body) {
   });
 }
 
-async function setup() {
+async function setup(canReply = true) {
   const owner = await register('Host'),
     friend = await register('Roomie');
   const ledger = await good(
@@ -116,7 +116,7 @@ async function setup() {
   const { token: link } = await good(
     'POST',
     `/api/ledgers/${ledger}/statement-links/${guest}`,
-    {},
+    { canReply },
     owner,
   );
   return { owner, friend, ledger, guest, roomie, link };
@@ -134,10 +134,10 @@ test('a statement link holder can confirm and report payments without an account
   let view = (await anonymous('/api/statement/view', { token: link })).json();
   assert.equal(view.ledger, '合租');
   assert.deepEqual(
-    view.pay.map((p) => [p.memberId, p.amountCents, p.paymentCodes]).sort((a, b) => b[1] - a[1]),
+    view.pay.map((p) => [p.memberId, p.amountCents]).sort((a, b) => b[1] - a[1]),
     [
-      ['owner', 5000, []],
-      [roomie, 3000, ['alipay']],
+      ['owner', 5000],
+      [roomie, 3000],
     ],
   );
   const code = await anonymous('/api/statement/payment-code', {
@@ -145,17 +145,10 @@ test('a statement link holder can confirm and report payments without an account
     memberId: roomie,
     kind: 'alipay',
   });
-  assert.equal(code.statusCode, 200);
-  assert.deepEqual(code.rawPayload, PNG);
+  assert.ok([401, 404].includes(code.statusCode));
   assert.equal(
-    (
-      await anonymous('/api/statement/payment-code', {
-        token: link,
-        memberId: 'owner',
-        kind: 'alipay',
-      })
-    ).statusCode,
-    404,
+    view.pay.some((p) => 'paymentCodes' in p),
+    false,
   );
 
   assert.equal(
@@ -252,5 +245,58 @@ test('a statement link holder can confirm and report payments without an account
   assert.deepEqual(
     (await good('GET', `/api/ledgers/${ledger}/statement-responses`, undefined, owner)).responses,
     [],
+  );
+});
+
+test('a read-only link cannot submit feedback, even if the visitor requests reply rights', async () => {
+  const { link } = await setup(false);
+  const summary = (await anonymous('/api/statement/view', { token: link })).json();
+  assert.ok(!summary.canReply);
+  assert.ok(summary.pay.every((p) => !p.memberId));
+  assert.equal(
+    (await anonymous('/api/statement/respond', { token: link, canReply: true, kind: 'confirm' }))
+      .statusCode,
+    403,
+  );
+});
+
+test('a partial notice settles once and leaves the unpaid balance open', async () => {
+  const { owner, ledger, guest, link } = await setup();
+  const amountCents = 2000,
+    toMemberId = 'owner';
+  await good('POST', '/api/statement/respond', {
+    token: link,
+    kind: 'paid',
+    toMemberId,
+    amountCents,
+  });
+  const route = `/api/ledgers/${ledger}/statement-responses`;
+  const [notice] = (await good('GET', route, undefined, owner)).responses;
+  const snapshot = await good('GET', `/api/ledgers/${ledger}`, undefined, owner);
+  const { repaymentPlan } = await import('../public/scripts/settlement-plans.mjs');
+  const payload = {
+    fromMemberId: guest,
+    toMemberId,
+    amountCents,
+    date: '2026-12-05',
+    statementResponseId: notice.id,
+  };
+  payload.allocations = repaymentPlan(snapshot.expenses, payload);
+  const post = (p) =>
+    request(
+      'POST',
+      `/api/ledgers/${ledger}/commands`,
+      { type: 'recordPaymentBatch', args: [p] },
+      owner,
+    );
+  assert.equal((await post({ ...payload, amountCents: 5000 })).statusCode, 409);
+  assert.equal((await post(payload)).statusCode, 200);
+  assert.equal((await post(payload)).statusCode, 409);
+  assert.deepEqual((await good('GET', route, undefined, owner)).responses, []);
+  assert.equal(
+    (await good('POST', '/api/statement/view', { token: link })).pay.find(
+      (p) => p.memberId === toMemberId,
+    ).amountCents,
+    3000,
   );
 });

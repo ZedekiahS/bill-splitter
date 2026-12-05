@@ -291,6 +291,12 @@ export function createStateStore({ read, mutate, user }) {
           throw fail('账本设置已更新，请重新打开后修改。', 409);
         const next = projectData(payload),
           title = text(payload.title, '账本名称');
+        if (
+          next.projectType !== 'family' &&
+          isFamily(ledger) &&
+          Object.keys(state.incomes?.[id] || {}).length
+        )
+          throw fail('账本还有收入记录，不能更改家庭账本类型。');
         if (next.projectType === 'family' && !isFamily(ledger)) requireNoSplits(state, id);
         Object.assign(ledger, next, { title, projectVersion: (ledger.projectVersion || 1) + 1 });
       });
@@ -562,6 +568,7 @@ export function createStateStore({ read, mutate, user }) {
           Object.hasOwn(expense.shares || {}, memberId) ||
           expense.items?.some((row) => row.memberIds.includes(memberId));
         const used =
+          Object.values(state.incomes?.[id] || {}).some((income) => income.memberId === memberId) ||
           Object.values(state.expenses[id] || {}).some(
             (e) =>
               uses(e) ||

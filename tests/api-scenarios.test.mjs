@@ -205,7 +205,7 @@ test('a former member can reconcile a later bank posting on an old expense after
 before(async () => {
   await migrate(pool);
   await pool.query(
-    'TRUNCATE bs_statement_responses,bs_reminders_sent,bs_reminder_prefs,bs_push_subscriptions,bs_payment_codes,bs_email_tokens,bs_statement_links,bs_personal_budgets,bs_requests,bs_receipts,bs_invites,bs_memberships,bs_ledgers,bs_sessions,bs_identities,bs_users,bs_auth_limits',
+    'TRUNCATE bs_closed_statements,bs_statement_responses,bs_reminders_sent,bs_reminder_prefs,bs_push_subscriptions,bs_payment_codes,bs_email_tokens,bs_statement_links,bs_personal_budgets,bs_requests,bs_receipts,bs_invites,bs_memberships,bs_ledgers,bs_sessions,bs_identities,bs_users,bs_auth_limits',
   );
   app = await buildApp({ pool, origins: [origin] });
   base = await app.listen({ host: '127.0.0.1', port: 0 });
@@ -3585,7 +3585,8 @@ test('a Splitwise CSV becomes a new ledger through the normal import checks', as
     format: 'json',
     content: JSON.stringify(backup),
   });
-  assert.equal(preview.expenseCount, 5);
+  assert.equal(preview.expenseCount, 4);
+  assert.equal(preview.totalCents, 32000);
   assert.deepEqual(
     preview.members.map((m) => m.name),
     ['Alice', 'Bob', 'Chen'],
@@ -3597,6 +3598,8 @@ test('a Splitwise CSV becomes a new ledger through the normal import checks', as
   });
   const view = await snapshot(alice, imported);
   assert.equal(view.ledger.currency, 'USD');
+  assert.equal(view.payments.length, 1);
+  assert.equal(view.payments[0].amountCents, 2500);
   const names = Object.fromEntries(view.members.map((m) => [m.id, m.name]));
   const balances = Object.fromEntries(
     memberBalances(view).map((m) => [names[m.memberId], m.balanceCents]),
@@ -3648,6 +3651,25 @@ test('family ledgers: unsplit spending, income, budgets, reports and a backup ro
     ]),
     400,
   );
+  const temp = await command(alice, id, 'addMember', ['Temp']);
+  const tempIncome = await command(alice, id, 'addIncome', [
+    {
+      title: 'Gift',
+      amountCents: 5000,
+      date: '2026-12-01',
+      memberId: temp,
+      category: 'gift',
+    },
+  ]);
+  assert.equal(await status(alice, 'removeMember', [temp]), 400);
+  assert.equal(
+    await status(alice, 'updateProject', [
+      { title: '家', projectType: 'general', expectedVersion: 1 },
+    ]),
+    400,
+  );
+  await command(alice, id, 'removeIncome', [tempIncome]);
+  await command(alice, id, 'removeMember', [temp]);
   const salary = await command(alice, id, 'addIncome', [
     {
       title: '工资',
@@ -3727,4 +3749,70 @@ test('family ledgers: unsplit spending, income, budgets, reports and a backup ro
   await command(alice, id, 'removeIncome', [salary]);
   view = await snapshot(bob, id);
   assert.equal(view.incomes.length, 1);
+});
+
+test('older exports retain income after changing type or removing its temporary member', async () => {
+  const id = await good(alice, 'POST', '/api/ledgers', {
+    title: '旧账本',
+    currency: 'CNY',
+    projectType: 'family',
+  });
+  const temp = await command(alice, id, 'addMember', ['旧成员']);
+  for (const amountCents of [200, 400])
+    await command(alice, id, 'addIncome', [
+      {
+        title: '礼金',
+        amountCents,
+        date: '2026-12-01',
+        memberId: temp,
+        category: 'gift',
+      },
+    ]);
+  const old = ledgerExport(await snapshot(alice, id)).data;
+  old.ledger.projectType = 'general';
+  old.members = old.members.filter((m) => m.id !== temp);
+  const restore = (data, memberId) =>
+    good(alice, 'POST', '/api/ledger-import', {
+      format: 'json',
+      content: JSON.stringify(data),
+      memberId,
+    });
+  const first = await snapshot(alice, await restore(old, 'owner'));
+  const second = await snapshot(
+    alice,
+    await restore(ledgerExport(first).data, first.members.find((m) => m.uid === alice.uid).id),
+  );
+  for (const copy of [first, second]) {
+    assert.equal(copy.ledger.projectType, 'general');
+    assert.deepEqual(copy.incomes.map((r) => r.amountCents).sort(), [200, 400]);
+    const removed = copy.members.find((m) => m.status === 'inactive');
+    assert.ok(removed);
+    assert.equal(removed.uid, null);
+    assert.ok(copy.incomes.every((r) => r.memberId === removed.id));
+    assert.deepEqual(copy.ledger.memberUids, [alice.uid]);
+  }
+});
+
+test('retrying a month-old saved expense after cleanup only returns the original', async () => {
+  const { purgeExpired } = await import('../server/maintenance.mjs');
+  const { id, b } = await trio();
+  const key = randomUUID(),
+    body = {
+      title: 'Late receipt',
+      date: '2026-12-01',
+      payerMemberId: 'owner',
+      amountCents: 10000,
+      shares: { [b]: 10000 },
+    };
+  const first = await command(alice, id, 'addExpense', [body], key);
+  await pool.query(
+    "UPDATE bs_requests SET created_at=now()-interval '45 days' WHERE user_id=$1 AND key=$2",
+    [alice.uid, key],
+  );
+  await purgeExpired(pool);
+  assert.equal(await command(alice, id, 'addExpense', [body], key), first);
+  assert.equal(
+    (await snapshot(alice, id)).expenses.filter((e) => e.title === 'Late receipt').length,
+    1,
+  );
 });

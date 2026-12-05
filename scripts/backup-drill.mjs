@@ -9,6 +9,7 @@
 // libpq account (PGHOST/PGUSER/password file) must be allowed to create databases.
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
@@ -29,6 +30,9 @@ async function fingerprint(url) {
       (await client.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n;
     const result = {
       users: await count('bs_users'),
+      emailTokens: await count('bs_email_tokens'),
+      sessions: await count('bs_sessions'),
+      statementLinks: await count('bs_statement_links'),
       ledgers: await count('bs_ledgers'),
       receipts: await count('bs_receipts'),
       receiptBytes: (
@@ -64,7 +68,7 @@ try {
   run('pg_dump', ['--format=custom', '--no-password', `--file=${dump}`, `--dbname=${source}`]);
   console.log(`2/4 Restoring into ${scratch}…`);
   run(process.execPath, [
-    new URL('./restore-database.mjs', import.meta.url).pathname,
+    fileURLToPath(new URL('./restore-database.mjs', import.meta.url)),
     dump,
     scratch,
   ]);
@@ -74,6 +78,8 @@ try {
   target.pathname = '/' + scratch;
   const [before, after] = [await fingerprint(source), await fingerprint(target.href)];
   const problems = [];
+  for (const key of ['emailTokens', 'sessions', 'statementLinks'])
+    if (after[key] !== 0) problems.push(`restored ${key} should be empty`);
   for (const key of ['users', 'ledgers', 'receipts', 'receiptBytes'])
     if (before[key] !== after[key])
       problems.push(`${key}: live ${before[key]}, restored ${after[key]}`);

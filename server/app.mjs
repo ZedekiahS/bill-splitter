@@ -167,9 +167,7 @@ export async function buildApp({
       }
       const readStatement =
         request.method === 'POST' &&
-        ['/api/statement/view', '/api/statement/respond', '/api/statement/payment-code'].includes(
-          pathname,
-        );
+        ['/api/statement/view', '/api/statement/respond'].includes(pathname);
       if (
         !pathname.startsWith('/api/auth/') &&
         pathname !== '/api/health' &&

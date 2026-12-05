@@ -88,3 +88,42 @@ test('unknown or empty CSV files are rejected with a clear message', () => {
   assert.throws(() => readCsvLedger('foo,bar\n1,2'), /无法识别/);
   assert.throws(() => readCsvLedger('Date,Description,Category,Cost,Currency,A,B'), /没有找到账单/);
 });
+
+test('transfers repay expenses and preserve gross spending and individual balances', () => {
+  const header = 'Date,Description,Category,Cost,Currency,A,B,C';
+  const rows = [
+    header,
+    '2026-01-01,Dinner,Food,100,USD,10,10,-20',
+    '2026-01-02,C paid A,Payment,5,USD,-5,0,5',
+    '2026-01-03,Unmatched transfer,Payment,25,USD,-25,0,25',
+    '2026-01-04,Unknown payer,Food,100,USD,0,0,0',
+  ];
+  const parsed = readCsvLedger(rows.join('\n')),
+    backup = csvBackup(parsed, { title: 'Trip' });
+  assert.equal(
+    backup.expenses.reduce((s, e) => s + e.amountCents, 0),
+    10000,
+  );
+  assert.deepEqual(
+    backup.payments.map((p) => [p.fromMemberId, p.toMemberId, p.amountCents]),
+    [['m3', 'm1', 500]],
+  );
+  assert.deepEqual(
+    parsed.skipped.map((r) => r.line),
+    [4, 5],
+  );
+  assert.equal(backup.expenses[0].repaid.m3, 500);
+});
+test('decimal commas are amounts; ambiguous separators are flagged', () => {
+  const parsed = readCsvLedger(
+    '日期;标题;金额;付款人\n2026-12-01;A;12,50;Alice\n2026-12-01;B;1.234,56;Alice\n2026-12-01;C;1,234;Alice',
+  );
+  assert.deepEqual(
+    parsed.bills.map((b) => b.parts[0].amountCents),
+    [1250, 123456],
+  );
+  assert.deepEqual(
+    parsed.skipped.map((r) => r.line),
+    [4],
+  );
+});
