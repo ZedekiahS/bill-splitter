@@ -80,7 +80,7 @@ const empty = () => ({
 const currentMembership = `JOIN bs_memberships m ON m.ledger_id=l.id
   AND (l.body->'ledgers'->(l.id::text)->'memberUids') ? (m.user_id::text)`;
 
-export function ledgerService(pool) {
+export function ledgerService(pool, { receiptStorage = null } = {}) {
   async function load(client, ledgerId, user, { lock = false, invite = false } = {}) {
     id(ledgerId);
     const { rows } = await client.query(
@@ -110,8 +110,12 @@ export function ledgerService(pool) {
               ? await readFile(file.importPath)
               : Buffer.from(await receiptBlob(file).arrayBuffer()),
             receiptId = file.id || randomUUID();
+          // With object storage the file is uploaded first; a rolled-back
+          // transaction can leave an unreferenced object, never a missing one.
+          const objectKey = receiptStorage?.key(ledgerId, receiptId) ?? null;
+          if (objectKey) await receiptStorage.put(objectKey, bytes, file.type);
           await client.query(
-            'INSERT INTO bs_receipts(id,ledger_id,expense_id,name,mime,bytes) VALUES($1,$2,$3,$4,$5,$6)',
+            'INSERT INTO bs_receipts(id,ledger_id,expense_id,name,mime,bytes,object_key) VALUES($1,$2,$3,$4,$5,$6,$7)',
             [
               receiptId,
               ledgerId,
@@ -121,7 +125,8 @@ export function ledgerService(pool) {
                 ),
               file.name,
               file.type,
-              bytes,
+              objectKey ? null : bytes,
+              objectKey,
             ],
           );
           const stored = {
@@ -319,7 +324,14 @@ export function ledgerService(pool) {
         else plan.leave.push(entry);
         if (!apply || plan.blocked.length) continue;
         if (ledger.ownerUid === user.uid) {
-          await client.query('DELETE FROM bs_receipts WHERE ledger_id=$1', [ledgerId]);
+          const { rows: objects } = await client.query(
+            'DELETE FROM bs_receipts WHERE ledger_id=$1 RETURNING object_key',
+            [ledgerId],
+          );
+          plan.objectKeys = [
+            ...(plan.objectKeys || []),
+            ...objects.map((row) => row.object_key).filter(Boolean),
+          ];
           await client.query('DELETE FROM bs_invites WHERE ledger_id=$1', [ledgerId]);
           await client.query('DELETE FROM bs_statement_links WHERE ledger_id=$1', [ledgerId]);
           await client.query('DELETE FROM bs_memberships WHERE ledger_id=$1', [ledgerId]);
@@ -421,12 +433,18 @@ export function ledgerService(pool) {
       id(ledgerId);
       id(receiptId);
       const { rows } = await pool.query(
-        `SELECT r.name,r.mime,r.bytes FROM bs_receipts r JOIN bs_ledgers l ON l.id=r.ledger_id ${currentMembership} WHERE r.id=$1 AND r.ledger_id=$2 AND m.user_id=$3`,
+        `SELECT r.name,r.mime,r.bytes,r.object_key FROM bs_receipts r JOIN bs_ledgers l ON l.id=r.ledger_id ${currentMembership} WHERE r.id=$1 AND r.ledger_id=$2 AND m.user_id=$3`,
         [receiptId, ledgerId, user.uid],
       );
       if (!rows.length)
         throw new HttpError(403, '暂时没有访问权限。请确认已加入账本，再刷新重试。');
-      return rows[0];
+      const { object_key: objectKey, ...file } = rows[0];
+      if (objectKey) {
+        if (!receiptStorage)
+          throw new Error('Receipt is in object storage, which is not configured.');
+        file.bytes = await receiptStorage.get(objectKey);
+      }
+      return file;
     },
   };
 }

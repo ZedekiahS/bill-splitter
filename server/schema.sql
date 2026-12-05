@@ -71,3 +71,11 @@ CREATE TABLE IF NOT EXISTS bs_email_tokens (
 );
 CREATE INDEX IF NOT EXISTS bs_email_tokens_user ON bs_email_tokens(user_id, purpose);
 ALTER TABLE bs_users ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+
+-- Receipts may live in S3-compatible object storage (server/receipt-storage.mjs);
+-- then bytes is NULL and object_key names the stored file.
+ALTER TABLE bs_receipts ALTER COLUMN bytes DROP NOT NULL;
+ALTER TABLE bs_receipts ADD COLUMN IF NOT EXISTS object_key text;
+ALTER TABLE bs_receipts DROP CONSTRAINT IF EXISTS bs_receipts_location_check;
+ALTER TABLE bs_receipts ADD CONSTRAINT bs_receipts_location_check
+  CHECK ((bytes IS NULL) <> (object_key IS NULL));

@@ -26,6 +26,7 @@ export async function buildApp({
   logger = false,
   mailer = { enabled: false, async send() {} },
   appOrigins = [],
+  receiptStorage = null,
   publicBase = origins[0],
 }) {
   const allowed = new Set(origins);
@@ -51,8 +52,14 @@ export async function buildApp({
   });
   installRequestLogging(app);
   const auth = authService(pool, { secure: production, registration }),
-    ledgers = ledgerService(pool);
-  const account = accountService(pool, { auth, ledgers, mailer, publicBase });
+    ledgers = ledgerService(pool, { receiptStorage });
+  const account = accountService(pool, {
+    auth,
+    ledgers,
+    mailer,
+    publicBase,
+    receiptStorage,
+  });
   const uploads = importUploads();
   app.addContentTypeParser('application/octet-stream', (_request, stream, done) =>
     done(null, stream),

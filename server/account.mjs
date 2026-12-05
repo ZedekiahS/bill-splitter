@@ -16,7 +16,7 @@ const tokenValue = (value) => {
   return value;
 };
 
-export function accountService(pool, { auth, ledgers, mailer, publicBase }) {
+export function accountService(pool, { auth, ledgers, mailer, publicBase, receiptStorage }) {
   const signedIn = async (request) => {
     const user = request.user ?? (await auth.current(request));
     if (!user) throw new HttpError(401, '登录已过期，请重新登录。');
@@ -148,6 +148,14 @@ export function accountService(pool, { auth, ledgers, mailer, publicBase }) {
         ]);
         return plan;
       });
+      // Objects are removed only after the database commit; a failure leaves an
+      // unreferenced file, which is logged rather than undoing the deletion.
+      for (const key of plan.objectKeys || [])
+        await receiptStorage
+          ?.remove(key)
+          .catch((error) =>
+            request.log.warn({ event: 'receipt.remove_failed', message: error.message }),
+          );
       reply.header('Set-Cookie', auth.cookie('', 0));
       return { ok: true, removed: plan.remove.length, left: plan.leave.length };
     },

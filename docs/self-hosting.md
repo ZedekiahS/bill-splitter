@@ -183,3 +183,14 @@ In the shell, the session token is kept in `localStorage`; private receipt image
 and downloads are fetched with the token and shown through `blob:` URLs. Opening
 invitation links directly in the app (Universal Links / App Links) is a separate
 store-configuration step.
+
+## Receipt files in object storage (optional)
+
+By default receipts are stored in PostgreSQL. To keep the database small, set
+`RECEIPT_STORAGE=s3` and the `S3_*` variables in `.env.example` for any
+S3-compatible service (AWS S3, Cloudflare R2, Aliyun OSS, MinIO). New receipts are
+then uploaded to the bucket and the database keeps only their metadata. Run
+`node --env-file=.env scripts/move-receipts-to-object-storage.mjs --dry-run`, then
+without `--dry-run`, to move existing receipts; each one is read back and compared
+before its database copy is cleared. Keep the bucket private and back it up
+alongside the database: a database backup alone no longer contains the files.
