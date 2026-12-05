@@ -34,8 +34,7 @@ Both accounts and the PDF were synthetic, created for this verification.
 3. Submit the claim, approve from the owner session, then refresh the member
    session. Both see the same ledger; changing Chinese/English retains access.
 4. Member records a CNY 320 itemized expense: a 300 room split equally plus a 20
-   breakfast allocated only to the owner. The owner owes 170; the payer consumes
-   150. A note and synthetic PDF are uploaded with the transaction.
+   breakfast allocated only to the owner. The owner owes 170; the payer consumes 150. A note and synthetic PDF are uploaded with the transaction.
 5. Owner refreshes and sees the same items/note/amounts. The PDF downloads through
    the authenticated receipt endpoint, and its SHA-256 matches the source file.
 6. Owner records a partial repayment of 100. Both sessions show 70 outstanding.

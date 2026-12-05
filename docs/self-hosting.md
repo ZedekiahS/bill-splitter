@@ -143,7 +143,6 @@ psql --no-psqlrc --set=ON_ERROR_STOP=1 --single-transaction --dbname=bill_splitt
 
 导入接口会创建隔离的新账本，不恢复其他人的账号访问。ZIP/JSON 的限制及验证见导出规范。恢复码不能替代邮箱验证；未提前保存且忘记密码的账号不能通过自助猜测身份找回。上线前仍需实际配置和验证邮件投递及账号归属验证。
 
-
 ## Backup uploads (November 7)
 
 The current app sends ZIP/JSON directly as `application/octet-stream` to

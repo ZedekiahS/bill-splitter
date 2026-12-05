@@ -23,12 +23,12 @@ mutation, real payment, or message to another person was performed.
 
 ## Automated checks
 
-| Suite | Passing cases |
-| --- | ---: |
-| Legacy bill calculation/date regressions | 65 |
-| Shared-ledger calculations and demo-store behavior | 26 |
-| Legacy Firestore permission tests | 32 |
-| Shared-ledger Firestore permission tests | 31 |
+| Suite                                              | Passing cases |
+| -------------------------------------------------- | ------------: |
+| Legacy bill calculation/date regressions           |            65 |
+| Shared-ledger calculations and demo-store behavior |            26 |
+| Legacy Firestore permission tests                  |            32 |
+| Shared-ledger Firestore permission tests           |            31 |
 
 The rule suites ran against loopback Firestore emulators and synthetic demo
 projects, including concurrent repayment and atomic member-claim checks. They do

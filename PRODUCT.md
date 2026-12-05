@@ -80,7 +80,6 @@ The user permits a new palette suitable for the use case. Future background cust
 - Named participant groups belong to a ledger and are available across accounts/devices. Any ledger member may create a group; its creator or the ledger owner may update/delete it. Version checks prevent overwrites. Groups do not store amounts, payers or percentages, and applying one preserves existing custom numeric inputs. In item mode, a group is added only to explicitly selected items.
 - Groups are included in complete JSON/ZIP exports and restored with remapped member IDs. Inactive members remain visible but unselected when applying a group. Removing an unused member removes its group references and invalidates older group versions; financial records are unchanged.
 
-
 ## Project and personal consumption
 
 - An existing ledger is the project container: general shared costs, trip, meal,

@@ -318,7 +318,6 @@ See [the complete follow-up checklist and evidence](docs/review/flow-completion-
 
 The [November 7 reliability review](docs/review/reliability-2026-11-07.md) covers stale single-payment protection, full-backup round trips, unified status filters and source-specific template drafts.
 
-
 ### 2026-11-07：连续记账与成员选择
 
 - 保存并继续记保留垫付人、日期、参与人、分摊方式；按比例保留比例及手动/自动状态。金额、用途、备注、附件和旧项目不会带入下一笔。
@@ -328,7 +327,6 @@ The [November 7 reliability review](docs/review/reliability-2026-11-07.md) cover
 - 手机默认收起成员、身份、日期筛选；收起后保留生效条件摘要，状态选择始终可见。
 
 验证记录：[连续记账体验复核](docs/review/entry-flow-2026-11-07.md)。
-
 
 ### 2026-11-07：批量名单与常用组合
 
@@ -360,7 +358,6 @@ The [November 7 reliability review](docs/review/reliability-2026-11-07.md) cover
 - 组合被删除后直接更新会显示准确状态，保留本地编辑。
 
 验证记录：[恢复与冲突边界复核](docs/review/recovery-boundaries-2026-11-09.md)。
-
 
 ### 项目、分类与个人消费（2026-11-09）
 
