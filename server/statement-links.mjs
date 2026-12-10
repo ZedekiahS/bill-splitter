@@ -1,3 +1,4 @@
+import { consumptionShares } from '../public/scripts/ledger-core.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { hash, HttpError } from './auth.mjs';
 import { transaction } from './database.mjs';
@@ -36,7 +37,7 @@ export function registerStatementLinks(app, pool) {
   app.get(route, (request) =>
     manage(request, async (client, id, member) => {
       const { rows } = await client.query(
-        'SELECT link_id AS id,can_reply AS "canReply",expires_at AS "expiresAt" FROM bs_statement_links WHERE ledger_id=$1 AND member_id=$2 AND expires_at>now()',
+        'SELECT link_id AS id,can_reply AS "canReply",include_details AS "includeDetails",expires_at AS "expiresAt" FROM bs_statement_links WHERE ledger_id=$1 AND member_id=$2 AND expires_at>now()',
         [id, member],
       );
       return { link: rows[0] || null };
@@ -47,13 +48,20 @@ export function registerStatementLinks(app, pool) {
       const token = randomBytes(32).toString('base64url');
       const { rows } = await client.query(
         `
-      INSERT INTO bs_statement_links(ledger_id,member_id,link_id,token_hash,can_reply,expires_at)
-      VALUES($1,$2,$3,$4,$5,now()+interval '7 days')
+      INSERT INTO bs_statement_links(ledger_id,member_id,link_id,token_hash,can_reply,include_details,expires_at)
+      VALUES($1,$2,$3,$4,$5,$6,now()+interval '7 days')
       ON CONFLICT(ledger_id,member_id) DO UPDATE SET link_id=excluded.link_id,
-        token_hash=excluded.token_hash,can_reply=excluded.can_reply,expires_at=excluded.expires_at
+        token_hash=excluded.token_hash,can_reply=excluded.can_reply,include_details=excluded.include_details,expires_at=excluded.expires_at
         WHERE bs_statement_links.expires_at<=now()
-      RETURNING link_id AS id,can_reply AS "canReply",expires_at AS "expiresAt"`,
-        [id, member, randomUUID(), hash(token), request.body?.canReply === true],
+      RETURNING link_id AS id,can_reply AS "canReply",include_details AS "includeDetails",expires_at AS "expiresAt"`,
+        [
+          id,
+          member,
+          randomUUID(),
+          hash(token),
+          request.body?.canReply === true,
+          request.body?.includeDetails === true,
+        ],
       );
       if (!rows.length) throw new HttpError(409, '此成员已有有效链接，请先撤销。');
       return { link: rows[0], token };
@@ -76,7 +84,7 @@ export function registerStatementLinks(app, pool) {
       rows: [row],
     } = await client.query(
       `
-      SELECT s.ledger_id,s.member_id,s.link_id,s.can_reply,b.body->'members'->(b.id::text) AS members,
+      SELECT s.ledger_id,s.member_id,s.link_id,s.can_reply,s.include_details,b.body->'members'->(b.id::text) AS members,
              b.body->'expenses'->(b.id::text) AS expenses,
              b.body->'ledgers'->(b.id::text)->>'currency' AS currency,
              b.body->'ledgers'->(b.id::text)->>'title' AS title
@@ -104,18 +112,25 @@ export function registerStatementLinks(app, pool) {
     };
     if (row.can_reply) summary.canReply = true;
     for (const group of row.groups) {
-      if (group.fromMemberId === row.member_id) {
-        summary.pay.push({
-          ...(row.can_reply ? { memberId: group.toMemberId } : {}),
-          name: row.members[group.toMemberId].name,
-          amountCents: group.totalCents,
+      const payable = group.fromMemberId === row.member_id;
+      if (!payable && group.toMemberId !== row.member_id) continue;
+      const counterparty = payable ? group.toMemberId : group.fromMemberId;
+      const entry = { name: row.members[counterparty].name, amountCents: group.totalCents };
+      if (row.can_reply && payable) entry.memberId = counterparty;
+      if (row.include_details)
+        entry.details = group.expenses.map((e) => {
+          const refundDue = e.payerMemberId === group.fromMemberId;
+          const participant = refundDue ? group.toMemberId : group.fromMemberId;
+          return {
+            title: e.title,
+            date: e.date,
+            shareCents: consumptionShares(e)[participant] || 0,
+            paidCents: (e.repaid?.[participant] || 0) - (e.returned?.[participant] || 0),
+            remainingCents: e.remainingCents,
+            refundDue,
+          };
         });
-      }
-      if (group.toMemberId === row.member_id)
-        summary.receive.push({
-          name: row.members[group.fromMemberId].name,
-          amountCents: group.totalCents,
-        });
+      summary[payable ? 'pay' : 'receive'].push(entry);
     }
     if (!row.can_reply) return summary;
     const { rows: responses } = await pool.query(

@@ -215,25 +215,24 @@ test('a member without an account reports a payment through the statement link',
   await createLedger(owner, '周末');
   await addMember(owner, '访客');
   await addExpense(owner, { amount: '80', title: '门票' });
-  const link = await owner.evaluate(async () => {
-    const call = (path, init = {}) =>
-      fetch(path, {
-        ...init,
-        headers: { 'Content-Type': 'application/json', 'X-Bill-Splitter': '1' },
-      }).then((r) => r.json());
-    const [ledger] = await call('/api/ledgers');
-    const view = await call(`/api/ledgers/${ledger.id}`);
-    const guest = view.members.find((m) => m.name === '访客');
-    const { token } = await call(`/api/ledgers/${ledger.id}/statement-links/${guest.id}`, {
-      method: 'POST',
-      body: JSON.stringify({ canReply: true }),
-    });
-    return `/statement.html#${token}`;
-  });
-
+  await owner.goto('/app.html#settlements');
+  await owner.locator('[data-action="share"]').click();
+  await owner.getByText('个人结算链接', { exact: true }).click();
+  const panel = owner.locator('details').filter({ has: owner.locator('[name="includeDetails"]') });
+  await panel.locator('select').selectOption({ label: '访客' });
+  await expect(panel.locator('[name="includeDetails"]')).not.toBeChecked();
+  await expect(panel.locator('[name="allowReplies"]')).not.toBeChecked();
+  await panel.locator('[name="includeDetails"]').check();
+  await panel.locator('[name="allowReplies"]').check();
+  await panel.locator('[data-command=create]').click();
+  await expect(panel.locator('input[type=url]')).toBeVisible();
+  const link = await panel.locator('input[type=url]').inputValue();
   const guest = await (await browser.newContext()).newPage();
   await guest.goto(link);
-  await expect(guest.getByText('Lender · ¥40.00 CNY')).toBeVisible();
+  await expect(guest.locator('.statement-list > li').first()).toContainText('Lender · ¥40.00 CNY');
+  await guest.getByText('查看待结明细').click();
+  await expect(guest.locator('.statement-list details li')).toContainText('门票');
+  await expect(guest.locator('.statement-list details li')).toContainText('待结 ¥40.00');
   await guest.getByRole('button', { name: '我已转账' }).click();
   await guest.locator('.statement-pay-form input').first().fill('20.00');
   await guest.getByRole('button', { name: '告诉对方我已转账' }).click();
@@ -249,6 +248,9 @@ test('a member without an account reports a payment through the statement link',
   await expect(owner.locator('dialog[open]')).toHaveCount(0);
   await owner.reload();
   await expect(owner.getByText(/通过结算链接说已转给/)).toHaveCount(0);
+  await guest.reload();
+  await guest.getByText('查看待结明细').click();
+  await expect(guest.locator('.statement-list details li')).toContainText('待结 ¥20.00');
 });
 
 test('a trip ledger shows trip mode, defaults to the trip currency and ends into settle-up', async ({
@@ -366,4 +368,108 @@ test('a family ledger records spending and income against monthly budgets', asyn
   await expect(page.locator('.family-budget.is-over')).toContainText('超支 ¥200.00');
   await page.getByRole('button', { name: '年度报表' }).click();
   await expect(page.locator('.family-year-table')).toBeVisible();
+});
+
+for (const family of [false, true])
+  test(
+    'a tipped foreign receipt reconciles the final charge exactly once in a ' +
+      (family ? 'family' : 'shared') +
+      ' ledger',
+    async ({ browser }) => {
+      const context = await browser.newContext({ serviceWorkers: 'block' });
+      try {
+        const page = await context.newPage();
+        await register(page, 'Diner');
+        if (family) {
+          await page.getByRole('button', { name: '新建账本' }).first().click();
+          await page.fill('#ledger-form [name=title]', '家庭');
+          await page.selectOption('#ledger-form [name=projectType]', 'family');
+          await page.click('#ledger-form [type=submit]');
+          await expect(page.locator('#ledger-picker')).toContainText('家庭');
+          await addMember(page, 'Sam');
+        } else await createLedger(page, '聚餐');
+        await page.route('**/api/assist', (route) =>
+          route.fulfill({ json: { ai: true, receipts: true } }),
+        );
+        await page.route('**/assist/receipt', (route) =>
+          route.fulfill({
+            json: {
+              currency: 'USD',
+              draft: {
+                title: 'Dinner',
+                receipt: true,
+                amountCents: 6500,
+                payerMemberId: 'owner',
+                participantIds: ['owner'],
+                items: [{ title: 'Pasta', amountCents: 5000, memberIds: ['owner'] }],
+                adjustments: [
+                  { kind: 'tax', amountCents: 500, mode: 'proportional' },
+                  { kind: 'tip', amountCents: 1000, mode: 'proportional' },
+                ],
+              },
+            },
+          }),
+        );
+        await page.route('**/api/exchange-rate**', (route) =>
+          route.fulfill({ status: 503, json: {} }),
+        );
+        await page.click('[data-action="smart-entry"] >> visible=true');
+        await page
+          .locator('#smart-entry-form [name=photo]')
+          .setInputFiles({ name: 'dinner.png', mimeType: 'image/png', buffer: QR_PNG });
+        await page.click('#smart-entry-form [type=submit]');
+        const form = page.locator('#expense-form');
+        await expect(form.locator('[data-item-amount]')).toHaveValue('50.00');
+        await expect(form.locator('[data-adjustment=tax]')).toHaveValue('5.00');
+        await expect(form.locator('[data-adjustment=tip]')).toHaveValue('10.00');
+        await expect(form.locator('[name=receiptPaid]')).toHaveValue('65.00');
+        if (family) await form.locator('[name=payer]').selectOption({ label: 'Sam' });
+        await form.locator('[name=fxRate]').fill('7');
+        await expect(form.locator('[name=amount]')).toHaveValue('455.00');
+        await form.locator('[data-adjustment=tip]').fill('12');
+        await form.getByRole('button', { name: '保存账单', exact: true }).click();
+        await expect(form.locator('#form-error')).toContainText('小票最终实付');
+        await form.locator('[name=receiptPaid]').fill('67');
+        await expect(form.locator('[name=fxOriginal]')).toHaveValue('67');
+        await form.getByRole('button', { name: '保存账单', exact: true }).click();
+        await expect(page.locator('dialog[open]')).toHaveCount(0);
+        const saved = await latestExpense(page);
+        expect(saved.shares).toEqual({ [saved.payerMemberId]: 46900 });
+        expect(saved.amountCents).toBe(46900);
+        expect(saved.fx.originalAmountCents).toBe(6700);
+        expect(saved.adjustments.find((row) => row.kind === 'tip').amountCents).toBe(8400);
+      } finally {
+        await context.close();
+      }
+    },
+  );
+
+async function latestExpense(page) {
+  return page.evaluate(async () => {
+    const [ledger] = await (await fetch('/api/ledgers')).json();
+    return (await (await fetch('/api/ledgers/' + ledger.id)).json()).expenses[0];
+  });
+}
+
+test('members split a bill by whole-number shares', async ({ page }) => {
+  await register(page, 'Alice');
+  await createLedger(page, '周末');
+  await addMember(page, 'Bob');
+  await addMember(page, 'Carol');
+  await page.click('[data-action="new-expense"] >> visible=true');
+  const form = page.locator('#expense-form');
+  await form.locator('[name=title]').fill('门票');
+  await form.locator('[name=amount]').fill('350');
+  await form.locator('.entry-split-method > summary').click();
+  await form.locator('[data-split=units]').click();
+  const units = form.locator('[data-share-units]');
+  for (const [i, n] of ['2', '2', '1'].entries()) await units.nth(i).fill(n);
+  await form.getByRole('button', { name: '保存账单', exact: true }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  const saved = await latestExpense(page);
+  expect(saved.shareUnits.map(({ units, memberId }) => [units, saved.shares[memberId]])).toEqual([
+    [2, 14000],
+    [2, 14000],
+    [1, 7000],
+  ]);
 });

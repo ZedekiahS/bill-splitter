@@ -247,6 +247,14 @@ export function restoreState({ data, files }, user, { memberId, title } = {}) {
       payerMemberId: mapped(memberMap, e.payerMemberId),
       shares,
       items,
+      adjustments: e.adjustments,
+      shareUnits:
+        e.shareUnits == null
+          ? undefined
+          : list(e.shareUnits, 50).map((row) => ({
+              memberId: mapped(memberMap, row?.memberId),
+              units: row.units,
+            })),
       category: e.category,
       note: e.note,
       receipts: receipts(e.receipts),
@@ -722,6 +730,8 @@ export function restoreState({ data, files }, user, { memberId, title } = {}) {
       payerMemberId: record.payerMemberId,
       shares: record.shares,
       items: record.items,
+      ...(record.shareUnits ? { shareUnits: record.shareUnits } : {}),
+      ...(record.adjustments ? { adjustments: record.adjustments } : {}),
       category: record.category,
       note: record.note,
       ...schedule,

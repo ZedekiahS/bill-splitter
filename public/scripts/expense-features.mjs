@@ -1,3 +1,4 @@
+import { adjustmentKinds, applyBillAdjustments } from './bill-adjustments.mjs';
 import { fail } from './domain-error.mjs';
 import { categoryId } from './expense-analytics.mjs';
 import { assertCents, splitShares, validateDate } from './ledger-core.mjs';
@@ -18,23 +19,20 @@ function safeTotal(value) {
   return Number(value);
 }
 
-export function itemizedShares(items) {
+export function itemizedShares(items, adjustments = []) {
   if (!Array.isArray(items) || items.length < 1 || items.length > 8)
     throw fail('请填写 1–8 个消费条目。');
-  const totals = new Map();
-  let amount = 0n;
+  const pieces = [];
+  let subtotal = 0n;
   const normalized = items.map((item) => {
     const title = nonemptyText(item?.title, 120, '条目名称不能为空，且不能超过 120 个字。');
     const amountCents = assertCents(item.amountCents);
     if (!Array.isArray(item.memberIds) || !item.memberIds.length || item.memberIds.length > 50)
       throw fail('每个项目请选择 1–50 位参与成员。');
     const memberIds = [...item.memberIds];
-    const shares = splitShares(amountCents, memberIds);
-    for (const [id, cents] of Object.entries(shares))
-      totals.set(id, (totals.get(id) || 0n) + BigInt(cents));
-    if (totals.size > 50) throw fail('每笔费用最多选择 50 位分摊成员；账本成员数量不受此限制。');
-    amount += BigInt(amountCents);
-    safeTotal(amount);
+    pieces.push({ shares: splitShares(amountCents, memberIds) });
+    subtotal += BigInt(amountCents);
+    safeTotal(subtotal);
     return {
       title,
       amountCents,
@@ -44,8 +42,18 @@ export function itemizedShares(items) {
         : {}),
     };
   });
+  if (!Array.isArray(adjustments) || adjustments.length) applyBillAdjustments(pieces, adjustments);
+  const totals = new Map();
+  let amount = 0n;
+  for (const { shares } of pieces) {
+    for (const [id, cents] of Object.entries(shares)) {
+      totals.set(id, (totals.get(id) || 0n) + BigInt(cents));
+      amount += BigInt(cents);
+    }
+  }
+  if (totals.size > 50) throw fail('每笔费用最多选择 50 位分摊成员；账本成员数量不受此限制。');
   return {
-    amountCents: safeTotal(amount),
+    amountCents: assertCents(safeTotal(amount)),
     shares: Object.fromEntries([...totals].map(([id, cents]) => [id, safeTotal(cents)])),
     items: normalized,
   };
@@ -79,7 +87,27 @@ function receiptData(receipt) {
   return { name, type, size, dataUrl };
 }
 
+export function validateShareUnits({ shareUnits, shares, amountCents, items }) {
+  if (shareUnits == null) return;
+  if (
+    items?.length ||
+    !Array.isArray(shareUnits) ||
+    !shareUnits.length ||
+    shareUnits.length > 50 ||
+    shareUnits.some((row) => !row || !Number.isSafeInteger(row.units) || row.units < 1)
+  )
+    throw fail('份数与分摊金额不一致。');
+  const ids = shareUnits.map((row) => row.memberId);
+  const calculated = splitShares(amountCents, ids, {
+    type: 'units',
+    units: Object.fromEntries(shareUnits.map((row) => [row.memberId, row.units])),
+  });
+  if (Object.keys(shares).length !== ids.length || ids.some((id) => calculated[id] !== shares[id]))
+    throw fail('份数与分摊金额不一致。');
+  return shareUnits.map(({ memberId, units }) => ({ memberId, units }));
+}
 export function validateExpenseExtras(payload) {
+  const shareUnits = validateShareUnits(payload);
   const note = payload.note ?? '';
   if (typeof note !== 'string' || note.trim().length > 1000) throw fail('备注不能超过 1000 个字。');
   const sourceItems = payload.items ?? [];
@@ -88,8 +116,13 @@ export function validateExpenseExtras(payload) {
   if (!Array.isArray(sourceReceipts) || sourceReceipts.length > 3)
     throw fail('每笔账单最多添加 3 份收据。');
   let items = [];
+  if (
+    payload.adjustments != null &&
+    (!Array.isArray(payload.adjustments) || (payload.adjustments.length && !sourceItems.length))
+  )
+    throw fail('整单调整需要消费条目。');
   if (sourceItems.length) {
-    const result = itemizedShares(sourceItems);
+    const result = itemizedShares(sourceItems, payload.adjustments);
     const shares = payload.shares;
     if (
       result.amountCents !== payload.amountCents ||
@@ -109,6 +142,15 @@ export function validateExpenseExtras(payload) {
     category: categoryId(payload.category),
     note: note.trim(),
     items,
+    ...(shareUnits ? { shareUnits } : {}),
+    ...(payload.adjustments?.length
+      ? {
+          adjustments: Object.keys(adjustmentKinds).flatMap((kind) => {
+            const row = payload.adjustments.find((row) => row.kind === kind);
+            return row ? [{ kind, amountCents: row.amountCents, mode: row.mode }] : [];
+          }),
+        }
+      : {}),
     receipts: sourceReceipts.map(receiptData),
   };
 }

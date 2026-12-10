@@ -1,4 +1,5 @@
-import { consumptionShares, originalShares, parseMoney, splitShares } from './ledger-core.mjs';
+import { adjustmentDraft, parsedAdjustments } from './adjustment-entry.mjs';
+import { originalShares, parseMoney, splitShares } from './ledger-core.mjs';
 import { itemizedShares } from './expense-features.mjs';
 
 const amountText = (cents) => (cents / 100).toFixed(2);
@@ -20,10 +21,14 @@ export function expenseForm(expense) {
       payer: expense.payerMemberId,
       changeReason: '',
     },
-    splitType: expense.items?.length ? 'items' : 'amount',
+    splitType: expense.items?.length ? 'items' : expense.shareUnits ? 'units' : 'amount',
+    adjustmentFields: adjustmentDraft(expense.adjustments),
+    'data-share-units': Object.fromEntries(
+      (expense.shareUnits || []).map((row) => [row.memberId, String(row.units)]),
+    ),
     percentEdited: [],
     amountDraftInitialized: true,
-    participants: Object.keys(shares),
+    participants: expense.shareUnits?.map((row) => row.memberId) || Object.keys(shares),
     'data-share-amount': Object.fromEntries(
       Object.entries(shares).map(([id, cents]) => [id, amountText(cents)]),
     ),
@@ -40,6 +45,7 @@ export function expenseForm(expense) {
 function financial(form) {
   const fields = form.fields;
   try {
+    const adjustments = form.splitType === 'items' ? parsedAdjustments(form.adjustmentFields) : [];
     const result =
       form.splitType === 'items'
         ? itemizedShares(
@@ -49,11 +55,13 @@ function financial(form) {
               memberIds: row.memberIds,
               category: row.category || undefined,
             })),
+            adjustments,
           )
         : {
             amountCents: parseMoney(fields.amount),
             shares: splitShares(parseMoney(fields.amount), form.participants, {
               type: form.splitType,
+              units: form['data-share-units'],
               percentages: form['data-percent'],
               amounts: form['data-share-amount'],
             }),
@@ -62,8 +70,17 @@ function financial(form) {
     return {
       amountCents: result.amountCents,
       payerMemberId: fields.payer,
-      shares: consumptionShares({ ...result, payerMemberId: fields.payer }),
+      shares: originalShares({ ...result, payerMemberId: fields.payer }),
       items: result.items,
+      ...(adjustments.length ? { adjustments } : {}),
+      ...(form.splitType === 'units'
+        ? {
+            shareUnits: form.participants.map((memberId) => ({
+              memberId,
+              units: Number(form['data-share-units'][memberId]),
+            })),
+          }
+        : {}),
     };
   } catch {
     return {
@@ -73,6 +90,8 @@ function financial(form) {
         splitType: form.splitType,
         participants: form.participants,
         items: form.items,
+        units: form['data-share-units'],
+        adjustmentFields: form.adjustmentFields,
         amounts: form['data-share-amount'],
         percentages: form['data-percent'],
       },
@@ -133,6 +152,8 @@ export function resolveExpenseDraft(record, latest, groups, choices = {}) {
         'items',
         'data-percent',
         'data-share-amount',
+        'data-share-units',
+        'adjustmentFields',
       ])
         form[key] = structuredClone(source[key]);
       form.fields.amount = source.fields.amount;

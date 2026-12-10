@@ -3816,3 +3816,68 @@ test('retrying a month-old saved expense after cleanup only returns the original
     1,
   );
 });
+
+test('discounts, tips and share counts survive write, history, template and backup restore', async () => {
+  const { id, b } = await trio();
+  const basic = { date: '2026-12-09', payerMemberId: 'owner' };
+  const bill = {
+    ...basic,
+    title: 'Takeout',
+    amountCents: 8600,
+    items: [
+      { title: 'A', amountCents: 4000, memberIds: ['owner'] },
+      { title: 'B', amountCents: 6000, memberIds: [b] },
+    ],
+    adjustments: [
+      { kind: 'discount', mode: 'proportional', amountCents: 2000 },
+      { kind: 'delivery', mode: 'equal', amountCents: 600 },
+    ],
+    shares: { owner: 3500, [b]: 5100 },
+  };
+  const weighted = {
+    ...basic,
+    title: 'Ticket',
+    amountCents: 101,
+    shares: { owner: 34, [b]: 67 },
+    shareUnits: [
+      { memberId: 'owner', units: 1 },
+      { memberId: b, units: 2 },
+    ],
+  };
+  for (const entry of [bill, weighted]) {
+    await command(alice, id, 'addExpense', [entry]);
+    await command(alice, id, 'saveTemplate', [{ ...entry, frequency: 'none' }]);
+    const bad = { ...entry, shares: { owner: 0, [b]: entry.amountCents } };
+    assert.equal(
+      (
+        await request(alice, 'POST', `/api/ledgers/${id}/commands`, {
+          type: 'addExpense',
+          args: [bad],
+        })
+      ).status,
+      400,
+    );
+  }
+  const first = await snapshot(alice, id);
+  const restored = await good(alice, 'POST', '/api/ledger-import', {
+    format: 'json',
+    memberId: 'owner',
+    content: JSON.stringify(ledgerExport(first).data),
+  });
+  const copy = await snapshot(alice, restored);
+  for (const s of [first, copy]) {
+    for (const collection of [s.expenses, s.templates]) {
+      assert.deepEqual(collection.find((e) => e.title === 'Takeout').adjustments, bill.adjustments);
+      const ticket = collection.find((e) => e.title === 'Ticket');
+      assert.deepEqual(
+        ticket.shareUnits.map((row) => [row.units, ticket.shares[row.memberId]]),
+        [
+          [1, 34],
+          [2, 67],
+        ],
+      );
+    }
+    const takeout = s.expenses.find((e) => e.title === 'Takeout');
+    assert.deepEqual(takeout.history[0].after.adjustments, bill.adjustments);
+  }
+});

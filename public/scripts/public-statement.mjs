@@ -114,6 +114,25 @@ function render() {
     list.className = 'statement-list';
     for (const row of rows) {
       const item = element('li', `${row.name} · ${money(row.amountCents)}`);
+      if (row.details?.length) {
+        const details = document.createElement('details');
+        details.append(element('summary', t('查看待结明细')));
+        const lines = document.createElement('ul');
+        for (const line of row.details) {
+          const ownShare = payable !== line.refundDue;
+          const balance = t(line.refundDue ? '应退 {amount}' : '待结 {amount}', {
+            amount: money(line.remainingCents),
+          });
+          lines.append(
+            element(
+              'li',
+              `${line.date} · ${line.title} · ${t(ownShare ? '本人应摊 {amount}' : '对方应摊 {amount}', { amount: money(line.shareCents) })} · ${t(ownShare ? '本人已结净额 {amount}' : '对方已结净额 {amount}', { amount: money(line.paidCents) })} · ${balance}`,
+            ),
+          );
+        }
+        details.append(lines);
+        item.append(details);
+      }
       if (summary.canReply && payable && row.memberId) {
         const actions = document.createElement('div');
         actions.className = 'form-actions';

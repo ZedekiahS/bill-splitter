@@ -26,6 +26,8 @@ const SCHEMA = {
     'headcount',
     'category',
     'items',
+    'adjustments',
+    'tipUnconfirmed',
   ],
   properties: {
     title: {
@@ -53,10 +55,32 @@ const SCHEMA = {
     everyone: { type: 'boolean', description: 'True if all members share it.' },
     headcount: { type: 'integer', description: 'Number of people sharing if stated, else 0.' },
     category: { type: 'string', enum: Object.keys(categories) },
+    tipUnconfirmed: {
+      type: 'boolean',
+      description:
+        'True only for an unsigned/open tip line or suggested tips without a final paid total.',
+    },
+    adjustments: {
+      type: 'array',
+      description:
+        'Separately applied whole-bill amounts. Never include taxes already in item prices, suggestions or subtotals. Combine entries of the same kind. For sentences use [].',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind', 'amount'],
+        properties: {
+          kind: {
+            type: 'string',
+            enum: ['discount', 'delivery', 'service', 'tax', 'tip', 'other'],
+          },
+          amount: { type: 'string', description: 'Absolute amount actually deducted or charged.' },
+        },
+      },
+    },
     items: {
       type: 'array',
       description:
-        'Receipt line items (name and line total) when they are legible; empty for sentences.',
+        'Purchased items only. Exclude adjustments, subtotals, totals and suggested tips; use line totals before whole-bill adjustments.',
       items: {
         type: 'object',
         additionalProperties: false,
@@ -81,7 +105,7 @@ export function createAssistant(env = process.env, { client } = {}) {
             { type: 'image', source: { type: 'base64', media_type: photo.mime, data: photo.data } },
             {
               type: 'text',
-              text: `${context}\nRead this receipt or payment screenshot and fill in the expense. Use the final amount paid (after discounts, including tax and tip). Leave payer and participants empty unless written on it.`,
+              text: `${context}\nRead this receipt or payment screenshot and fill in the expense. Use the final paid total including actual tax and gratuity exactly once. Never guess a tip or use suggested percentages. A signed tip or included gratuity is already part of the final total. If the tip is open and no final paid total is known, leave amount empty. Do not count an included service charge again as a tip. Leave payer and participants empty unless written on it.`,
             },
           ]
         : [
@@ -171,7 +195,7 @@ export function assistService({ ledgers, assistant, auth, log }) {
         log?.warn({ event: 'assist.receipt_failed', message: error.message });
         throw new HttpError(502, '小票识别暂时不可用，请稍后重试或手动填写。', 'assist_failed');
       }
-      const draft = toDraft(parsed, ctx.snapshot, user.uid);
+      const draft = toDraft(parsed, ctx.snapshot, user.uid, { receipt: true });
       return { source: 'ai', draft, currency: parsed.currency || '' };
     },
   };

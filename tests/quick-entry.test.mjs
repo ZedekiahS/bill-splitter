@@ -140,3 +140,31 @@ test('foreign receipt amounts go to the exchange-rate input, not the ledger amou
   assert.equal(expenseOptions(receipt, 'same', 'USD').initial.amountCents, 10000);
   assert.throws(() => expenseOptions({ ...receipt, currency: 'XYZ' }, 'other', 'CNY'), /外币/);
 });
+
+test('receipt drafts keep dishes and actual tax and tip without adding the tip to an inclusive total', () => {
+  const input = {
+    amount: '65',
+    currency: 'USD',
+    items: [{ title: 'Dinner', amount: '50' }],
+    adjustments: [
+      { kind: 'tax', amount: '3' },
+      { kind: 'tax', amount: '2' },
+      { kind: 'tip', amount: '10' },
+    ],
+  };
+  const draft = toDraft(input, snapshot, 'u1', { receipt: true });
+  for (const ledgerCurrency of ['USD', 'CNY']) {
+    const { initial } = expenseOptions(draft, 'receipt', ledgerCurrency);
+    assert.equal(initial.receiptTotalCents, 6500);
+    assert.equal(initial.adjustments.find((r) => r.kind === 'tax').amountCents, 500);
+    assert.equal(initial.items[0].amountCents, 5000);
+    assert.equal(initial.adjustments.find((r) => r.kind === 'tip').amountCents, 1000);
+  }
+  const pending = toDraft({ ...input, tipUnconfirmed: true }, snapshot, 'u1', { receipt: true });
+  assert.equal(pending.amountCents, 0);
+  assert.ok(pending.tipUnconfirmed);
+  assert.ok(!pending.adjustments.some((r) => r.kind === 'tip'));
+  const mismatch = toDraft({ ...input, amount: '67' }, snapshot, 'u1', { receipt: true });
+  assert.equal(mismatch.items.length, 1);
+  assert.equal(mismatch.amountCents, 6700);
+});

@@ -127,7 +127,15 @@ export function expenseOptions(draft, entryId, ledgerCurrency) {
       payerMemberId: draft.payerMemberId || undefined,
       category: draft.category,
       note: draft.merchant && draft.merchant !== draft.title ? draft.merchant : undefined,
-      ...(!foreign && draft.items?.length ? { items: draft.items } : {}),
+      ...((!foreign || draft.receipt) && draft.items?.length ? { items: draft.items } : {}),
+      ...(draft.receipt
+        ? {
+            receiptCurrency: draft.currency || ledgerCurrency,
+            receiptTotalCents: draft.amountCents,
+            adjustments: draft.adjustments,
+            tipUnconfirmed: draft.tipUnconfirmed,
+          }
+        : {}),
     },
   };
 }

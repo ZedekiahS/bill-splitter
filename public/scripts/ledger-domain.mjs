@@ -17,6 +17,7 @@ import { grossExpenseAmount, requiresFxConfirmation } from './fx-posting.mjs';
 import { normalizeFx } from './exchange-rate.mjs';
 import {
   validateExpenseExtras,
+  validateShareUnits,
   normalizeSchedule,
   isScheduledDate,
   occurrenceId,
@@ -157,6 +158,8 @@ function templateData(payload, members, user, timestamp, previous) {
     category: expense.category,
     note: expense.note,
     items: expense.items,
+    ...(expense.shareUnits ? { shareUnits: expense.shareUnits } : {}),
+    ...(expense.adjustments ? { adjustments: expense.adjustments } : {}),
     ...schedule,
     status: previous?.status || 'active',
     createdByUid: previous?.createdByUid || user.uid,
@@ -659,6 +662,7 @@ export function createStateStore({ read, mutate, user }) {
           !payers.some(([memberId]) => members[memberId].uid === user.uid)
         )
           throw fail('只能记录自己参与付款的费用。', 403);
+        validateShareUnits({ ...payload, shares });
         const jointId = newId(),
           parts = splitJoint(payers, shares);
         state.expenses[id] ||= {};
@@ -666,6 +670,7 @@ export function createStateStore({ read, mutate, user }) {
           const data = expenseData(
             {
               ...payload,
+              shareUnits: undefined,
               amountCents: part.amountCents,
               payerMemberId: part.payerMemberId,
               shares: part.shares,
@@ -782,6 +787,8 @@ export function createStateStore({ read, mutate, user }) {
             record.amountCents,
             record.payerMemberId,
             Object.entries(originalShares(record)).sort(([a], [b]) => a.localeCompare(b)),
+            record.shareUnits || [],
+            record.adjustments || [],
             (record.items || []).map(({ category, ...item }) => item),
           ]);
         const financialChanged = financial(next) !== financial(previous);
@@ -805,6 +812,8 @@ export function createStateStore({ read, mutate, user }) {
           after = expenseVersion(next);
         if (JSON.stringify(before) === JSON.stringify(after)) throw fail('没有需要保存的更改。');
         ensureHistory(state, id, expenseId);
+        delete previous.shareUnits;
+        delete previous.adjustments;
         Object.assign(previous, next, {
           lastPaymentId: previous.lastPaymentId,
           updatedAt: timestamp,

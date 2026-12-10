@@ -1,6 +1,8 @@
 import { fail } from './domain-error.mjs';
 // Pure money and ledger calculations. Values in storage are integer cents.
 import { applyPostingToPieces, grossExpenseAmount } from './fx-posting.mjs';
+import { weightedDifference } from './money-allocation.mjs';
+import { applyBillAdjustments } from './bill-adjustments.mjs';
 export function assertCents(value, allowZero = false) {
   if (!Number.isSafeInteger(value) || value < (allowZero ? 0 : 1))
     throw fail('金额必须是支持范围内的整数分。');
@@ -49,7 +51,7 @@ export function validateDate(value) {
 export function splitShares(
   amountCents,
   memberIds,
-  { type = 'equal', percentages = {}, amounts = {} } = {},
+  { type = 'equal', percentages = {}, amounts = {}, units: shareUnits = {} } = {},
 ) {
   assertCents(amountCents);
   if (
@@ -72,6 +74,22 @@ export function splitShares(
         Number(amount / count + (BigInt(index) < amount % count ? 1n : 0n)),
       ]),
     );
+  }
+  if (type === 'units') {
+    const weights = memberIds.map((id) => {
+      const n = shareUnits?.[id];
+      if (
+        !shareUnits ||
+        !Object.hasOwn(shareUnits, id) ||
+        !['string', 'number'].includes(typeof n) ||
+        !/^[1-9]\d*$/.test(String(n)) ||
+        !Number.isSafeInteger(Number(n))
+      )
+        throw fail('请为每位参与人填写正整数份数。');
+      return Number(n);
+    });
+    const cents = weightedDifference(amountCents, weights);
+    return Object.fromEntries(memberIds.map((id, i) => [id, cents[i]]));
   }
   if (type === 'amount') {
     const rows = memberIds.map((id) => {
@@ -173,6 +191,7 @@ export function expensePieces(expense) {
           shares: originalShares(expense),
         },
       ];
+  if (expense.adjustments?.length) applyBillAdjustments(pieces, expense.adjustments);
   if (expense.fxPosting) applyPostingToPieces(pieces, expense);
   for (const refund of effectiveRefunds(expense))
     for (const row of refund.allocations) {

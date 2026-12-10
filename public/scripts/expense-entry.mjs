@@ -1,3 +1,4 @@
+import { mountAdjustments, parsedAdjustments, convertReceiptItems } from './adjustment-entry.mjs';
 import { categories } from './expense-analytics.mjs';
 import { t, translateError } from './i18n.mjs';
 import {
@@ -86,7 +87,13 @@ export function openExpenseEditor(context, options = {}) {
   let splitType =
       recovered?.splitType ||
       continuation?.splitType ||
-      (initial.items?.length ? 'items' : initial.shares ? 'amount' : 'equal'),
+      (initial.items?.length
+        ? 'items'
+        : initial.shareUnits
+          ? 'units'
+          : initial.shares
+            ? 'amount'
+            : 'equal'),
     amountDraftInitialized =
       recovered?.amountDraftInitialized ??
       Boolean(initial.shares || continuation?.splitType === 'amount');
@@ -253,10 +260,16 @@ export function openExpenseEditor(context, options = {}) {
       });
   }
 
+  const unitsRow = (m) =>
+    `<label class="amount-field" data-units-member="${escape(m.id)}"><span>${escape(m.name)}</span><input class="form-input" inputmode="numeric" data-share-units="${escape(m.id)}" value="${escape(recovered?.['data-share-units']?.[m.id] ?? initial.shareUnits?.find((row) => row.memberId === m.id)?.units ?? 1)}"></label>`;
+  $('#amount-fields').insertAdjacentHTML(
+    'afterend',
+    `<div id="units-fields" hidden>${s.members.map(unitsRow).join('')}<p class="form-hint">${t('填写本笔各自的份数，例如 2、2、1。')}</p></div>`,
+  );
   const splitChoices = form.querySelector('.split-choice');
   splitChoices.insertAdjacentHTML(
     'beforeend',
-    `<button type="button" class="chip" data-split="items" aria-pressed="false">${t('逐项分摊')}</button>`,
+    `<button type="button" class="chip" data-split="units" aria-pressed="false">${t('按份数')}</button><button type="button" class="chip" data-split="items" aria-pressed="false">${t('逐项分摊')}</button>`,
   );
   let splitSummary;
   if (!selfOnly()) {
@@ -307,16 +320,17 @@ export function openExpenseEditor(context, options = {}) {
       title: row.querySelector('[data-item-title]').value,
       amount: row.querySelector('[data-item-amount]').value,
       category: row.querySelector('[data-item-category]').value,
-      memberIds: [...row.querySelectorAll('[data-item-member]:checked')].map(
-        (input) => input.value,
-      ),
+      memberIds:
+        s.ledger.projectType === 'family'
+          ? [form.elements.payer.value]
+          : [...row.querySelectorAll('[data-item-member]:checked')].map((input) => input.value),
     }));
   }
   function renderItems(refreshTools = true) {
     $('#item-list').innerHTML = itemDrafts
       .map(
         (row, i) =>
-          `<fieldset class="item-row"><legend>${t('条目 {number}', { number: i + 1 })}</legend><div class="item-top"><label class="form-field"><span class="field-label">${t('条目名称')}</span><input data-item-title class="form-input" maxlength="120" value="${escape(row.title)}" aria-label="${t('条目 {number} 名称', { number: i + 1 })}"></label><label class="form-field"><span class="field-label">${t('金额')}</span><input data-item-amount class="form-input" inputmode="decimal" placeholder="0.00" value="${escape(row.amount)}" aria-label="${t('条目 {number} 金额', { number: i + 1 })}"></label><button type="button" class="text-link danger-link" data-remove-item="${i}" aria-label="${t('删除条目 {number}', { number: i + 1 })}">${t('删除')}</button></div><label class="form-field"><span class="field-label">${t('分类')}</span><select class="form-select" data-item-category>${categoryOptions(row.category, true)}</select></label><div class="item-members" role="group" aria-label="${t('条目 {number} 参与人', { number: i + 1 })}">${availableMembers.map((m) => `<label><input type="checkbox" data-item-member value="${escape(m.id)}" ${row.memberIds.includes(m.id) ? 'checked' : ''}>${escape(m.name)}</label>`).join('')}</div></fieldset>`,
+          `<fieldset class="item-row"><legend>${t('条目 {number}', { number: i + 1 })}</legend><div class="item-top"><label class="form-field"><span class="field-label">${t('条目名称')}</span><input data-item-title class="form-input" maxlength="120" value="${escape(row.title)}" aria-label="${t('条目 {number} 名称', { number: i + 1 })}"></label><label class="form-field"><span class="field-label">${t('金额')} · ${escape(initial.receiptCurrency || s.ledger.currency)}</span><input data-item-amount class="form-input" inputmode="decimal" placeholder="0.00" value="${escape(row.amount)}" aria-label="${t('条目 {number} 金额', { number: i + 1 })}"></label><button type="button" class="text-link danger-link" data-remove-item="${i}" aria-label="${t('删除条目 {number}', { number: i + 1 })}">${t('删除')}</button></div><label class="form-field"><span class="field-label">${t('分类')}</span><select class="form-select" data-item-category>${categoryOptions(row.category, true)}</select></label><div class="item-members" ${s.ledger.projectType === 'family' ? 'hidden' : ''} role="group" aria-label="${t('条目 {number} 参与人', { number: i + 1 })}">${availableMembers.map((m) => `<label><input type="checkbox" data-item-member value="${escape(m.id)}" ${row.memberIds.includes(m.id) ? 'checked' : ''}>${escape(m.name)}</label>`).join('')}</div></fieldset>`,
       )
       .join('');
     $('#add-item').disabled = itemDrafts.length >= 8;
@@ -358,6 +372,7 @@ export function openExpenseEditor(context, options = {}) {
       $('#entry-add-member').textContent = t(itemMode ? '添加参与人' : '添加并选择');
     $('#percent-fields').hidden = splitType !== 'percent';
     $('#amount-fields').hidden = splitType !== 'amount';
+    $('#units-fields').hidden = splitType !== 'units';
     $('#item-fields').hidden = !itemMode;
     form.querySelector('.participant-fieldset').hidden = itemMode;
     form.elements.amount.readOnly = itemMode || financialLocked;
@@ -642,6 +657,7 @@ export function openExpenseEditor(context, options = {}) {
         'beforeend',
         `<label class="member-check"><input type="checkbox" name="participant" value="${id}" ${selected ? 'checked' : ''}>${avatar(m.name)}<span>${label}</span></label>`,
       );
+    $('#units-fields').insertAdjacentHTML('beforeend', unitsRow(m));
     $('#percent-fields').insertAdjacentHTML('beforeend', percentRow(m, i));
     $('#amount-fields').insertAdjacentHTML(
       'beforeend',
@@ -779,16 +795,72 @@ export function openExpenseEditor(context, options = {}) {
         input.value,
       ]),
     );
+  const receiptCurrency = initial.receiptCurrency;
+  const foreignReceipt = receiptCurrency && receiptCurrency !== s.ledger.currency;
+  const readAdjustments = mountAdjustments($('#item-fields'), {
+    initial,
+    recovered,
+    currency: escape(receiptCurrency || s.ledger.currency),
+    locked: Boolean(financialLocked),
+  });
+  if (receiptCurrency && initial.items?.length) {
+    const field = document.createElement('label');
+    field.className = 'form-field';
+    field.innerHTML = `<span>${t('小票最终实付（含已付小费）')} · ${escape(receiptCurrency)}</span><input class="form-input" name="receiptPaid" inputmode="decimal">`;
+    $('#item-fields').prepend(field);
+    if (foreignReceipt)
+      form.elements.receiptPaid.addEventListener('input', () => {
+        if (form.elements.fxOriginal) {
+          form.elements.fxOriginal.value = form.elements.receiptPaid.value;
+          form.elements.fxOriginal.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      });
+    form.elements.receiptPaid.value =
+      recovered?.receiptPaid ??
+      (initial.receiptTotalCents ? amountText(initial.receiptTotalCents) : '');
+  }
+  if (initial.tipUnconfirmed) {
+    const tipHint = document.createElement('p');
+    tipHint.className = 'form-hint';
+    tipHint.textContent = t('小票上的小费尚未确认，请核对实际支付的总额。');
+    form.elements.amount.closest('label').after(tipHint);
+  }
+  function selectedParticipants() {
+    const ids = [...form.querySelectorAll('[name="participant"]:checked')].map(
+      (input) => input.value,
+    );
+    if (splitType !== 'units') return ids;
+    const saved =
+      (recovered?.splitType === 'units'
+        ? recovered.participants
+        : initial.shareUnits?.map((row) => row.memberId)) || [];
+    return [...saved.filter((id) => ids.includes(id)), ...ids.filter((id) => !saved.includes(id))];
+  }
   function calculate() {
     if (splitType === 'items') {
-      const result = itemizedShares(
-        readItemDrafts().map((row) => ({
+      let items = readItemDrafts().map((row) => ({
           title: row.title,
           amountCents: parseMoney(row.amount),
           memberIds: row.memberIds,
           category: row.category || undefined,
         })),
-      );
+        adjustments = parsedAdjustments(readAdjustments());
+      let result = itemizedShares(items, adjustments);
+      if (
+        form.elements.receiptPaid &&
+        (!form.elements.receiptPaid.value ||
+          result.amountCents !== parseMoney(form.elements.receiptPaid.value))
+      )
+        throw new Error('条目与优惠、附加费的合计须等于小票最终实付，请核对。');
+      if (foreignReceipt) {
+        if (!fxEditor?.active()) throw new Error('请按小票币种填写原币金额与汇率。');
+        const booked = fxEditor.amount(),
+          fx = fxEditor.metadata(booked);
+        if (fx.originalAmountCents !== result.amountCents || fx.currency !== receiptCurrency)
+          throw new Error('请按小票币种填写原币金额与汇率。');
+        ({ items, adjustments } = convertReceiptItems(items, adjustments, fx, booked));
+        result = itemizedShares(items, adjustments);
+      }
       if (fxEditor?.active() && fxEditor.amount() !== result.amountCents)
         throw new Error('条目合计必须等于换算后的记账金额。');
       return {
@@ -796,10 +868,11 @@ export function openExpenseEditor(context, options = {}) {
         shares: result.shares,
         ids: Object.keys(result.shares),
         items: result.items,
+        adjustments,
       };
     }
     const amount = fxEditor?.active() ? fxEditor.amount() : parseMoney(form.elements.amount.value),
-      ids = [...form.querySelectorAll('[name="participant"]:checked')].map((input) => input.value);
+      ids = selectedParticipants();
     // Preserve a percentage bill's implicit payer remainder when only metadata changes.
     // An implicit payer remainder may sit outside the explicitly selected shares.
     if (
@@ -821,6 +894,15 @@ export function openExpenseEditor(context, options = {}) {
       }
     }
     if (ids.length > 50) throw new Error('每笔最多选择 50 位分摊成员。');
+    if (splitType === 'units') {
+      const units = draftValues('data-share-units');
+      return {
+        amount,
+        ids,
+        shares: splitShares(amount, ids, { type: 'units', units }),
+        shareUnits: ids.map((memberId) => ({ memberId, units: Number(units[memberId]) })),
+      };
+    }
     return {
       amount,
       ids,
@@ -879,6 +961,10 @@ export function openExpenseEditor(context, options = {}) {
       e.hidden = !chosen.includes(e.dataset.percentMember);
       e.querySelector('input').disabled = financialLocked || e.hidden || splitType !== 'percent';
     });
+    form.querySelectorAll('[data-units-member]').forEach((row) => {
+      row.hidden = !chosen.includes(row.dataset.unitsMember);
+      row.querySelector('input').disabled = financialLocked || row.hidden || splitType !== 'units';
+    });
     form.querySelectorAll('[data-amount-member]').forEach((e) => {
       e.hidden = !chosen.includes(e.dataset.amountMember);
       e.querySelector('input').disabled = financialLocked || e.hidden || splitType !== 'amount';
@@ -923,7 +1009,7 @@ export function openExpenseEditor(context, options = {}) {
             box.checked = row.memberIds.includes(assignmentMember);
             box.nextElementSibling.textContent =
               row.title || t('条目 {number}', { number: Number(box.dataset.assignItem) + 1 });
-            box.parentElement.lastElementChild.textContent = `${row.amount || '0.00'} ${s.ledger.currency}`;
+            box.parentElement.lastElementChild.textContent = `${row.amount || '0.00'} ${initial.receiptCurrency || s.ledger.currency}`;
           }
         });
     }
@@ -1082,7 +1168,7 @@ export function openExpenseEditor(context, options = {}) {
       if (sharingDetails) sharingDetails.open = true;
       return null;
     }
-    const { amount, shares, ids, items = [] } = calculate();
+    const { amount, shares, ids, items = [], adjustments, shareUnits } = calculate();
     const payload = {
       title: data.get('title').trim(),
       date: data.get('date') || today,
@@ -1090,6 +1176,8 @@ export function openExpenseEditor(context, options = {}) {
       payerMemberId: form.elements.payer.value,
       shares,
       items,
+      ...(shareUnits ? { shareUnits } : {}),
+      ...(adjustments?.length ? { adjustments } : {}),
       category: data.get('category'),
       note: data.get('note').trim(),
       receipts,
@@ -1225,6 +1313,13 @@ export function openExpenseEditor(context, options = {}) {
     },
     lookup: context.lookupExchangeRate,
   });
+  if (foreignReceipt && form.elements.fxOriginal && form.elements.receiptPaid) {
+    form.elements.fxOriginal.addEventListener('input', () => {
+      form.elements.receiptPaid.value = form.elements.fxOriginal.value;
+    });
+    form.querySelector('[data-fx-fields] .form-hint:last-child').textContent =
+      t('小票条目与调整使用原币，保存时统一折算。');
+  }
   updateMode();
   if (assignmentMember && form.querySelector('.entry-member-add'))
     form.querySelector('.entry-member-add').open = true;
@@ -1341,7 +1436,7 @@ export function openExpenseEditor(context, options = {}) {
     sharingDetails = document.createElement('details');
     sharingDetails.className = 'entry-sharing';
     sharingDetails.innerHTML = `<summary>${t('分摊设置与参与人')}</summary><div class="entry-sharing-fields"></div>`;
-    fields.insertBefore(sharingDetails, fields.querySelector('.entry-extras'));
+    fields.insertBefore(sharingDetails, fields.querySelector(':scope > .entry-extras'));
     const sharingFields = sharingDetails.querySelector('.entry-sharing-fields');
     sharingFields.append(form.elements.payer.closest('label'));
     const dateRow = form.elements.date.closest('.form-grid');
@@ -1353,6 +1448,7 @@ export function openExpenseEditor(context, options = {}) {
       '.split-choice',
       '#percent-fields',
       '#amount-fields',
+      '#units-fields',
       '#item-fields',
     ]) {
       const node = form.querySelector(selector);
@@ -1387,7 +1483,7 @@ export function openExpenseEditor(context, options = {}) {
       form
         .querySelectorAll('[name="participant"]')
         .forEach((box) => (box.checked = box.value === form.elements.payer.value));
-      form.querySelector('[data-split="equal"]')?.click();
+      if (splitType !== 'items') form.querySelector('[data-split="equal"]')?.click();
       preview();
     };
     form.elements.payer.addEventListener('change', syncPayer);
@@ -1401,6 +1497,8 @@ export function openExpenseEditor(context, options = {}) {
     percentEdited: [...percentEdited],
     amountDraftInitialized,
     items: readItemDrafts(),
+    adjustmentFields: readAdjustments(),
+    receiptPaid: form.elements.receiptPaid?.value,
     receipts,
     fxDraft: fxEditor?.capture?.(),
     fields: Object.fromEntries(
@@ -1418,9 +1516,8 @@ export function openExpenseEditor(context, options = {}) {
         .filter((name) => form.elements[name])
         .map((name) => [name, form.elements[name].value]),
     ),
-    participants: [...form.querySelectorAll('[name="participant"]:checked')].map(
-      (input) => input.value,
-    ),
+    participants: selectedParticipants(),
+    'data-share-units': draftValues('data-share-units'),
     'data-percent': draftValues('data-percent'),
     'data-share-amount': draftValues('data-share-amount'),
   });

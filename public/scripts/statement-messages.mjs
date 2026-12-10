@@ -1,4 +1,13 @@
 export default {
+  '附上本人明细（账单名称、日期与金额）':
+    'Include personal details (expense titles, dates and amounts)',
+  查看待结明细: 'View outstanding expenses',
+  '应退 {amount}': 'Refund due {amount}',
+  '待结 {amount}': 'Outstanding {amount}',
+  '本人应摊 {amount}': 'Your share {amount}',
+  '对方应摊 {amount}': 'Their share {amount}',
+  '本人已结净额 {amount}': 'Net settled by you {amount}',
+  '对方已结净额 {amount}': 'Net settled by them {amount}',
   个人结算链接: 'Personal settlement link',
   查看对象: 'Statement for',
   '无需登录即可查看此人的待付、待收及往来成员姓名。链接 7 天内有效，可随时撤销。':

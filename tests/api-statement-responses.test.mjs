@@ -80,7 +80,7 @@ async function anonymous(path, body) {
   });
 }
 
-async function setup(canReply = true) {
+async function setup(canReply = true, includeDetails = false) {
   const owner = await register('Host'),
     friend = await register('Roomie');
   const ledger = await good(
@@ -116,7 +116,7 @@ async function setup(canReply = true) {
   const { token: link } = await good(
     'POST',
     `/api/ledgers/${ledger}/statement-links/${guest}`,
-    { canReply },
+    { canReply, includeDetails },
     owner,
   );
   return { owner, friend, ledger, guest, roomie, link };
@@ -299,4 +299,86 @@ test('a partial notice settles once and leaves the unpaid balance open', async (
     ).amountCents,
     3000,
   );
+});
+
+test('detailed links disclose only their member’s open rows, independently of reply permission', async () => {
+  const { owner, ledger, guest, link } = await setup(false, true);
+  await command(owner, ledger, 'addExpense', [
+    {
+      title: 'Private taxi',
+      date: '2026-12-03',
+      amountCents: 500,
+      payerMemberId: 'owner',
+      shares: { owner: 500 },
+      note: 'private note',
+    },
+  ]);
+  const before = (await anonymous('/api/statement/view', { token: link })).json();
+  assert.equal(before.canReply, undefined);
+  const view = await good('GET', '/api/ledgers/' + ledger, undefined, owner);
+  const bill = view.expenses.find((e) => e.title === '晚饭');
+  await command(owner, ledger, 'recordPaymentBatch', [
+    {
+      fromMemberId: guest,
+      toMemberId: 'owner',
+      amountCents: 2000,
+      date: '2026-12-05',
+      allocations: [
+        {
+          expenseId: bill.id,
+          amountCents: 2000,
+          expectedVersion: bill.version,
+          expectedRemaining: 5000,
+        },
+      ],
+    },
+  ]);
+  const result = (await anonymous('/api/statement/view', { token: link })).json();
+  const row = result.pay.find((r) => r.details.some((e) => e.title === '晚饭'));
+  assert.equal(row.amountCents, 3000);
+  assert.deepEqual(row.details, [
+    {
+      title: '晚饭',
+      date: '2026-12-01',
+      shareCents: 5000,
+      paidCents: 2000,
+      remainingCents: 3000,
+      refundDue: false,
+    },
+  ]);
+  assert.ok(!JSON.stringify(result).includes('Private taxi'));
+  assert.equal(
+    (await anonymous('/api/statement/respond', { token: link, kind: 'confirm' })).statusCode,
+    403,
+  );
+  const latest = await good('GET', '/api/ledgers/' + ledger, undefined, owner);
+  await command(owner, ledger, 'recordRefund', [
+    {
+      expenseId: bill.id,
+      expectedVersion: latest.expenses.find((e) => e.id === bill.id).version,
+      date: '2026-12-06',
+      amountCents: 4000,
+      toMemberId: 'owner',
+      benefits: { [guest]: 4000 },
+      note: 'refund',
+    },
+  ]);
+  const refunded = (await anonymous('/api/statement/view', { token: link })).json();
+  const returned = refunded.receive.find((r) => r.details.some((e) => e.title === '晚饭'));
+  assert.equal(returned.amountCents, 1000);
+  assert.deepEqual(returned.details, [
+    {
+      title: '晚饭',
+      date: '2026-12-01',
+      shareCents: 1000,
+      paidCents: 2000,
+      remainingCents: 1000,
+      refundDue: true,
+    },
+  ]);
+  const plain = await setup();
+  const plainView = (
+    await anonymous('/api/statement/view', { token: plain.link, includeDetails: true })
+  ).json();
+  assert.ok(plainView.pay.every((r) => !Object.hasOwn(r, 'details')));
 });

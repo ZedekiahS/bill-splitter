@@ -1,3 +1,4 @@
+import { splitTermsMarkup } from './adjustment-entry.mjs';
 import { createDialogLifecycle } from './dialog-lifecycle.mjs';
 import { openLedgerCreation } from './ledger-creation.mjs';
 import { openRefundEditor } from './refund-entry.mjs';
@@ -1493,6 +1494,7 @@ function expenseExtras(expense) {
     attachments = receiptMarkup(expense.receipts);
   return (
     (expense.fx ? fxDetailsMarkup(expense, state.snapshot.ledger.currency) : '') +
+    splitTermsMarkup(expense, { money, memberName, escape }) +
     `<p class="form-hint">${t('分类')} · ${t(categories[expense.category || 'uncategorized'])}</p>${expense.sourceDate ? `<p class="form-hint">${t('周期账单 · {date}', { date: escape(expense.sourceDate) })}</p>` : ''}${items.length ? `<section class="detail-items"><h3>${t(expense.fxPosting || expense.refunds?.length ? '原消费明细' : '消费明细')}</h3>${items.map((item) => `<div class="detail-item"><strong>${escape(item.title)}</strong><strong>${money(item.amountCents)}</strong><small>${t(categories[item.category ?? expense.category ?? 'uncategorized'])} · ${item.memberIds.map((id) => escape(memberName(id))).join('、')}</small></div>`).join('')}</section>` : ''}${expense.note ? `<section class="detail-note"><h3>${t('备注')}</h3><p>${escape(expense.note)}</p></section>` : ''}${attachments ? `<section class="receipt-gallery"><h3>${t('收据')}</h3>${attachments}</section>` : ''}`
   );
 }

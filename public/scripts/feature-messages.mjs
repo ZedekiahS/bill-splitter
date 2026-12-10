@@ -1,4 +1,33 @@
 export default {
+  '小票条目与调整使用原币，保存时统一折算。':
+    'Use the receipt currency for items and adjustments. They will be converted together when saved.',
+  按份数: 'By shares',
+  '填写本笔各自的份数，例如 2、2、1。': 'Enter shares for this expense, e.g. 2, 2, 1.',
+  '请为每位参与人填写正整数份数。': 'Enter a positive whole number of shares for each person.',
+  '份数与分摊金额不一致。': 'The share counts do not match the amounts.',
+  整单优惠与附加费: 'Bill discounts and charges',
+  整单优惠: 'Bill discount',
+  配送费: 'Delivery',
+  服务费: 'Service charge',
+  税费: 'Tax',
+  小费: 'Tip',
+  其他附加费: 'Other charge',
+  分配方式: 'Allocation',
+  按菜品金额: 'By item subtotal',
+  参与人均摊: 'Equally among diners',
+  '小票最终实付（含已付小费）': 'Final receipt total, including paid tip',
+  '小票上的小费尚未确认，请核对实际支付的总额。':
+    'The tip was not confirmed on the receipt. Check the final amount you paid.',
+  '条目与优惠、附加费的合计须等于小票最终实付，请核对。':
+    'Items, discounts and charges must add up to the final paid total.',
+  '请按小票币种填写原币金额与汇率。': 'Enter the original total and rate in the receipt currency.',
+  '部分条目折算不足一分，请先合并条目。':
+    'Some converted items round below one cent. Combine those items first.',
+  '整单调整无效。': 'Invalid bill adjustment.',
+  '整单调整需要消费条目。': 'Add expense items before applying bill adjustments.',
+  '优惠超过成员的消费金额，请核对分配方式。':
+    'The discount exceeds someone’s item subtotal. Check the allocation.',
+  份数: 'Shares',
   登记实际扣款: 'Record posted charge',
   原折算金额: 'Originally converted amount',
   '实际扣款与原折算金额相差至少 20%。我已核对银行账单，确认扣款为 {amount}。':
