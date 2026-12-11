@@ -36,10 +36,9 @@ import {
   remainingFor,
   consumptionShares,
 } from '../public/scripts/ledger-core.mjs';
+import { appSource } from './app-source.mjs';
 
-const source = (await readFile(new URL('../public/scripts/app.mjs', import.meta.url), 'utf8'))
-  .replace(/^import\b[^;]*;\r?\n/gm, '')
-  .replace(/start\(\);\s*$/, '');
+const source = appSource.replace(/start\(\);\s*$/, '');
 function fixture(status) {
   const handlers = {},
     nodes = new Map(),
