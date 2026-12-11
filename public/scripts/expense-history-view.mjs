@@ -1,3 +1,4 @@
+import { splitTermsMarkup } from './adjustment-entry.mjs';
 import { categories } from './expense-analytics.mjs';
 import { t, getLanguage } from './i18n.mjs';
 import { formatMoney, consumptionShares } from './ledger-core.mjs';
@@ -28,7 +29,7 @@ export function historyMarkup(snapshot, expenseId) {
       .map(([id, cents]) => `${escape(name(id))} ${money(cents)}`)
       .join(
         '<br>',
-      )}</dd>${record.items?.length ? `<dt>${t('消费明细')}</dt><dd>${record.items.map((item) => `${escape(item.title)} · ${t(categories[item.category ?? record.category ?? 'uncategorized'])} · ${money(item.amountCents)} · ${item.memberIds.map((id) => escape(name(id))).join('、')}`).join('<br>')}</dd>` : ''}<dt>${t('分类')}</dt><dd>${t(categories[record.category || 'uncategorized'])}</dd><dt>${t('备注')}</dt><dd class="history-note">${escape(record.note) || '—'}</dd></dl>${fxDetailsMarkup(record, snapshot.ledger.currency)}${receiptMarkup(record.receipts)}</section>`;
+      )}</dd>${record.items?.length ? `<dt>${t('消费明细')}</dt><dd>${record.items.map((item) => `${escape(item.title)} · ${t(categories[item.category ?? record.category ?? 'uncategorized'])} · ${money(item.amountCents)} · ${item.memberIds.map((id) => escape(name(id))).join('、')}`).join('<br>')}</dd>` : ''}<dt>${t('分类')}</dt><dd>${t(categories[record.category || 'uncategorized'])}</dd><dt>${t('备注')}</dt><dd class="history-note">${escape(record.note) || '—'}</dd></dl>${splitTermsMarkup(record, { money, memberName: name, escape })}${fxDetailsMarkup(record, snapshot.ledger.currency)}${receiptMarkup(record.receipts)}</section>`;
   const events = snapshot.expenses
     .filter((expense) => !expenseId || expense.id === expenseId)
     .flatMap((expense) =>

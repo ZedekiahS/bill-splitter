@@ -25,6 +25,8 @@ export function expenseVersion(expense) {
     receipts,
     status,
     repaid,
+    ...(expense.shareUnits ? { shareUnits: expense.shareUnits } : {}),
+    ...(expense.adjustments ? { adjustments: expense.adjustments } : {}),
     ...(expense.fx ? { fx: expense.fx } : {}),
     ...(expense.fxPosting ? { fxPosting: expense.fxPosting } : {}),
     ...(expense.refunds ? { refunds: expense.refunds } : {}),

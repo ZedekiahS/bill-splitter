@@ -192,6 +192,11 @@ See [budget reload consistency and feedback](docs/review/budget-reload-context-2
   ledgers clears previous filters so the relevant entries remain visible.
 - Chinese/English interface and settlement statements, with a remembered language
   choice shared by the app and sign-in page. Entered ledger data stays unchanged.
+- Enter whole-number shares for a single expense (e.g. 2, 2, 1 tickets).
+  Itemized receipts support whole-bill discounts, delivery, service charges, tax and tips,
+  shared equally among item participants or in proportion to their item subtotals.
+  Receipt recognition keeps the item list and reconciles it against the final amount
+  paid. An open tip line or suggested percentage needs confirmation of the actual total.
 - Equal, percentage, exact-amount, or itemized splits with a preview before saving; the payer can also
   participate. Each expense supports up to **50 people sharing the cost**. This
   limit does not restrict the number of members in a ledger.
@@ -219,6 +224,9 @@ See [budget reload consistency and feedback](docs/review/budget-reload-context-2
 - Partial repayments confirmed by the recipient or ledger owner. Reversals leave
   a journal entry and restore the outstanding amount. Expenses with effective
   repayments cannot be reversed until those repayments are reversed.
+- Newly issued personal statement links can optionally include the dates, titles,
+  net payments and outstanding amounts of that person's unsettled expenses.
+  Detail sharing and reply permission are independent and both default to off.
 - A settlement statement that can be copied or downloaded as text. The app does
   not send it, transfer money, or treat the statement as a payment receipt.
 - Incomplete expenses, corrections and templates recover from device-local drafts,

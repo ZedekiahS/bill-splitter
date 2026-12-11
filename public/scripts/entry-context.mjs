@@ -9,7 +9,7 @@ export function continuationOptions(
     continuation: {
       payerMemberId: payload.payerMemberId,
       date: payload.date,
-      splitType,
+      splitType: splitType === 'units' ? 'equal' : splitType,
       ...(splitType === 'percent'
         ? {
             percentages: Object.fromEntries(ids.map((id) => [id, percentages[id] ?? '0'])),

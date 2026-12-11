@@ -1,3 +1,4 @@
+import { adjustmentKinds } from './bill-adjustments.mjs';
 // One-sentence entry ("昨晚火锅 368 我付的 四个人平分") and receipt recognition
 // both end in the same place: a draft that pre-fills the normal expense form,
 // which the person checks and saves. Nothing here saves a bill.
@@ -163,7 +164,7 @@ export function parseSentence(input, { today, memberNames = [] } = {}) {
 // Maps a parsed result onto ledger members. For a headcount that does not
 // cover everyone, the payer, the current person and named members are chosen,
 // and the person finishes the selection in the form.
-export function toDraft(parsed, snapshot, uid) {
+export function toDraft(parsed, snapshot, uid, { receipt = false } = {}) {
   const members = snapshot.members.filter((m) => m.status !== 'inactive' && !m.departedAt),
     me = members.find((m) => m.uid === uid),
     byName = (name) => {
@@ -188,7 +189,7 @@ export function toDraft(parsed, snapshot, uid) {
       participants = participants.slice(0, parsed.headcount);
     if (!parsed.headcount && !named.length) participants = members.map((m) => m.id);
   }
-  const amountCents = cents(parsed.amount);
+  const amountCents = receipt && parsed.tipUnconfirmed ? 0 : cents(parsed.amount);
   const items = (parsed.items || [])
     .map((item) => ({
       title: String(item.title || '')
@@ -204,19 +205,44 @@ export function toDraft(parsed, snapshot, uid) {
     title: String(parsed.title || parsed.merchant || '')
       .trim()
       .slice(0, 100),
-    amountCents: amountCents || itemsTotal || 0,
+    amountCents: receipt ? amountCents : amountCents || itemsTotal || 0,
     currency: String(parsed.currency || '')
       .trim()
       .toUpperCase(),
     date: /^\d{4}-\d{2}-\d{2}$/.test(parsed.date || '') ? parsed.date : '',
     payerMemberId: payer?.id || '',
     participantIds: participants,
-    // Items are kept only when they add up to the total, so the form opens balanced.
-    items: items.length > 1 && (!amountCents || itemsTotal === amountCents) ? items : [],
+    items:
+      receipt || (items.length > 1 && (!amountCents || itemsTotal === amountCents)) ? items : [],
+    ...(receipt
+      ? {
+          receipt: true,
+          adjustments: receiptAdjustments(parsed),
+          tipUnconfirmed: parsed.tipUnconfirmed === true,
+        }
+      : {}),
     category: Object.hasOwn(categories, parsed.category) ? parsed.category : 'uncategorized',
     headcount: parsed.headcount || 0,
     merchant: parsed.merchant ? String(parsed.merchant).slice(0, 100) : '',
   };
+}
+function receiptAdjustments(parsed) {
+  const amounts = new Map();
+  for (const row of parsed.adjustments || []) {
+    if (
+      !row ||
+      !Object.hasOwn(adjustmentKinds, row.kind) ||
+      (row.kind === 'tip' && parsed.tipUnconfirmed)
+    )
+      continue;
+    const amount = cents(row.amount);
+    if (amount) amounts.set(row.kind, (amounts.get(row.kind) || 0) + amount);
+  }
+  return [...amounts].map(([kind, amountCents]) => ({
+    kind,
+    amountCents,
+    mode: kind === 'delivery' ? 'equal' : 'proportional',
+  }));
 }
 function cents(value) {
   const match = /^\s*(\d{1,9})(?:\.(\d{1,2}))?\s*$/.exec(String(value ?? '').replace(/,/g, ''));

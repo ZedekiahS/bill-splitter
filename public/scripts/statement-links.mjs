@@ -13,6 +13,7 @@ export function mountStatementLinks(anchor, ledgerId, members, selectedId) {
     <p class="form-hint">${t('无需登录即可查看此人的待付、待收及往来成员姓名。链接 7 天内有效，可随时撤销。')}</p>
     <p role="status"></p>
     <input class="form-input" type="url" aria-label="${t('个人结算链接')}" readonly hidden>
+    <label class="checkbox-field"><input type="checkbox" name="includeDetails">${t('附上本人明细（账单名称、日期与金额）')}</label>
     <label class="checkbox-field"><input type="checkbox" name="allowReplies">${t('允许持有人确认账目和申报已转账')}</label>
     <div class="form-actions">
       <button type="button" class="button secondary" data-command="retry" hidden>${t('重新获取链接状态')}</button>
@@ -23,6 +24,7 @@ export function mountStatementLinks(anchor, ledgerId, members, selectedId) {
   anchor.after(panel);
   const memberSelect = panel.querySelector('select'),
     address = panel.querySelector('input[type=url]'),
+    includeDetails = panel.querySelector('[name=includeDetails]'),
     allowReplies = panel.querySelector('[name=allowReplies]'),
     status = panel.querySelector('[role=status]');
   for (const member of members) memberSelect.add(new Option(member.name, member.id));
@@ -32,14 +34,14 @@ export function mountStatementLinks(anchor, ledgerId, members, selectedId) {
     link = null;
   async function request(action) {
     memberSelect.disabled = true;
-    allowReplies.disabled = true;
+    includeDetails.disabled = allowReplies.disabled = true;
     panel.querySelectorAll('button').forEach((control) => (control.disabled = true));
     const route = `/api/ledgers/${encodeURIComponent(ledgerId)}/statement-links/${encodeURIComponent(memberSelect.value)}`;
     try {
       if (action === 'create') {
         const created = await apiRequest(route, {
           method: 'POST',
-          body: { canReply: allowReplies.checked },
+          body: { canReply: allowReplies.checked, includeDetails: includeDetails.checked },
         });
         const url = publicUrl('statement.html');
         url.hash = created.token;
@@ -51,6 +53,7 @@ export function mountStatementLinks(anchor, ledgerId, members, selectedId) {
           await apiRequest(route + '/revoke', { method: 'POST', body: { linkId: link.id } });
         ({ link } = await apiRequest(route));
       }
+      includeDetails.checked = Boolean(link?.includeDetails);
       allowReplies.checked = Boolean(link?.canReply);
       loaded = true;
       status.textContent = link
@@ -68,7 +71,7 @@ export function mountStatementLinks(anchor, ledgerId, members, selectedId) {
       button('create').hidden = !loaded || Boolean(link);
       button('retry').hidden = loaded;
       panel.querySelectorAll('button').forEach((control) => (control.disabled = false));
-      allowReplies.disabled = !loaded || Boolean(link);
+      includeDetails.disabled = allowReplies.disabled = !loaded || Boolean(link);
       memberSelect.disabled = false;
     }
   }

@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS bs_closed_statements (
   statements jsonb NOT NULL, PRIMARY KEY(user_id,ledger_id)
 );
 ALTER TABLE bs_statement_links ADD COLUMN IF NOT EXISTS can_reply boolean NOT NULL DEFAULT false;
+ALTER TABLE bs_statement_links ADD COLUMN IF NOT EXISTS include_details boolean NOT NULL DEFAULT false;
 
 -- One-time links sent by email (verification, password reset). Only hashes are stored.
 CREATE TABLE IF NOT EXISTS bs_email_tokens (

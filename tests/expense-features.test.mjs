@@ -1,3 +1,4 @@
+import { expensePieces, splitShares } from '../public/scripts/ledger-core.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readReceiptFile, receiptBlob } from '../public/scripts/receipt-files.mjs';
@@ -345,4 +346,54 @@ test('scheduled-date checks validate exact occurrences beyond the pending draft 
   const weekly = recurring({ frequency: 'weekly', startDate: '2026-03-01' });
   assert.equal(isScheduledDate(weekly, '2026-03-15'), true);
   assert.equal(isScheduledDate(weekly, '2026-03-16'), false);
+});
+
+test('whole-bill adjustments allocate the actual charge, including discounts, fees and paid tips', () => {
+  const items = [item(4000, ['a']), item(6000, ['b'])],
+    adjustments = [
+      { kind: 'discount', amountCents: 2000, mode: 'proportional' },
+      { kind: 'delivery', amountCents: 600, mode: 'equal' },
+    ];
+  const result = itemizedShares(items, adjustments);
+  assert.deepEqual(result.shares, { a: 3500, b: 5100 });
+  assert.equal(result.amountCents, 8600);
+  assert.deepEqual(
+    expensePieces({ ...result, adjustments }).map((p) => p.amountCents),
+    [3500, 5100],
+  );
+  const tipped = itemizedShares(items, [
+    { kind: 'tax', amountCents: 800, mode: 'proportional' },
+    { kind: 'tip', amountCents: 2000, mode: 'proportional' },
+  ]);
+  assert.equal(tipped.amountCents, 12800);
+  assert.deepEqual(tipped.shares, { a: 5120, b: 7680 });
+  assert.throws(
+    () =>
+      itemizedShares(
+        [item(1, ['a']), item(99, ['b'])],
+        [{ kind: 'discount', amountCents: 20, mode: 'equal' }],
+      ),
+    /超过/,
+  );
+  assert.throws(() => itemizedShares(items, [adjustments[0], adjustments[0]]), /无效/);
+  const refunded = expensePieces({
+    ...result,
+    adjustments,
+    refunds: [
+      { status: 'active', allocations: [{ itemIndex: 1, memberId: 'b', amountCents: 1000 }] },
+    ],
+  });
+  assert.equal(refunded[1].shares.b, 4100);
+  const tiny = itemizedShares(
+    [item(1, ['a', 'b'])],
+    [{ kind: 'delivery', amountCents: 2, mode: 'equal' }],
+  );
+  assert.deepEqual(tiny.shares, { a: 2, b: 1 });
+});
+test('whole-number shares allocate every cent in saved participant order', () => {
+  const opts = { type: 'units', units: { a: 2, b: 2, c: 1 } };
+  assert.deepEqual(splitShares(35000, ['a', 'b', 'c'], opts), { a: 14000, b: 14000, c: 7000 });
+  assert.deepEqual(splitShares(1, ['b', 'a', 'c'], opts), { b: 1, a: 0, c: 0 });
+  for (const value of [0, -2, 1.5, '', '1e2', Number.MAX_SAFE_INTEGER + 1])
+    assert.throws(() => splitShares(10, ['a'], { type: 'units', units: { a: value } }), /正整数/);
 });
