@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
+import { appSource } from './app-source.mjs';
 import { createDialogLifecycle } from '../public/scripts/dialog-lifecycle.mjs';
 import {
   netOffersMarkup,
@@ -56,11 +56,11 @@ function journal(plan) {
     })),
   )[0];
 }
-const app = await readFile(new URL('../public/scripts/app.mjs', import.meta.url), 'utf8');
-const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
+const section = (start, end) =>
+  appSource.slice(appSource.indexOf(start), appSource.indexOf(end, appSource.indexOf(start)));
 const controllers = [
   section('async function loadData(', 'function syncBlocked('),
-  section('function openDialog(', 'function newLedger('),
+  section('function openDialog(', 'function confirmAction('),
   section('async function selectLedger(', "$('#ledger-picker').addEventListener"),
 ].join('\n');
 function fixture(t, s, uid, send) {

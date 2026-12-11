@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { JSDOM } from 'jsdom';
 import {
@@ -12,12 +11,9 @@ import { paymentSubmission, pendingBatchPayments } from '../public/scripts/payme
 import { formatMoney, parseMoney } from '../public/scripts/ledger-core.mjs';
 import { t, registerMessages } from '../public/scripts/i18n.mjs';
 import messages from '../public/scripts/app-messages.mjs';
+import { functionSource } from './app-source.mjs';
 registerMessages(messages);
-const source = await readFile(new URL('../public/scripts/app.mjs', import.meta.url), 'utf8');
-const code = source.slice(
-  source.indexOf('function batchPaymentDialog('),
-  source.indexOf('function confirmAction('),
-);
+const code = functionSource('batchPaymentDialog');
 export function batchPaymentUI(store, snapshot) {
   const dom = new JSDOM('<main></main>', { url: 'http://localhost' }),
     document = dom.window.document,
@@ -77,13 +73,7 @@ export function batchPaymentUI(store, snapshot) {
     finishSave: async (msg) => saved.push(msg),
   });
   vm.runInContext(code, context);
-  vm.runInContext(
-    source.slice(
-      source.indexOf('function settlementsView('),
-      source.indexOf('function membersView('),
-    ),
-    context,
-  );
+  vm.runInContext(functionSource('settlementsView'), context);
   return {
     dom,
     errors,

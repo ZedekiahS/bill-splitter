@@ -269,6 +269,13 @@ through the new server, and existing data has not been converted automatically.
 ## Project layout
 
 - `public/app.html`, `public/scripts/app.mjs`, `public/styles/app.css`: new UI.
+- `public/scripts/app.mjs` is the entry point (startup, click routing, window
+  listeners). `app-state.mjs` holds shared state and helpers, `app-shell.mjs`
+  loading, sync, the page router and dialog/form helpers; each page lives in
+  `overview-page.mjs`, `expenses-page.mjs`, `settlements-page.mjs`,
+  `members-page.mjs`, `personal-page.mjs`, `invitation-page.mjs`, with
+  `expense-dialogs.mjs`, `ledger-settings.mjs` and `account-page.mjs` for the
+  dialogs. Tests that run this code in a vm join them via `tests/app-source.mjs`.
 - `public/scripts/ledger-core.mjs`: money, shares, balances, and settlement text.
 - `public/scripts/ledger-domain.mjs`: shared server/local business rules.
 - `public/scripts/api-store.mjs`, `login.mjs`: same-origin API and session login.
