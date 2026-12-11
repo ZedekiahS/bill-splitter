@@ -35,9 +35,8 @@ import { createAutoSync } from '../public/scripts/auto-sync.mjs';
 import { nextBudget } from '../public/scripts/personal-budget.mjs';
 import { t, registerMessages, translateError } from '../public/scripts/i18n.mjs';
 import analyticsMessages from '../public/scripts/analytics-messages.mjs';
-const source = (await readFile(new URL('../public/scripts/app.mjs', import.meta.url), 'utf8'))
-  .replace(/^import\b[^;]*;\r?\n/gm, '')
-  .replace(/start\(\);\s*$/, '');
+import { appSource } from './app-source.mjs';
+const source = appSource.replace(/start\(\);\s*$/, '');
 const html = await readFile(new URL('../public/app.html', import.meta.url), 'utf8');
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const deferred = () => {

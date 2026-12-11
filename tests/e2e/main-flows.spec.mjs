@@ -438,6 +438,9 @@ for (const family of [false, true])
         expect(saved.amountCents).toBe(46900);
         expect(saved.fx.originalAmountCents).toBe(6700);
         expect(saved.adjustments.find((row) => row.kind === 'tip').amountCents).toBe(8400);
+        await page.goto('/app.html#expenses');
+        await page.locator('.expense-row').filter({ hasText: saved.title }).click();
+        await expect(page.locator('dialog[open]')).toContainText('小费 · ¥84.00 · 按菜品金额');
       } finally {
         await context.close();
       }
@@ -472,4 +475,9 @@ test('members split a bill by whole-number shares', async ({ page }) => {
     [2, 14000],
     [1, 7000],
   ]);
+  await page.goto('/app.html#expenses');
+  await page.locator('.expense-row').filter({ hasText: saved.title }).click();
+  await expect(page.locator('dialog[open] .form-hint').filter({ hasText: '份数' })).toHaveText(
+    /份数 · .+ × 2、.+ × 2、.+ × 1/,
+  );
 });

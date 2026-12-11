@@ -7,23 +7,10 @@ import { IDBFactory } from 'fake-indexeddb';
 import { createStateStore } from '../public/scripts/ledger-domain.mjs';
 import { createDraftStore } from '../public/scripts/expense-drafts.mjs';
 import { setLanguage } from '../public/scripts/i18n.mjs';
+import { appSource, imports } from './app-source.mjs';
 
-const appURL = new URL('../public/scripts/app.mjs', import.meta.url),
-  raw = await readFile(appURL, 'utf8'),
-  html = await readFile(new URL('../public/app.html', import.meta.url), 'utf8');
-const imports = {};
-for (const [, binding, path] of raw.matchAll(/^import\s+([^;]+?)\s+from\s+['"](.+?)['"];$/gm)) {
-  const mod = await import(new URL(path, appURL));
-  if (binding.startsWith('{'))
-    for (const name of binding
-      .slice(1, -1)
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean))
-      imports[name] = mod[name];
-  else imports[binding] = mod.default;
-}
-const source = raw.replace(/^import\b[^;]*;\r?\n/gm, '').replace(/start\(\);\s*$/, '');
+const html = await readFile(new URL('../public/app.html', import.meta.url), 'utf8');
+const source = appSource.replace(/start\(\);\s*$/, '');
 const keys = ['document', 'window', 'FormData', 'Event', 'CustomEvent', 'localStorage'],
   originals = Object.fromEntries(keys.map((k) => [k, globalThis[k]]));
 let dom;

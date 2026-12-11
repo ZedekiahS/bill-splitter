@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { settlementText } from '../public/scripts/ledger-core.mjs';
 import { loginMessages, authErrorSource } from '../public/scripts/login-messages.mjs';
 import featureMessages from '../public/scripts/feature-messages.mjs';
+import { appModules } from './app-source.mjs';
 
 const saved = new Map([['bill-splitter-ledger-demo-v1', 'unchanged ledger data']]);
 Object.defineProperty(globalThis, 'localStorage', {
@@ -143,7 +144,7 @@ test('all shared-ledger source messages and login labels have English translatio
       'expense-discussion.mjs',
       'csv-import-view.mjs',
       'family-view.mjs',
-      'app.mjs',
+      ...appModules,
       'participant-tools.mjs',
       'participant-groups.mjs',
       'expense-entry.mjs',
