@@ -119,7 +119,7 @@ export function netOffersMarkup(groups, snapshot, store, { memberName, money, es
   for (const { command, subject } of pendingNetSettlements(store, ledger.id))
     rows.push(button(command, subject, '核实上次操作', escape));
   return rows.length
-    ? `<section class="panel"><h2>${t('双向净额结算')}</h2>${rows.join('')}</section>`
+    ? `<section class="panel net-offers"><h2>${t('双向净额结算')}</h2>${rows.join('')}</section>`
     : '';
 }
 

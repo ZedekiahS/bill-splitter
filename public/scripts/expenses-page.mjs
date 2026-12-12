@@ -106,7 +106,7 @@ function expenseFilterSummary() {
 }
 function expenseFilterFields() {
   const f = state.expenseFilters,
-    expanded = state.filtersExpanded ?? !globalThis.matchMedia?.('(max-width:700px)').matches,
+    expanded = state.filtersExpanded,
     summary = expenseFilterSummary();
   return `<div class="expense-filter-toolbar"><label class="form-field"><span class="field-label">${t('状态')}</span><select class="form-select" data-expense-filter="status">${[
     ['all', t('全部')],

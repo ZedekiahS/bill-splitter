@@ -419,6 +419,12 @@ for (const family of [false, true])
           .setInputFiles({ name: 'dinner.png', mimeType: 'image/png', buffer: QR_PNG });
         await page.click('#smart-entry-form [type=submit]');
         const form = page.locator('#expense-form');
+        const review = form.locator('.receipt-review');
+        await expect(review.locator('strong')).toHaveText('USD 65.00');
+        await expect(form.locator('.entry-fx')).toContainText('小票条目和小费用 USD 填写');
+        await review.locator('.receipt-preview').click();
+        await expect(page.locator('#receipt-viewer[open] img')).toBeVisible();
+        await page.locator('#receipt-viewer [data-viewer-close]').click();
         await expect(form.locator('[data-item-amount]')).toHaveValue('50.00');
         await expect(form.locator('[data-adjustment=tax]')).toHaveValue('5.00');
         await expect(form.locator('[data-adjustment=tip]')).toHaveValue('10.00');

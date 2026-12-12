@@ -23,6 +23,8 @@ export function swAssets() {
     '/index.html',
     '/styles/app.css',
     '/favicon.svg',
+    '/icons/shared-table.svg',
+    '/icons/split-bill.svg',
     '/manifest.webmanifest',
     '/icons/icon-192.png',
     '/icons/icon-512.png',

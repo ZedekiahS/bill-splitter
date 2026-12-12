@@ -1,4 +1,6 @@
 export default {
+  小票识别结果: 'Receipt scan',
+  待核对: 'Check total',
   移交账本管理员: 'Transfer ledger ownership',
   退出账本: 'Leave ledger',
   已退出: 'Left the ledger',

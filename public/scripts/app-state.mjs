@@ -33,7 +33,7 @@ export const state = {
   search: '',
   expenseFilters: { memberId: '', memberRole: 'any', from: '', to: '', status: 'all' },
   filterError: '',
-  filtersExpanded: null,
+  filtersExpanded: false,
   expenseTab: 'records',
   showArchived: false,
   starting: true,
@@ -51,6 +51,9 @@ export const views = [
   { id: 'personal', name: '我的消费', icon: 'chart' },
 ];
 const paths = {
+  receive: 'M18 6 6 18M6 7v11h11',
+  send: 'M6 18 18 6M7 6h11v11',
+  scan: 'M4 9V5h4m8 0h4v4m0 6v4h-4m-8 0H4v-4M3 12h18',
   chart: 'M4 3v18h17M8 16v-5m5 5V6m5 10v-8',
   home: 'M3 10 12 3l9 7M5 9v12h5v-7h4v7h5V9',
   receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6M9 12h6',
@@ -111,7 +114,7 @@ export function heading(title, subtitle, actions = '') {
 export const newExpenseButton = () =>
   archived()
     ? ''
-    : `<button class="button secondary" data-action="smart-entry">${t('智能记账')}</button><button class="button primary" data-action="new-expense">${icon('plus')}${t('记一笔')}</button>`;
+    : `<button class="button secondary" data-action="smart-entry">${icon('scan')}${t('智能记账')}</button><button class="button primary" data-action="new-expense">${icon('plus')}${t('记一笔')}</button>`;
 const createdTime = (value) => (value?.toMillis ? value.toMillis() : Date.parse(value) || 0);
 const newestFirst = (a, b) =>
   String(b.date).localeCompare(String(a.date)) ||

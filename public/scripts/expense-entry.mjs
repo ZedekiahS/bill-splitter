@@ -286,6 +286,15 @@ export function openExpenseEditor(context, options = {}) {
     `<div id="item-fields" hidden><p class="form-hint">${t('每项单独选择参与人，条目金额自动汇总。')}</p><div id="item-list" class="item-list"></div><button type="button" class="button secondary" id="add-item">${t('添加条目')}</button></div>
     <details class="entry-extras" ${initial.note || editing ? 'open' : ''}><summary>${templateMode ? t('备注') : t('备注与收据')}</summary><label class="form-field"><span class="field-label">${t('备注（选填）')}</span><textarea name="note" class="form-input" maxlength="1000" rows="3"></textarea></label>${templateMode ? '' : `<div class="receipt-dropzone" id="receipt-dropzone" tabindex="0" role="group" aria-label="${t('添加截图或收据')}"><label class="form-field"><span class="field-label">${t('添加截图或收据')}</span><input id="receipt-files" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple></label><p class="form-hint">${t('也可以拖入文件，或粘贴截图。')}</p><p class="form-hint">${t('最多 3 份。图片最大 10 MB，超过 2 MB 自动压缩；PDF 最大 2 MB。')}</p></div><div id="receipt-list" class="receipt-list"></div><p id="receipt-status" class="form-hint" role="status"></p>${editing ? `<p class="form-hint">${t('移除的附件仍保留在操作历史中。')}</p>` : ''}`}</details>`,
   );
+  if (initial.receiptCurrency) {
+    const review = document.createElement('section');
+    review.className = 'receipt-review';
+    const total = initial.receiptTotalCents ? amountText(initial.receiptTotalCents) : t('待核对');
+    review.innerHTML = `<h3>${t('小票识别结果')}<strong>${escape(initial.receiptCurrency)} ${escape(total)}</strong></h3>`;
+    // Keep a single list so preview, removal and draft recovery share the same attachments.
+    review.append($('#receipt-list'), $('#receipt-status'));
+    fields.prepend(review);
+  }
   if (editing)
     fields.insertAdjacentHTML(
       'beforeend',
@@ -1318,8 +1327,6 @@ export function openExpenseEditor(context, options = {}) {
     form.elements.fxOriginal.addEventListener('input', () => {
       form.elements.receiptPaid.value = form.elements.fxOriginal.value;
     });
-    form.querySelector('[data-fx-fields] .form-hint:last-child').textContent =
-      t('小票条目与调整使用原币，保存时统一折算。');
   }
   updateMode();
   if (assignmentMember && form.querySelector('.entry-member-add'))
