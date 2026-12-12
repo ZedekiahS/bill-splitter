@@ -168,6 +168,18 @@ export default {
   '例如：昨晚火锅 368 我付的 四个人平分':
     'For example: hotpot last night 368, I paid, split four ways',
   或者拍一张小票: 'Or take a photo of the receipt',
+  '小票由服务器上的 Windows OCR 在本机识别，保存后作为收据附在账单上。':
+    'The server reads the photo locally with Windows OCR and attaches it when you save.',
+  '小票币种（票面未注明时使用）': 'Receipt currency (when not printed)',
+  '请选择有效的小票币种。': 'Select a valid receipt currency.',
+  '未能读出小票金额，请裁正并拍清金额区域。':
+    'Could not read the amount. Crop and straighten the photo and make sure the amounts are clear.',
+  '图片无法解码或尺寸过大，请裁剪后重试。':
+    'The image could not be decoded or is too large. Crop it and try again.',
+  '本机 OCR 不可用，请确认 Windows 已安装英文 OCR。':
+    'Local OCR is unavailable. Check that Windows English OCR is installed.',
+  '本机 OCR 未返回识别结果。': 'Local OCR returned no result.',
+  '本机正在识别其他小票，请稍后重试。': 'Local OCR is busy. Please try again shortly.',
   '小票图片会发送给 AI 服务识别，识别后也会作为收据附在账单上。':
     'The photo is sent to an AI service to read it, and is attached to the bill as its receipt.',
   '识别结果会先填进记账表单，请核对金额、付款人和分摊成员后再保存。':

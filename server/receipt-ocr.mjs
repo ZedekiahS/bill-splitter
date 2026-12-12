@@ -1,0 +1,201 @@
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { HttpError } from './auth.mjs';
+
+const worker = fileURLToPath(new URL('./windows-ocr.ps1', import.meta.url));
+let running = 0;
+
+// Windows OCR can return the labels and right-aligned prices as separate columns.
+export function receiptLines(words) {
+  const rows = [];
+  for (const w of [...words].sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2))) {
+    const center = w.y + w.h / 2;
+    let row = rows.at(-1);
+    if (!row || center - row.center > Math.min(row.height, w.h) * 0.55) {
+      row = { center, height: w.h, words: [] };
+      rows.push(row);
+    }
+    row.words.push(w);
+  }
+  return rows.map((row) =>
+    row.words
+      .sort((a, b) => a.x - b.x)
+      .map((w) => w.text)
+      .join(' '),
+  );
+}
+const moneyAtEnd =
+  /(?:^|\s|[:$€£¥])([-−]?\d{1,9}(?:,\d{3})*\s*\.\s*\d{2})\s*(?:USD|CAD|AUD|SGD|HKD|CNY|EUR|GBP)?\s*$/i;
+const moneyOnly =
+  /^(?:(?:USD|CAD|AUD|SGD|HKD|CNY|EUR|GBP)\s*)?[$€£¥]?\s*[-−]?\d[\d, ]*\.\s*\d{2}(?:\s*[A-Z]{3})?$/i;
+const endValue = (line) => {
+  const match = moneyAtEnd.exec(line);
+  if (!match) return null;
+  const cents = Number(match[1].replace(/[,\s.]/g, '').replace('−', '-'));
+  return Number.isSafeInteger(cents) && cents >= 0 && cents <= 99999999999 ? cents : null;
+};
+const decimal = (cents) => (cents / 100).toFixed(2);
+const labels = [
+  ['paid', /^(?:total )?(?:amount )?(?:paid|charged)\b/i],
+  [
+    'base',
+    /^(?:pre[- ]?tip (?:amount|total)|(?:purchase|sale)(?: amount)?|amount(?: before tip)?)\b/i,
+  ],
+  ['subtotal', /^sub[\s-]*total\b/i],
+  ['total', /^(?:(?:grand|final)\s+)?total(?:\s+(?:amount|due))?\b/i],
+  [
+    'tip',
+    /^(?:(?:includes?|included)\s+(?:tip|gratuity)|(?:tip|gratuity)(?:\s+(?:amount|included))?)\b/i,
+  ],
+  ['tax', /^(?:(?:sales|food|state|local) tax|tax|gst|hst|vat)\b/i],
+];
+
+export function parseReceipt(lines, fallbackCurrency) {
+  const fields = { paid: [], total: [], base: [], subtotal: [], tax: [], tip: [] };
+  const purchases = [];
+  let tipLine = -1,
+    includedTip = false,
+    blankTip = false,
+    suggestions = false,
+    sawSuggestions = false,
+    firstSummary = Infinity;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (
+      /\b(?:suggested|recommended|optional|estimated)\s+(?:(?:tip|gratuity)s?|amount)|\b(?:tip|gratuity)\s+(?:guide|suggestions?|options?)\b/i.test(
+        line,
+      )
+    ) {
+      suggestions = sawSuggestions = true;
+      continue;
+    }
+    if (suggestions && /^(?:amount paid|total paid|final total|grand total)\b/i.test(line))
+      suggestions = false;
+    if (suggestions || /^\s*\d+(?:\.\d+)?\s*%/.test(line)) continue;
+    const field = labels.find(([, re]) => re.test(line));
+    if (!field) {
+      const m = moneyAtEnd.exec(line);
+      if (m && i < firstSummary && !moneyOnly.test(line)) {
+        const title = line
+          .slice(0, m.index)
+          .replace(/[\s:$€£¥-]+$/, '')
+          .trim();
+        const cents = endValue(line);
+        if (title && cents > 0) purchases.push({ title, amount: decimal(cents), cents });
+      }
+      continue;
+    }
+    // "TOTAL SAVINGS", "TIP POLICY" and similar captions are not money fields.
+    const [kind, label] = field;
+    const tail = line
+      .replace(label, '')
+      .trim()
+      .replace(/^[:=\s]+/, '')
+      .trim();
+    if (tail && !moneyOnly.test(tail) && !/^[_\s.$-]+$/.test(tail)) {
+      if (kind === 'tip' && !/^(?:policy|your|the|is)\b/i.test(tail)) {
+        tipLine = i;
+        blankTip = true;
+      }
+      continue;
+    }
+    const index = i;
+    let amount = endValue(line);
+    if (amount === null && moneyOnly.test(lines[i + 1]?.trim() || ''))
+      amount = endValue(lines[++i]);
+    firstSummary = Math.min(firstSummary, index);
+    if (kind === 'tip') {
+      tipLine = index;
+      includedTip ||= /includ/i.test(line);
+      if (amount === null) blankTip = true;
+    }
+    if (amount !== null) fields[kind].push({ index, amount });
+  }
+  const unique = (rows) => {
+    const values = [...new Set(rows.map((r) => r.amount))];
+    return values.length === 1 ? values[0] : null;
+  };
+  const paid = unique(fields.paid);
+  const finalRows = fields.total.filter((r) => includedTip || tipLine < 0 || r.index > tipLine);
+  const total = paid ?? unique(finalRows);
+  const base = unique(fields.base),
+    sub = unique(fields.subtotal),
+    tax = fields.tax.reduce((n, r) => n + r.amount, 0);
+  const tip = unique(fields.tip);
+  const prior = includedTip
+    ? null
+    : unique(fields.total.filter((r) => tipLine >= 0 && r.index < tipLine));
+  const beforeTip = base ?? prior ?? (sub === null ? null : sub + tax);
+  const ambiguousTip =
+    fields.tip.length > 0 &&
+    (tip === null ||
+      total === null ||
+      total < tip ||
+      (beforeTip !== null && beforeTip + tip !== total) ||
+      (fields.paid.length && paid === null) ||
+      (paid !== null && finalRows.some((row) => row.amount !== paid)));
+  const unconfirmed =
+    ambiguousTip ||
+    (blankTip && (paid === null || fields.tip.length > 0)) ||
+    (sawSuggestions && !fields.tip.length && paid === null);
+  if (total === null && beforeTip === null && !purchases.length && !unconfirmed)
+    throw new HttpError(422, '未能读出小票金额，请裁正并拍清金额区域。', 'not_recognized');
+  const adjustments = [];
+  if (!unconfirmed && tip > 0) adjustments.push({ kind: 'tip', amount: decimal(tip) });
+  const before = beforeTip ?? (total === null || unconfirmed ? null : total - (tip || 0));
+  const separateTax = tax > 0 && sub !== null && before === sub + tax;
+  if (separateTax) adjustments.push({ kind: 'tax', amount: decimal(tax) });
+  const itemBase = separateTax ? sub : before;
+  let items = [];
+  if (itemBase > 0 && (adjustments.length || unconfirmed || purchases.length)) {
+    items =
+      purchases.length &&
+      purchases.length <= 8 &&
+      purchases.reduce((n, r) => n + r.cents, 0) === itemBase
+        ? purchases.map(({ title, amount }) => ({ title, amount }))
+        : [{ title: '消费小计', amount: decimal(itemBase) }];
+  }
+  const text = lines.join(' ');
+  const isoCode = text.match(/\b(USD|CAD|CNY|EUR|GBP|AUD|HKD|SGD|CHF)\b/i)?.[1]?.toUpperCase();
+  const symbol = text.match(/([£€])\s*\d/)?.[1];
+  const currency = isoCode ?? { '£': 'GBP', '€': 'EUR' }[symbol] ?? fallbackCurrency;
+  return {
+    title: '小票消费',
+    currency,
+    amount: !unconfirmed && total > 0 ? decimal(total) : '',
+    items,
+    adjustments,
+    tipUnconfirmed: unconfirmed,
+  };
+}
+
+export async function recognizeLocalReceipt({ photo, currency }) {
+  if (running >= 2) throw new HttpError(429, '本机正在识别其他小票，请稍后重试。');
+  running++;
+  try {
+    const words = await new Promise((resolve, reject) => {
+      const job = execFile(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', worker],
+        { timeout: 20000, windowsHide: true, encoding: 'utf8', maxBuffer: 1024 * 1024 },
+        (error, stdout) => {
+          if (error) {
+            if (error.code === 21)
+              return reject(new HttpError(422, '图片无法解码或尺寸过大，请裁剪后重试。'));
+            return reject(new HttpError(503, '本机 OCR 不可用，请确认 Windows 已安装英文 OCR。'));
+          }
+          try {
+            resolve(JSON.parse(stdout));
+          } catch {
+            reject(new HttpError(502, '本机 OCR 未返回识别结果。'));
+          }
+        },
+      );
+      job.stdin.on('error', reject);
+      job.stdin.end(photo.data);
+    });
+    return parseReceipt(receiptLines(words), currency);
+  } finally {
+    running--;
+  }
+}
