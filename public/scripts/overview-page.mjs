@@ -118,11 +118,31 @@ export function overview() {
           canEnd: owner(),
         })
       : '') +
-    `<dl class="project-totals"><div><dt>${t('项目总开销')}</dt><dd>${money(checkedSum(active.map(netExpenseAmount)))}</dd></div><div><dt>${t('我的实际消费')}</dt><dd>${money(mineSpent)}</dd></div><div><dt>${t('我先付了')}</dt><dd>${money(paid)}</dd></div></dl>` +
-    `<section class="pending-tasks" id="pending-tasks" hidden></section><div class="overview-grid"><div class="main-column"><section class="balance-strip" aria-label="${t('我的待收待付')}"><div class="balance-block"><span class="balance-label">${t('待收回')}</span><strong class="balance-amount amount-in">${money(totals.receivable)}</strong><span class="balance-note">${t('等待伙伴转账')}</span></div><div class="balance-block"><span class="balance-label">${t('待支付')}</span><strong class="balance-amount">${money(totals.payable)}</strong><span class="balance-note">${t('确认转账后，由收款人记一笔')}</span></div><div class="balance-footer"><button class="text-link" data-view="settlements">${t('查看结算')} ${icon('arrow')}</button></div></section>
+    `<section class="pending-tasks" id="pending-tasks" hidden></section>
+    <div class="ledger-overview">
+      <dl class="project-totals">
+        <div><dt>${t('项目总开销')}</dt><dd>${money(checkedSum(active.map(netExpenseAmount)))}</dd></div>
+        <div><dt>${t('我的实际消费')}</dt><dd>${money(mineSpent)}</dd></div>
+        <div><dt>${t('我先付了')}</dt><dd>${money(paid)}</dd></div>
+      </dl>
+      <section class="balance-strip" aria-label="${t('我的待收待付')}">
+        <div class="balance-block">
+          <span class="balance-label">${icon('receive')}${t('待收回')}</span>
+          <strong class="balance-amount amount-in">${money(totals.receivable)}</strong>
+        </div>
+        <div class="balance-block">
+          <span class="balance-label">${icon('send')}${t('待支付')}</span>
+          <strong class="balance-amount">${money(totals.payable)}</strong>
+        </div>
+        <div class="balance-footer">
+          <button class="button secondary" data-action="share">${icon('share')}${t('预览结算单')}</button>
+          <button class="button primary" data-view="settlements">${t('查看结算')} ${icon('arrow')}</button>
+        </div>
+      </section>
+      <div class="main-column">
     <section class="panel"><div class="section-heading"><h2>${t('最近账单')}</h2><button class="text-link" data-view="expenses">${t('查看全部')} ${icon('arrow')}</button></div>${expenseRows(sortedExpenses().slice(0, 5))}</section>
     <section class="panel-quiet"><div class="section-heading"><h2>${t('最近还款')}</h2><button class="text-link" data-view="settlements">${t('全部记录')}</button></div>${effective.length ? effective.map((p) => `<div class="activity-row"><span class="activity-icon">${icon('check')}</span><div><strong>${escape(memberName(p.fromMemberId))} → ${escape(memberName(p.toMemberId))}</strong><small>${escape(dateText(p.date))} ${t('· 已确认收款')}</small></div><strong>${money(p.amountCents)}</strong></div>`).join('') : `<p class="muted">${t('第一笔收款确认后，记录会出现在这里。')}</p>`}</section></div>
-    <aside class="side-column"><section class="panel"><div class="section-heading"><h2>${t('成员净余额')}</h2><span class="count-label">${t('{count}人', { count: s.members.length })}</span></div>${memberList}<button class="button secondary full-width" data-view="members">${icon('people')}${t('管理成员与邀请')}</button></section><section class="share-panel"><span class="share-symbol">${icon('share')}</span><h2>${t('一张清单，把账说明白。')}</h2><p>${t('把待结清的金额整理好，分享给一起消费的伙伴。')}</p><button class="button secondary" data-action="share">${t('预览结算单')} ${icon('arrow')}</button></section></aside></div>`
+    <aside class="side-column"><section class="panel"><div class="section-heading"><h2>${t('成员净余额')}</h2><span class="count-label">${t('{count}人', { count: s.members.length })}</span></div>${memberList}<button class="button secondary full-width" data-view="members">${icon('people')}${t('管理成员与邀请')}</button></section></aside></div>`
   );
 }
 export async function renderPendingTasks() {

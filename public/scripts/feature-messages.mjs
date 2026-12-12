@@ -1,6 +1,4 @@
 export default {
-  '小票条目与调整使用原币，保存时统一折算。':
-    'Use the receipt currency for items and adjustments. They will be converted together when saved.',
   按份数: 'By shares',
   '填写本笔各自的份数，例如 2、2、1。': 'Enter shares for this expense, e.g. 2, 2, 1.',
   '请为每位参与人填写正整数份数。': 'Enter a positive whole number of shares for each person.',
@@ -57,6 +55,8 @@ export default {
     'If tab storage is also unavailable, check this save before refreshing or closing this tab.',
   '待核实：{title} · {amount}。重试将核实原账单。':
     'Awaiting confirmation: {title} · {amount}. Retry to check the original entry.',
+  '小票条目和小费用 {currency} 填写，汇率只换算一次。':
+    'Enter receipt items and tips in {currency}. The exchange rate is applied once.',
   外币金额与汇率: 'Foreign amount and exchange rate',
   付款币种: 'Purchase currency',
   原币金额: 'Original amount',

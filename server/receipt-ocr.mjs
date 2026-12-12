@@ -5,6 +5,45 @@ import { HttpError } from './auth.mjs';
 const worker = fileURLToPath(new URL('./windows-ocr.ps1', import.meta.url));
 let running = 0;
 
+// OCR may read the pound sign as a 2, E or euro. Never discard a leading
+// digit from the text alone. Isolate the first glyph at the word boundary.
+function printedPound(prefix) {
+  if (!prefix) return false;
+  const pixels = Buffer.from(prefix, 'base64');
+  const side = Math.sqrt(pixels.length);
+  const dark = Math.min(...pixels),
+    light = Math.max(...pixels);
+  if (light - dark < 70) return false;
+  const ink = (x, y) => pixels[y * side + x] < (dark + light) / 2;
+  const rows = Array(side).fill(0);
+  let width = 0;
+  for (let x = 0; x < side; x++) {
+    let blank = true;
+    for (let y = 0; y < side; y++) {
+      if (!ink(x, y)) continue;
+      blank = false;
+      rows[y]++;
+    }
+    if (blank && width) break;
+    if (!blank) width++;
+  }
+  const height = rows.findLastIndex(Boolean) + 1;
+  if (height < 12 || width < height * 0.42 || width > height * 0.9) return false;
+  // A pound has one crossbar and a broad foot. A 2 lacks the crossbar,
+  // and a euro has two separate bars and a curved foot.
+  const middle = rows.slice(Math.floor(height * 0.33), Math.ceil(height * 0.68));
+  const bars = middle.map((count) => (count >= width * 0.58 ? '#' : '.')).join('');
+  return (
+    /^\.+#+\.+$/.test(bars) && Math.max(...rows.slice(Math.floor(height * 0.8))) >= width * 0.8
+  );
+}
+
+function amountWord({ text, prefix }) {
+  const match = /^[2E€£](\d[\d,]*\.[0-9O]{2})$/i.exec(text);
+  if (!match || (!text.startsWith('£') && !printedPound(prefix))) return text;
+  return '£' + match[1].replace(/o/gi, '0');
+}
+
 // Windows OCR can return the labels and right-aligned prices as separate columns.
 export function receiptLines(words) {
   const rows = [];
@@ -20,7 +59,7 @@ export function receiptLines(words) {
   return rows.map((row) =>
     row.words
       .sort((a, b) => a.x - b.x)
-      .map((w) => w.text)
+      .map(amountWord)
       .join(' '),
   );
 }

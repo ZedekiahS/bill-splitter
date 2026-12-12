@@ -63,6 +63,14 @@ export function mountExpenseFx({
   ]
     .map((code) => `<option value="${escapeText(code)}">${escapeText(code)}</option>`)
     .join('');
+  const amountHint =
+    initial.receiptCurrency && initial.receiptCurrency !== ledgerCurrency && initial.items?.length
+      ? t('小票条目和小费用 {currency} 填写，汇率只换算一次。', {
+          currency: escapeText(initial.receiptCurrency),
+        })
+      : t('逐项和按金额分摊时，请用账本币种 {currency} 填写各项金额。', {
+          currency: escapeText(ledgerCurrency),
+        });
   amountField.insertAdjacentHTML(
     'afterend',
     `<details class="entry-fx"><summary>${t('外币金额与汇率')}</summary>
@@ -72,7 +80,7 @@ export function mountExpenseFx({
       <label class="form-field"><span data-fx-rate-label></span><input class="form-input" name="fxRate" inputmode="decimal"></label>
       <button type="button" class="text-link" data-fx-lookup>${t('按账单日期查询参考汇率')}</button>
       <p class="form-hint" role="status" data-fx-status></p>
-      <p class="form-hint">${t('逐项和按金额分摊时，请用账本币种 {currency} 填写各项金额。', { currency: escapeText(ledgerCurrency) })}</p>
+      <p class="form-hint">${amountHint}</p>
     </div></details>`,
   );
   const panel = form.querySelector('.entry-fx');
