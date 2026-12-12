@@ -89,3 +89,70 @@ test('reads printed pound and euro symbols before using the selected fallback cu
     assert.equal(result.currency, code);
   }
 });
+
+test('repairs ambiguous Windows amount prefixes only when the pixels show a pound sign', () => {
+  // One square sample from the beginning of an OCR word, as sent by windows-ocr.ps1.
+  const sample = (rows) =>
+    Buffer.from(
+      rows.flatMap((row) => [...row.padEnd(rows.length)].map((c) => (c === '#' ? 20 : 235))),
+    ).toString('base64');
+  const pound = sample([
+    '  ####',
+    ' ##  ##',
+    ' #    #',
+    ' #',
+    ' #',
+    '#####',
+    ' #',
+    ' #',
+    ' #',
+    ' #',
+    '##',
+    '#######',
+  ]);
+  const two = sample([
+    '  ####',
+    ' ##  ##',
+    ' #    #',
+    '      #',
+    '     ##',
+    '    ##',
+    '   ##',
+    '  ##',
+    ' ##',
+    '##',
+    '##',
+    '#######',
+  ]);
+  const euro = sample([
+    '  ####',
+    ' ##  ##',
+    ' #',
+    ' #',
+    '######',
+    ' #',
+    '######',
+    ' #',
+    ' #',
+    ' #    #',
+    ' ##  ##',
+    '  ####',
+  ]);
+  const total = (text, prefix) => {
+    const lines = receiptLines([
+      { text: 'Total', x: 0, y: 0, h: 12 },
+      { text, prefix, x: 90, y: 0, h: 12 },
+    ]);
+    const { currency, amount } = read(lines);
+    return [currency, amount];
+  };
+  for (const text of ['224.00', '€24.00', 'E24.OO']) {
+    assert.deepEqual(total(text, pound), ['GBP', '24.00']);
+  }
+  assert.deepEqual(total('E19.50', pound), ['GBP', '19.50']);
+  assert.deepEqual(total('€24.00', euro), ['EUR', '24.00']);
+  for (const prefix of [two, undefined, Buffer.alloc(144, 220).toString('base64')]) {
+    assert.deepEqual(total('224.00', prefix), ['CAD', '224.00']);
+  }
+  assert.deepEqual(total('GBP 224.00'), ['GBP', '224.00']);
+});
