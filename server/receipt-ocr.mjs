@@ -36,13 +36,13 @@ const endValue = (line) => {
 };
 const decimal = (cents) => (cents / 100).toFixed(2);
 const labels = [
-  ['paid', /^(?:grand total|(?:total )?(?:amount )?(?:paid|charged)|total paid|final total)\b/i],
+  ['paid', /^(?:total )?(?:amount )?(?:paid|charged)\b/i],
   [
     'base',
     /^(?:pre[- ]?tip (?:amount|total)|(?:purchase|sale)(?: amount)?|amount(?: before tip)?)\b/i,
   ],
   ['subtotal', /^sub[\s-]*total\b/i],
-  ['total', /^total(?:\s+(?:amount|due))?\b/i],
+  ['total', /^(?:(?:grand|final)\s+)?total(?:\s+(?:amount|due))?\b/i],
   [
     'tip',
     /^(?:(?:includes?|included)\s+(?:tip|gratuity)|(?:tip|gratuity)(?:\s+(?:amount|included))?)\b/i,
@@ -155,11 +155,10 @@ export function parseReceipt(lines, fallbackCurrency) {
         ? purchases.map(({ title, amount }) => ({ title, amount }))
         : [{ title: '消费小计', amount: decimal(itemBase) }];
   }
-  const currency =
-    lines
-      .join(' ')
-      .match(/\b(USD|CAD|CNY|EUR|GBP|AUD|HKD|SGD|CHF)\b/i)?.[1]
-      ?.toUpperCase() || fallbackCurrency;
+  const text = lines.join(' ');
+  const isoCode = text.match(/\b(USD|CAD|CNY|EUR|GBP|AUD|HKD|SGD|CHF)\b/i)?.[1]?.toUpperCase();
+  const symbol = text.match(/([£€])\s*\d/)?.[1];
+  const currency = isoCode ?? { '£': 'GBP', '€': 'EUR' }[symbol] ?? fallbackCurrency;
   return {
     title: '小票消费',
     currency,

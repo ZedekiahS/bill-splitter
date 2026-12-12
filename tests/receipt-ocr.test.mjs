@@ -64,3 +64,28 @@ test('requires confirmation for mismatching totals, an open tip or unaccepted su
     (err) => err.status === 422 || err.statusCode === 422,
   );
 });
+
+test('requires confirmation when an open tip follows the printed grand total', () => {
+  for (const label of ['Grand Total', 'Final Total']) {
+    const open = read([label + ' $12.00', 'Tip ______', 'Total ______']);
+    assert.equal(open.tipUnconfirmed, true);
+    assert.equal(open.amount, '');
+    const settled = read([label + ' $12.00', 'Tip $2.00', 'Total $14.00']);
+    assert.equal(settled.tipUnconfirmed, false);
+    assert.equal(settled.amount, '14.00');
+    assert.equal(read(['Amount $12.00', 'Tip $2.00', label + ' $14.00']).amount, '14.00');
+  }
+});
+
+test('reads printed pound and euro symbols before using the selected fallback currency', () => {
+  for (const [value, code] of [
+    ['£24.00', 'GBP'],
+    ['€ 24.00', 'EUR'],
+    ['$24.00', 'CAD'],
+    ['USD 24.00', 'USD'],
+  ]) {
+    const result = read(['Total ' + value]);
+    assert.equal(result.amount, '24.00');
+    assert.equal(result.currency, code);
+  }
+});
