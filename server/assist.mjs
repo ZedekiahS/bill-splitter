@@ -4,6 +4,8 @@
 // can be recognized too. Results only pre-fill the expense form.
 import Anthropic from '@anthropic-ai/sdk';
 import { HttpError } from './auth.mjs';
+import { recognizeLocalReceipt } from './receipt-ocr.mjs';
+import { expenseCurrencies } from '../public/scripts/exchange-rate.mjs';
 import { categories } from '../public/scripts/expense-analytics.mjs';
 import { calendarDate } from '../public/scripts/ledger-time.mjs';
 import { parseSentence, toDraft } from '../public/scripts/quick-entry.mjs';
@@ -93,11 +95,16 @@ const SCHEMA = {
 
 export function createAssistant(env = process.env, { client } = {}) {
   const key = env.ANTHROPIC_API_KEY?.trim();
-  if (!key && !client) return { enabled: false };
+  const windowsOcr = env.RECEIPT_OCR === 'windows';
+  if (windowsOcr && process.platform !== 'win32')
+    throw Error('RECEIPT_OCR=windows requires Windows.');
+  const receiptOptions = windowsOcr ? { localReceipt: recognizeLocalReceipt } : {};
+  if (!key && !client) return { enabled: false, ...receiptOptions };
   const anthropic = client || new Anthropic({ apiKey: key, maxRetries: 1, timeout: 60_000 });
   const model = env.ASSIST_MODEL?.trim() || 'claude-opus-5-5';
   return {
     enabled: true,
+    ...receiptOptions,
     async extract({ text, photo, today, memberNames, currency }) {
       const context = `Today is ${today}. Ledger currency: ${currency}. Ledger members: ${memberNames.map((n) => JSON.stringify(n)).join(', ')}. The speaker is one of the members.`;
       const content = photo
@@ -151,7 +158,11 @@ export function assistService({ ledgers, assistant, auth, log }) {
   const limit = (user) => auth.limit('assist:' + user.uid, 30);
   return {
     config() {
-      return { ai: assistant.enabled, receipts: assistant.enabled };
+      return {
+        ai: assistant.enabled,
+        receipts: Boolean(assistant.localReceipt || assistant.enabled),
+        ...(assistant.localReceipt ? { receiptProvider: 'windows' } : {}),
+      };
     },
     async sentence(user, ledgerId, body) {
       const text = typeof body?.text === 'string' ? body.text.trim() : '';
@@ -173,7 +184,7 @@ export function assistService({ ledgers, assistant, auth, log }) {
       return { source, draft: toDraft(parsed, ctx.snapshot, user.uid) };
     },
     async receipt(user, ledgerId, body) {
-      if (!assistant.enabled)
+      if (!assistant.localReceipt && !assistant.enabled)
         throw new HttpError(503, '服务器还没有开启小票识别。', 'assist_disabled');
       const mime = body?.mime,
         data = body?.data;
@@ -189,14 +200,23 @@ export function assistService({ ledgers, assistant, auth, log }) {
       await limit(user);
       let parsed;
       try {
-        parsed = await assistant.extract({ photo: { mime, data }, ...ctx });
+        if (assistant.localReceipt) {
+          const currency = body.currency ?? ctx.currency;
+          if (!expenseCurrencies.includes(currency))
+            throw new HttpError(400, '请选择有效的小票币种。');
+          parsed = await assistant.localReceipt({ photo: { mime, data }, currency });
+        } else parsed = await assistant.extract({ photo: { mime, data }, ...ctx });
       } catch (error) {
         if (error instanceof HttpError) throw error;
         log?.warn({ event: 'assist.receipt_failed', message: error.message });
         throw new HttpError(502, '小票识别暂时不可用，请稍后重试或手动填写。', 'assist_failed');
       }
       const draft = toDraft(parsed, ctx.snapshot, user.uid, { receipt: true });
-      return { source: 'ai', draft, currency: parsed.currency || '' };
+      return {
+        source: assistant.localReceipt ? 'windows-ocr' : 'ai',
+        draft,
+        currency: parsed.currency || '',
+      };
     },
   };
 }

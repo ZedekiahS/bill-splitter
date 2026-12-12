@@ -374,7 +374,8 @@ export function openExpenseEditor(context, options = {}) {
     $('#amount-fields').hidden = splitType !== 'amount';
     $('#units-fields').hidden = splitType !== 'units';
     $('#item-fields').hidden = !itemMode;
-    form.querySelector('.participant-fieldset').hidden = itemMode;
+    form.querySelector('.participant-fieldset').hidden =
+      itemMode || (s.ledger.projectType === 'family' && !financialLocked);
     form.elements.amount.readOnly = itemMode || financialLocked;
     splitChoices.querySelectorAll('[data-split]').forEach((button) => {
       const active = button.dataset.split === splitType;

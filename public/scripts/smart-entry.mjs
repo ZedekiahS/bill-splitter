@@ -58,14 +58,15 @@ export function createSmartEntry({
   }
 
   async function open() {
-    const { ai, receipts } = await settings();
+    const { ai, receipts, receiptProvider } = await settings();
+    const localReceipt = receiptProvider === 'windows';
     openDialog(
       t('智能记账'),
       `<form id="smart-entry-form"><label class="form-field"><span class="field-label">${t('用一句话描述')}</span><textarea class="form-input" name="text" rows="2" maxlength="200" placeholder="${t('例如：昨晚火锅 368 我付的 四个人平分')}"></textarea></label>${
         receipts
-          ? `<label class="form-field"><span class="field-label">${t('或者拍一张小票')}</span><input class="form-input" name="photo" type="file" accept="image/*" capture="environment"></label><p class="form-hint">${t('小票图片会发送给 AI 服务识别，识别后也会作为收据附在账单上。')}</p>`
+          ? `<label class="form-field"><span class="field-label">${t('或者拍一张小票')}</span><input class="form-input" name="photo" type="file" accept="image/*" capture="environment"></label><p class="form-hint">${t(localReceipt ? '小票由服务器上的 Windows OCR 在本机识别，保存后作为收据附在账单上。' : '小票图片会发送给 AI 服务识别，识别后也会作为收据附在账单上。')}</p>${localReceipt ? `<label class="form-field"><span>${t('小票币种（票面未注明时使用）')}</span><select class="form-select" name="receiptCurrency">${expenseCurrencies.map((code) => `<option${code === snapshot().ledger.currency ? ' selected' : ''}>${code}</option>`).join('')}</select></label>` : ''}`
           : ''
-      }<p class="form-hint">${t(ai ? '识别结果会先填进记账表单，请核对金额、付款人和分摊成员后再保存。' : '会按关键词识别金额、日期、付款人和人数，结果先填进记账表单，请核对后再保存。')}</p>${errorSlot()}<div class="form-actions"><button type="submit" class="button primary">${t('识别并填写')}</button></div></form>`,
+      }<p class="form-hint">${t(ai || receipts ? '识别结果会先填进记账表单，请核对金额、付款人和分摊成员后再保存。' : '会按关键词识别金额、日期、付款人和人数，结果先填进记账表单，请核对后再保存。')}</p>${errorSlot()}<div class="form-actions"><button type="submit" class="button primary">${t('识别并填写')}</button></div></form>`,
     );
     document.querySelector('#smart-entry-form').addEventListener('submit', (event) =>
       submitForm(event, async (data) => {
@@ -79,7 +80,10 @@ export function createSmartEntry({
           const image = await photoData(photo);
           const receipt = await apiRequest(
             `/api/ledgers/${encodeURIComponent(ledgerId)}/assist/receipt`,
-            { method: 'POST', body: image },
+            {
+              method: 'POST',
+              body: localReceipt ? { ...image, currency: data.get('receiptCurrency') } : image,
+            },
           );
           draft = { ...receipt.draft, currency: receipt.currency || receipt.draft.currency };
         } else if (local())
