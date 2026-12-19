@@ -135,6 +135,7 @@ export function overview() {
           <strong class="balance-amount">${money(totals.payable)}</strong>
         </div>
         <div class="balance-footer">
+          ${totals.receivable > 0 || totals.payable > 0 ? `<p class="form-hint">${t('转账后，由收款人或账本管理员确认到账。')}</p>` : ''}
           <button class="button secondary" data-action="share">${icon('share')}${t('预览结算单')}</button>
           <button class="button primary" data-view="settlements">${t('查看结算')} ${icon('arrow')}</button>
         </div>

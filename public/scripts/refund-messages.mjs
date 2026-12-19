@@ -2,7 +2,6 @@ export default {
   原始分摊: 'Original split',
   原消费明细: 'Original purchase details',
   退款后待结清: 'Transfers due after refund',
-  等待伙伴转账: 'Awaiting transfers from members',
   已收商家退款: 'Merchant refunds received',
   '消费日期不能晚于已记录的退款日期。': 'The expense date cannot be after a recorded refund date.',
   '已有退款记录，可更正名称、日期、分类、备注和附件；原金额和分摊保持不变。':
