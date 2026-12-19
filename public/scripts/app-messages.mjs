@@ -353,7 +353,8 @@ export default {
   待收回: 'You are owed',
   '已垫付，等待伙伴还款': 'You paid upfront; repayments are pending',
   待支付: 'You owe',
-  '确认转账后，由收款人记一笔': 'The recipient records a payment once it arrives',
+  '转账后，由收款人或账本管理员确认到账。':
+    'After the transfer, the recipient or ledger owner confirms receipt.',
   本账本累计支出: 'Total spent',
   查看结算: 'Settle up',
   最近账单: 'Recent expenses',
@@ -365,9 +366,6 @@ export default {
   成员净余额: 'Member balances',
   '{count}人': '{count} people',
   管理成员与邀请: 'Manage members',
-  '一张清单，把账说明白。': 'One statement. All clear.',
-  '把待结清的金额整理好，分享给一起消费的伙伴。':
-    'Share a clear breakdown of outstanding balances with your group.',
   预览结算单: 'Preview statement',
   已平衡: 'Balanced',
   待付: 'Owes',

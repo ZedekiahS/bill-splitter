@@ -10,8 +10,18 @@ test('a new account creates a ledger, adds a member and splits an expense @mobil
   await addExpense(page, { amount: '100', title: '周末火锅' });
   await page.goto('/app.html#overview');
   await expect(page.getByText('¥50.00').first()).toBeVisible();
+  await expect(page.getByText('转账后，由收款人或账本管理员确认到账。')).toBeVisible();
+  await page.locator('#language-picker').selectOption('en');
+  await expect(
+    page.getByText('After the transfer, the recipient or ledger owner confirms receipt.'),
+  ).toBeVisible();
+  await page.locator('#language-picker').selectOption('zh-CN');
   await page.goto('/app.html#expenses');
   await expect(page.getByText('周末火锅')).toBeVisible();
+  const filters = page.locator('#advanced-expense-filters');
+  await expect(filters).toBeHidden();
+  await page.locator('[data-action="toggle-expense-filters"]').click();
+  await expect(filters).toBeVisible();
 });
 
 const QR_PNG = Buffer.from(
@@ -48,6 +58,7 @@ test('an invited friend claims a member, is approved and the owner records repay
   await friend.goto('/app.html');
   await expect(friend.locator('#ledger-picker')).toContainText('旅行');
   await expect(friend.getByText('车票').first()).toBeVisible();
+  await expect(friend.getByText('转账后，由收款人或账本管理员确认到账。')).toBeVisible();
 
   // The friend owes the owner, so the owner's payment code appears on the friend's settlement page.
   await owner.click('[data-action="account"] >> visible=true');
@@ -80,6 +91,7 @@ test('an invited friend claims a member, is approved and the owner records repay
   await owner.goto('/app.html#overview');
   await expect(owner.locator('.balance-strip .balance-amount').first()).toHaveText('¥0.00');
   await expect(owner.getByText('已结清').first()).toBeVisible();
+  await expect(owner.getByText('转账后，由收款人或账本管理员确认到账。')).toHaveCount(0);
 });
 
 test('account settings change the display name', async ({ page }) => {
