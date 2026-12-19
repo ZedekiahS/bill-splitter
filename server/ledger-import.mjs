@@ -233,6 +233,8 @@ export function restoreState({ data, files }, user, { memberId, title } = {}) {
     });
   }
   function version(e, postingAmounts) {
+    if (e.itemRounding !== undefined && (e.itemRounding !== 'balanced' || !e.items?.length))
+      invalid();
     const shares = Object.fromEntries(
       Object.entries(e.shares || {}).map(([key, value]) => [mapped(memberMap, key), value]),
     );
@@ -267,8 +269,7 @@ export function restoreState({ data, files }, user, { memberId, title } = {}) {
       activeMembers,
       user.uid,
       now,
-      null,
-      currency,
+      { ledgerCurrency: currency, itemBasis: e },
     );
     result.receipts = payload.receipts;
     if (e.fxPosting != null) {
@@ -730,6 +731,7 @@ export function restoreState({ data, files }, user, { memberId, title } = {}) {
       payerMemberId: record.payerMemberId,
       shares: record.shares,
       items: record.items,
+      ...(record.itemRounding ? { itemRounding: record.itemRounding } : {}),
       ...(record.shareUnits ? { shareUnits: record.shareUnits } : {}),
       ...(record.adjustments ? { adjustments: record.adjustments } : {}),
       category: record.category,

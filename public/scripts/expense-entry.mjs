@@ -324,15 +324,23 @@ export function openExpenseEditor(context, options = {}) {
     form.elements.frequency.addEventListener('change', updateSchedule);
     updateSchedule();
   }
+  // The ordering of checkboxes can change after a backup import. Saved order
+  // breaks rounding ties, so keep it for diners who are still selected.
+  function inSavedOrder(ids, saved = []) {
+    return [...saved.filter((id) => ids.includes(id)), ...ids.filter((id) => !saved.includes(id))];
+  }
   function readItemDrafts() {
-    return [...form.querySelectorAll('.item-row')].map((row) => ({
+    return [...form.querySelectorAll('.item-row')].map((row, index) => ({
       title: row.querySelector('[data-item-title]').value,
       amount: row.querySelector('[data-item-amount]').value,
       category: row.querySelector('[data-item-category]').value,
       memberIds:
         s.ledger.projectType === 'family'
           ? [form.elements.payer.value]
-          : [...row.querySelectorAll('[data-item-member]:checked')].map((input) => input.value),
+          : inSavedOrder(
+              [...row.querySelectorAll('[data-item-member]:checked')].map((input) => input.value),
+              itemDrafts[index]?.memberIds,
+            ),
     }));
   }
   function renderItems(refreshTools = true) {
@@ -844,7 +852,7 @@ export function openExpenseEditor(context, options = {}) {
       (recovered?.splitType === 'units'
         ? recovered.participants
         : initial.shareUnits?.map((row) => row.memberId)) || [];
-    return [...saved.filter((id) => ids.includes(id)), ...ids.filter((id) => !saved.includes(id))];
+    return inSavedOrder(ids, saved);
   }
   function calculate() {
     if (splitType === 'items') {
@@ -855,7 +863,8 @@ export function openExpenseEditor(context, options = {}) {
           category: row.category || undefined,
         })),
         adjustments = parsedAdjustments(readAdjustments());
-      let result = itemizedShares(items, adjustments);
+      const previous = editing || options.templateId ? initial : undefined;
+      let result = itemizedShares(items, adjustments, previous);
       if (
         form.elements.receiptPaid &&
         (!form.elements.receiptPaid.value ||
@@ -869,7 +878,7 @@ export function openExpenseEditor(context, options = {}) {
         if (fx.originalAmountCents !== result.amountCents || fx.currency !== receiptCurrency)
           throw new Error('请按小票币种填写原币金额与汇率。');
         ({ items, adjustments } = convertReceiptItems(items, adjustments, fx, booked));
-        result = itemizedShares(items, adjustments);
+        result = itemizedShares(items, adjustments, previous);
       }
       if (fxEditor?.active() && fxEditor.amount() !== result.amountCents)
         throw new Error('条目合计必须等于换算后的记账金额。');

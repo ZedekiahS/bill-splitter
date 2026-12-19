@@ -85,7 +85,13 @@ function receiver(ledger, expense, payer, user) {
     throw fail('只有收款人或账本管理员可以确认或撤销记录。', 403);
   if (expense.status !== 'active') throw fail('这笔费用已撤销。');
 }
-function expenseData(payload, members, uid, createdAt, previous = null, ledgerCurrency) {
+function expenseData(
+  payload,
+  members,
+  uid,
+  createdAt,
+  { previous, ledgerCurrency, itemBasis = previous } = {},
+) {
   const amountCents = assertCents(payload.amountCents);
   const fx = normalizeFx(
     payload.fx === undefined ? previous?.fx : payload.fx,
@@ -130,7 +136,7 @@ function expenseData(payload, members, uid, createdAt, previous = null, ledgerCu
     createdAt,
     lastPaymentId: null,
     reversedAt: null,
-    ...validateExpenseExtras({ ...payload, amountCents, shares }),
+    ...validateExpenseExtras({ ...payload, amountCents, shares }, itemBasis),
     sourceTemplateId: payload.sourceTemplateId || null,
     sourceDate: payload.sourceDate || null,
   };
@@ -149,6 +155,7 @@ function templateData(payload, members, user, timestamp, previous) {
     members,
     user.uid,
     timestamp,
+    { itemBasis: previous },
   );
   return {
     title: expense.title,
@@ -158,6 +165,7 @@ function templateData(payload, members, user, timestamp, previous) {
     category: expense.category,
     note: expense.note,
     items: expense.items,
+    ...(expense.itemRounding ? { itemRounding: expense.itemRounding } : {}),
     ...(expense.shareUnits ? { shareUnits: expense.shareUnits } : {}),
     ...(expense.adjustments ? { adjustments: expense.adjustments } : {}),
     ...schedule,
@@ -600,14 +608,9 @@ export function createStateStore({ read, mutate, user }) {
       return mutate((state, user, createdAt) => {
         const ledger = state.ledgers[id];
         writable(ledger, user);
-        const data = expenseData(
-          payload,
-          state.members[id],
-          user.uid,
-          createdAt,
-          null,
-          ledger.currency,
-        );
+        const data = expenseData(payload, state.members[id], user.uid, createdAt, {
+          ledgerCurrency: ledger.currency,
+        });
         if (ledger.ownerUid !== user.uid && state.members[id][data.payerMemberId].uid !== user.uid)
           throw fail('只能记录由自己垫付的费用。', 403);
         requireUnsplit(ledger, data);
@@ -679,8 +682,7 @@ export function createStateStore({ read, mutate, user }) {
             members,
             user.uid,
             createdAt,
-            null,
-            ledger.currency,
+            { ledgerCurrency: ledger.currency },
           );
           data.receipts = data.receipts.map((file) => ({ ...file, id: newId() }));
           data.version = 1;
@@ -770,8 +772,7 @@ export function createStateStore({ read, mutate, user }) {
           state.members[id],
           previous.createdByUid,
           previous.createdAt,
-          previous,
-          state.ledgers[id].currency,
+          { previous, ledgerCurrency: state.ledgers[id].currency },
         );
         if (
           state.ledgers[id].ownerUid !== user.uid &&
@@ -782,14 +783,24 @@ export function createStateStore({ read, mutate, user }) {
         next.receipts = receipts;
         if (previous.refunds?.some((r) => next.date > r.date))
           throw fail('消费日期不能晚于已记录的退款日期。');
+        // JSONB can reorder object keys. Only the field values and array
+        // order carry financial meaning, including the tie order for cents.
         const financial = (record) =>
           JSON.stringify([
             record.amountCents,
             record.payerMemberId,
             Object.entries(originalShares(record)).sort(([a], [b]) => a.localeCompare(b)),
-            record.shareUnits || [],
-            record.adjustments || [],
-            (record.items || []).map(({ category, ...item }) => item),
+            (record.shareUnits || []).map(({ memberId, units }) => [memberId, units]),
+            (record.adjustments || []).map(({ kind, mode, amountCents }) => [
+              kind,
+              mode,
+              amountCents,
+            ]),
+            (record.items || []).map(({ title, amountCents, memberIds }) => [
+              title,
+              amountCents,
+              memberIds,
+            ]),
           ]);
         const financialChanged = financial(next) !== financial(previous);
         if (financialChanged && previous.fxPosting)
@@ -813,6 +824,7 @@ export function createStateStore({ read, mutate, user }) {
         if (JSON.stringify(before) === JSON.stringify(after)) throw fail('没有需要保存的更改。');
         ensureHistory(state, id, expenseId);
         delete previous.shareUnits;
+        delete previous.itemRounding;
         delete previous.adjustments;
         Object.assign(previous, next, {
           lastPaymentId: previous.lastPaymentId,

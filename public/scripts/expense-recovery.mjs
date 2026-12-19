@@ -42,7 +42,7 @@ export function expenseForm(expense) {
     receipts: expense.receipts || [],
   };
 }
-function financial(form) {
+function financial(form, previous) {
   const fields = form.fields;
   try {
     const adjustments = form.splitType === 'items' ? parsedAdjustments(form.adjustmentFields) : [];
@@ -56,6 +56,7 @@ function financial(form) {
               category: row.category || undefined,
             })),
             adjustments,
+            previous,
           )
         : {
             amountCents: parseMoney(fields.amount),
@@ -98,8 +99,8 @@ function financial(form) {
     };
   }
 }
-function value(form, key) {
-  if (key === 'financial') return financial(form);
+function value(form, key, previous) {
+  if (key === 'financial') return financial(form, previous);
   if (key === 'receipts') return form.receipts.map((row) => row.id || row.dataUrl);
   return form.fields[key] || (key === 'category' ? 'uncategorized' : '');
 }
@@ -113,14 +114,14 @@ export function reconcileExpenseDraft(record, latest) {
     Object.values(latest.returned || {}).some(Boolean) ||
     Object.values(latest.repaid || {}).some((amount) => amount > 0);
   const amountsOnly = (form) => {
-    const result = financial(form);
+    const result = financial(form, latest);
     if (result.items) result.items = result.items.map(({ category, ...item }) => item);
     return stable(result);
   };
   return ['title', 'date', 'financial', 'category', 'note', 'receipts'].map((key) => {
-    const before = stable(value(base, key)),
-      own = stable(value(mine, key)),
-      remote = stable(value(current, key));
+    const before = stable(value(base, key, record.options.initial)),
+      own = stable(value(mine, key, record.options.initial)),
+      remote = stable(value(current, key, latest));
     const changed = own !== before,
       remoteChanged = remote !== before,
       restricted = key === 'financial' && locked && amountsOnly(mine) !== amountsOnly(current);

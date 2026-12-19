@@ -273,7 +273,9 @@ export function createStore({
         const members = {};
         for (const memberId of memberIds)
           members[memberId] = data(await tx.get(nested(id, 'members', memberId)));
-        const record = expenseData(payload, members, user.uid, stamp(), null, ledger.currency);
+        const record = expenseData(payload, members, user.uid, stamp(), {
+          ledgerCurrency: ledger.currency,
+        });
         if (ledger.ownerUid !== user.uid && members[record.payerMemberId].uid !== user.uid)
           throw new Error('只能记录由自己垫付的费用。');
         requireSource(payload);

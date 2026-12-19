@@ -12,15 +12,15 @@ export const adjustmentKinds = {
 
 // The original item subtotals are always the basis. Allocate the final change
 // back to each member's items so refunds and category reports use actual costs.
-export function applyBillAdjustments(pieces, adjustments) {
+export function applyBillAdjustments(pieces, adjustments, equalDiners) {
   if (!Array.isArray(adjustments) || adjustments.length > Object.keys(adjustmentKinds).length)
     throw fail('整单调整无效。');
   const base = new Map();
   for (const piece of pieces)
     for (const [id, cents] of Object.entries(piece.shares))
       base.set(id, (base.get(id) || 0) + cents);
-  const members = [...base.keys()],
-    amounts = [...base.values()];
+  const members = equalDiners ?? [...base.keys()],
+    amounts = members.map((id) => base.get(id));
   const changes = members.map(() => 0n),
     seen = new Set();
   for (const row of adjustments) {
@@ -43,6 +43,14 @@ export function applyBillAdjustments(pieces, adjustments) {
       if (cents < -amounts[i]) throw fail('优惠超过成员的消费金额，请核对分配方式。');
       changes[i] += BigInt(cents);
     }
+  }
+  // If every item is shared by the same diners, equal and proportional fees
+  // both apply to equal unrounded shares. Round the final total only once.
+  if (equalDiners) {
+    const total = amounts.reduce((n, amount, i) => n + BigInt(amount) + changes[i], 0n);
+    const count = BigInt(members.length);
+    for (const [i, amount] of amounts.entries())
+      changes[i] = total / count + (BigInt(i) < total % count ? 1n : 0n) - BigInt(amount);
   }
   let total = 0n;
   for (const [i, id] of members.entries()) {

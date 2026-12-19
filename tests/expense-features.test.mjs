@@ -95,6 +95,71 @@ test('each item allocates its own final cent and retains a selected zero share',
   assert.deepEqual(result.shares, { a: 1, b: 1, c: 0 });
 });
 
+test('the same diners share leftover cents across rows without changing line totals', () => {
+  const two = itemizedShares([item(1), item(1)]);
+  assert.deepEqual(two.shares, { a: 1, b: 1 });
+  assert.deepEqual(
+    expensePieces(two).map((p) => p.shares),
+    [
+      { a: 1, b: 0 },
+      { a: 0, b: 1 },
+    ],
+  );
+  const rows = Array.from({ length: 8 }, () => item(1001));
+  const dinner = itemizedShares(rows);
+  assert.deepEqual(dinner.shares, { a: 4004, b: 4004 });
+  assert.deepEqual(
+    expensePieces(dinner).map((p) => p.amountCents),
+    rows.map((r) => r.amountCents),
+  );
+  const mixed = itemizedShares([
+    item(2, ['a', 'b', 'c']),
+    item(5, ['d']),
+    item(1, ['b', 'c', 'a']),
+  ]);
+  assert.deepEqual(mixed.shares, { a: 1, b: 1, c: 1, d: 5 });
+});
+
+test('equal diners split the final paid amount, including tips, fees and discounts', () => {
+  for (const mode of ['proportional', 'equal']) {
+    const adjustments = [{ kind: 'tip', mode, amountCents: 1645 }];
+    const meal = itemizedShares([item(10975)], adjustments);
+    assert.deepEqual(meal.shares, { a: 6310, b: 6310 });
+    assert.deepEqual(expensePieces({ ...meal, adjustments })[0].shares, meal.shares);
+    const fees = [
+      { kind: 'tax', mode, amountCents: 1 },
+      { kind: 'tip', mode, amountCents: 1 },
+      { kind: 'discount', mode, amountCents: 2 },
+    ];
+    const group = itemizedShares([item(7, ['c', 'a', 'b']), item(2, ['a', 'b', 'c'])], fees);
+    assert.deepEqual(group.shares, { a: 3, b: 3, c: 3 });
+    assert.deepEqual(itemizedShares([item(1)], [{ kind: 'tip', mode, amountCents: 1 }]).shares, {
+      a: 1,
+      b: 1,
+    });
+  }
+});
+
+test('pre-existing itemized bills keep their original per-item refund capacity', () => {
+  const old = { items: [item(1), item(1)], shares: { a: 2, b: 0 }, amountCents: 2 };
+  assert.deepEqual(
+    expensePieces(old).map((p) => p.shares),
+    [
+      { a: 1, b: 0 },
+      { a: 1, b: 0 },
+    ],
+  );
+  const after = expensePieces({
+    ...old,
+    refunds: [{ status: 'active', allocations: [{ itemIndex: 1, memberId: 'a', amountCents: 1 }] }],
+  });
+  assert.deepEqual(
+    after.map((p) => p.amountCents),
+    [1, 0],
+  );
+  assert.throws(() => validateExpenseExtras(old), /分摊金额/);
+});
+
 test('itemized normalization copies input rows and trims titles without mutating input', () => {
   const input = [item(100, ['a'], '  早餐  ')];
   const before = structuredClone(input);
