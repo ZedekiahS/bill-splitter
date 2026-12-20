@@ -33,11 +33,33 @@ for (const colorScheme of ['light', 'dark'])
     await createLedger(page, '无障碍检查');
     await addMember(page, 'Bo');
     await addExpense(page, { amount: '42', title: '午饭' });
-    for (const view of ['overview', 'expenses', 'settlements', 'members', 'consumption']) {
+    for (const view of ['overview', 'expenses', 'settlements', 'members']) {
       await page.goto(`/app.html#${view}`);
       await page.waitForLoadState('networkidle');
+      await expect(page.locator(`#primary-nav [data-view="${view}"]`)).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
       expect(await violations(page), view).toEqual([]);
     }
+    for (const [view, title, amount] of [
+      ['personal', '我的消费', '¥21.00'],
+      ['project-stats', '项目统计', '¥42.00'],
+    ]) {
+      await page.goto(`/app.html#${view}`);
+      const content = page.locator('#main-content');
+      await expect(content.getByRole('heading', { name: title, exact: true })).toBeVisible();
+      const report = content.locator('#consumption-report:not([aria-busy="true"])');
+      await expect(report).toBeVisible();
+      await expect(report).toContainText(amount);
+      if (view === 'personal') {
+        expect(await violations(page), view).toEqual([]);
+        await report.getByRole('button', { name: '查看历史明细' }).click();
+      }
+      await expect(report.locator('#report-details')).toContainText('午饭');
+      expect(await violations(page), view === 'personal' ? 'personal history' : view).toEqual([]);
+    }
+    await page.goto('/app.html#overview');
     await page.click('[data-action="new-expense"] >> visible=true');
     expect(await violations(page), 'new expense dialog').toEqual([]);
     await page.keyboard.press('Escape');

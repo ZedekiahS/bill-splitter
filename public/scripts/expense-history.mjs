@@ -25,6 +25,7 @@ export function expenseVersion(expense) {
     receipts,
     status,
     repaid,
+    ...(expense.itemRounding ? { itemRounding: expense.itemRounding } : {}),
     ...(expense.shareUnits ? { shareUnits: expense.shareUnits } : {}),
     ...(expense.adjustments ? { adjustments: expense.adjustments } : {}),
     ...(expense.fx ? { fx: expense.fx } : {}),

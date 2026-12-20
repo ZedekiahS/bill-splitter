@@ -175,14 +175,33 @@ export function previewFxPosting(expense, amountCents) {
   expensePieces(posted);
   return posted;
 }
+// Each distinct group keeps its own turn for extra cents. Use the first row's
+// order, not member ID order, so remapping IDs on import preserves every line.
+export function itemPieces({ items, adjustments = [], category, itemRounding }) {
+  const nextOrder = new Map();
+  const pieces = items.map((item, itemIndex) => {
+    let order = item.memberIds;
+    if (itemRounding === 'balanced') {
+      const key = JSON.stringify([...order].sort());
+      order = nextOrder.get(key) ?? order;
+      const extra = item.amountCents % order.length;
+      nextOrder.set(key, [...order.slice(extra), ...order.slice(0, extra)]);
+    }
+    return {
+      title: item.title,
+      category: item.category ?? category,
+      itemIndex,
+      shares: splitShares(item.amountCents, order),
+    };
+  });
+  if (!Array.isArray(adjustments) || adjustments.length)
+    applyBillAdjustments(pieces, adjustments, nextOrder.size === 1 ? items[0].memberIds : null);
+  return pieces;
+}
+
 export function expensePieces(expense) {
   const pieces = expense.items?.length
-    ? expense.items.map((item, index) => ({
-        title: item.title,
-        category: item.category ?? expense.category,
-        itemIndex: index,
-        shares: splitShares(item.amountCents, item.memberIds),
-      }))
+    ? itemPieces(expense)
     : [
         {
           title: expense.title,
@@ -191,7 +210,6 @@ export function expensePieces(expense) {
           shares: originalShares(expense),
         },
       ];
-  if (expense.adjustments?.length) applyBillAdjustments(pieces, expense.adjustments);
   if (expense.fxPosting) applyPostingToPieces(pieces, expense);
   for (const refund of effectiveRefunds(expense))
     for (const row of refund.allocations) {

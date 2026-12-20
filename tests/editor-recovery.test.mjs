@@ -300,6 +300,30 @@ test('manual quote and original amount survive draft recovery and late lookups f
   });
 });
 
+test('editing a settled pre-change receipt keeps the original diner order and penny allocation', async () => {
+  const f = await fixture();
+  const initial = {
+    id: 'old',
+    title: 'Dinner',
+    date: '2026-11-06',
+    amountCents: 12620,
+    version: 2,
+    payerMemberId: 'owner',
+    shares: { owner: 6309, [f.other]: 6311 },
+    items: [{ title: 'Food', amountCents: 10975, memberIds: [f.other, 'owner'] }],
+    adjustments: [{ kind: 'tip', mode: 'proportional', amountCents: 1645 }],
+    repaid: { [f.other]: 6311 },
+    receipts: [],
+  };
+  await f.open(null, { expenseId: initial.id, initial });
+  f.input('[name="note"]', 'Receipt verified');
+  f.input('[name="changeReason"]', 'Add note');
+  await f.click('button.primary[type=submit]');
+  assert.deepEqual(f.errors, []);
+  assert.deepEqual(f.saved[0].items, initial.items);
+  assert.deepEqual(f.saved[0].shares, initial.shares);
+});
+
 test('foreign itemized purchases require item amounts to match the converted total', async () => {
   const f = await fixture({
     lookupExchangeRate: async () => ({ rate: '7', rateDate: '2026-11-06', source: 'ECB' }),

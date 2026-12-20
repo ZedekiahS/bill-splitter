@@ -20,6 +20,8 @@ import { createApiStore } from '../public/scripts/api-store.mjs';
 import { paymentSubmission } from '../public/scripts/payment-submission.mjs';
 import {
   expenseDebts,
+  consumptionShares,
+  expensePieces,
   remainingBetween,
   netExpenseAmount,
 } from '../public/scripts/ledger-core.mjs';
@@ -217,6 +219,201 @@ before(async () => {
 after(async () => {
   if (app) await app.close();
   await pool.end();
+});
+
+test('an itemized FX charge stays consistent across settlement, refunds, personal link and backup', async () => {
+  const f = await trio(),
+    { id, b } = f,
+    date = '2026-12-09';
+  const send = (type, ...args) => command(alice, id, type, args);
+  const bill = expense('owner', { owner: 7000, [b]: 3000 }, 10000, {
+    date,
+    title: 'Dinner',
+    items: [
+      { title: 'A', memberIds: ['owner'], amountCents: 7000 },
+      { title: 'B', memberIds: [b], amountCents: 3000 },
+    ],
+    adjustments: [
+      { kind: 'discount', mode: 'proportional', amountCents: 1000 },
+      { kind: 'tip', mode: 'proportional', amountCents: 1000 },
+    ],
+    fx: { currency: 'USD', originalAmountCents: 1250, rate: '8', rateDate: date, source: 'manual' },
+  });
+  const expenseId = await send('addExpense', bill);
+  const read = async () => (await consistent(f)).expenses.find((e) => e.id === expenseId);
+  const url = `/api/ledgers/${id}/statement-links/${b}`;
+  const { token, link } = await good(alice, 'POST', url, { includeDetails: true });
+  const view = () => good(null, 'POST', '/api/statement/view', { token });
+  await send('recordPayment', { expenseId, fromMemberId: b, date, amountCents: 3000 });
+  const check = async (total, delta) => {
+    const e = await read(),
+      share = 3000 + delta;
+    assert.equal(netExpenseAmount(e), total);
+    assert.deepEqual(consumptionShares(e), { owner: total - share, [b]: share });
+    const s = await view();
+    assert.equal(s.pay.length, Number(delta > 0));
+    assert.equal(s.receive.length, Number(delta < 0));
+    if (delta) {
+      const group = (delta > 0 ? s.pay : s.receive)[0];
+      assert.equal(group.amountCents, Math.abs(delta));
+      assert.deepEqual(group.details, [
+        {
+          title: bill.title,
+          date,
+          shareCents: share,
+          paidCents: 3000,
+          remainingCents: Math.abs(delta),
+          refundDue: delta < 0,
+        },
+      ]);
+    }
+  };
+  await check(10000, 0);
+  for (const [amountCents, delta] of [
+    [11200, 360],
+    [10001, 0],
+    [8800, -360],
+  ]) {
+    await send('postFxCharge', {
+      expenseId,
+      amountCents,
+      expectedVersion: (await read()).version,
+      reason: 'Bank posting',
+    });
+    await check(amountCents, delta);
+  }
+  const refundId = await send('recordRefund', {
+    expenseId,
+    expectedVersion: (await read()).version,
+    date,
+    amountCents: 100,
+    itemIndex: 1,
+    toMemberId: 'owner',
+    benefits: { [b]: 100 },
+    note: '',
+  });
+  await check(8700, -460);
+  await send('reverseRefund', expenseId, {
+    refundId,
+    expectedVersion: (await read()).version,
+    reason: 'Duplicate',
+  });
+  await check(8800, -360);
+  const corrected = await read();
+  await send('updateExpense', expenseId, {
+    ...corrected,
+    note: 'Verified',
+    changeReason: 'Note only',
+    expectedVersion: corrected.version,
+  });
+  await check(8800, -360);
+  await send('addExpense', expense('owner', { [b]: 1000 }, 1000, { title: 'Train' }));
+  const plan = netSettlementPlan((await consistent(f)).expenses, b, 'owner');
+  assert.deepEqual([plan.cashCents, plan.offsetCents], [640, 360]);
+  assert.equal((await post(bob, id, 'recordNetSettlement', [plan])).status, 403);
+  const settled = await send('recordNetSettlement', plan);
+  assert.ok(memberBalances(await consistent(f)).every((row) => row.balanceCents === 0));
+  assert.deepEqual((await view()).pay, []);
+  assert.deepEqual((await view()).receive, []);
+  await send('reverseNetSettlement', { batchId: settled.id });
+  const restored = await view();
+  assert.equal(restored.receive[0].amountCents, 360);
+  assert.equal(restored.pay[0].amountCents, 1000);
+  await good(alice, 'POST', url + '/revoke', { linkId: link.id });
+  assert.equal((await request(null, 'POST', '/api/statement/view', { token })).status, 404);
+  const original = await consistent(f),
+    copyId = await good(alice, 'POST', '/api/ledger-import', {
+      format: 'json',
+      content: JSON.stringify(ledgerExport(original).data),
+      memberId: 'owner',
+    });
+  const balances = (s) =>
+    memberBalances(s)
+      .map(({ memberId, ...row }) => row)
+      .sort((x, y) => x.name.localeCompare(y.name));
+  assert.deepEqual(balances(await snapshot(alice, copyId)), balances(original));
+});
+
+test('new and pre-change item rounding survive a refund, metadata edit, history and reimport', async () => {
+  const { id, b } = await trio();
+  const bill = expense('owner', { owner: 1001, [b]: 1001 }, 2002, {
+    items: ['Soup', 'Tea'].map((title) => ({ title, amountCents: 1001, memberIds: ['owner', b] })),
+  });
+  await command(alice, id, 'addExpense', [bill]);
+  await command(alice, id, 'saveTemplate', [{ ...bill, frequency: 'none' }]);
+  const backup = ledgerExport(await snapshot(alice, id)).data;
+  const restore = async (data) =>
+    good(alice, 'POST', '/api/ledger-import', {
+      format: 'json',
+      content: JSON.stringify(data),
+      memberId: data.expenses[0].payerMemberId,
+    });
+  for (const legacy of [true, false]) {
+    const data = structuredClone(backup);
+    if (legacy) {
+      // Pre-change backups assigned the extra cent on both rows to the first diner.
+      for (const r of [data.expenses[0], data.expenses[0].history[0].after, data.templates[0]]) {
+        delete r.itemRounding;
+        r.shares = { owner: 1002, [b]: 1000 };
+      }
+    }
+    const ledgerId = await restore(data);
+    const current = async () => (await snapshot(alice, ledgerId)).expenses[0];
+    const original = await current(),
+      [payer, friend] = original.items[0].memberIds;
+    const beneficiary = legacy ? payer : friend;
+    assert.equal(expensePieces(original)[1].shares[beneficiary], 501);
+    await command(alice, ledgerId, 'recordRefund', [
+      {
+        expenseId: original.id,
+        expectedVersion: original.version,
+        date: bill.date,
+        amountCents: 501,
+        itemIndex: 1,
+        toMemberId: payer,
+        benefits: { [beneficiary]: 501 },
+        note: '',
+      },
+    ]);
+    const refunded = await current();
+    const changedItems = [...refunded.items].reverse();
+    const rejected = await post(alice, ledgerId, 'updateExpense', [
+      original.id,
+      {
+        ...refunded,
+        items: changedItems,
+        expectedVersion: refunded.version,
+        changeReason: 'Swap refunded items',
+      },
+    ]);
+    assert.equal(rejected.status, 400);
+    assert.match(rejected.data.error.message, /已有退款记录/);
+    await command(alice, ledgerId, 'updateExpense', [
+      original.id,
+      {
+        ...refunded,
+        note: 'Receipt checked',
+        expectedVersion: refunded.version,
+        changeReason: 'Note only',
+      },
+    ]);
+    const changed = await snapshot(alice, ledgerId);
+    const copy = await snapshot(alice, await restore(ledgerExport(changed).data));
+    for (const s of [changed, copy]) {
+      const e = s.expenses[0],
+        [a, c] = e.items[0].memberIds;
+      assert.deepEqual(e.shares, { [a]: legacy ? 1002 : 1001, [c]: legacy ? 1000 : 1001 });
+      assert.deepEqual(consumptionShares(e), {
+        [a]: legacy ? 501 : 1001,
+        [c]: legacy ? 1000 : 500,
+      });
+      assert.equal(expensePieces(e)[1].shares[legacy ? a : c], 0);
+      assert.deepEqual(e.history[0].after.shares, e.shares);
+      assert.equal(expensePieces(e.history[0].after)[1].shares[legacy ? a : c], 501);
+      assert.equal(e.note, 'Receipt checked');
+      assert.equal(expensePieces(s.templates[0])[1].shares[legacy ? a : c], 501);
+    }
+  }
 });
 
 test('a posted foreign charge adjusts settled debts, is idempotent and survives ZIP export and import', async () => {

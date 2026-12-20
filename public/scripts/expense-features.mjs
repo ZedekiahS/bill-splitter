@@ -1,7 +1,7 @@
-import { adjustmentKinds, applyBillAdjustments } from './bill-adjustments.mjs';
+import { adjustmentKinds } from './bill-adjustments.mjs';
 import { fail } from './domain-error.mjs';
 import { categoryId } from './expense-analytics.mjs';
-import { assertCents, splitShares, validateDate } from './ledger-core.mjs';
+import { assertCents, itemPieces, splitShares, validateDate } from './ledger-core.mjs';
 
 const MAX_CENTS = BigInt(Number.MAX_SAFE_INTEGER);
 const RECEIPT_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
@@ -19,10 +19,9 @@ function safeTotal(value) {
   return Number(value);
 }
 
-export function itemizedShares(items, adjustments = []) {
+export function itemizedShares(items, adjustments = [], previous) {
   if (!Array.isArray(items) || items.length < 1 || items.length > 8)
     throw fail('请填写 1–8 个消费条目。');
-  const pieces = [];
   let subtotal = 0n;
   const normalized = items.map((item) => {
     const title = nonemptyText(item?.title, 120, '条目名称不能为空，且不能超过 120 个字。');
@@ -30,7 +29,6 @@ export function itemizedShares(items, adjustments = []) {
     if (!Array.isArray(item.memberIds) || !item.memberIds.length || item.memberIds.length > 50)
       throw fail('每个项目请选择 1–50 位参与成员。');
     const memberIds = [...item.memberIds];
-    pieces.push({ shares: splitShares(amountCents, memberIds) });
     subtotal += BigInt(amountCents);
     safeTotal(subtotal);
     return {
@@ -42,7 +40,11 @@ export function itemizedShares(items, adjustments = []) {
         : {}),
     };
   });
-  if (!Array.isArray(adjustments) || adjustments.length) applyBillAdjustments(pieces, adjustments);
+  // Missing on historical bills. Only a stored record can select the old
+  // rule, never an untrusted new expense payload.
+  const rounding =
+    previous?.items?.length && !previous.itemRounding ? {} : { itemRounding: 'balanced' };
+  const pieces = itemPieces({ items: normalized, adjustments, ...rounding });
   const totals = new Map();
   let amount = 0n;
   for (const { shares } of pieces) {
@@ -56,6 +58,7 @@ export function itemizedShares(items, adjustments = []) {
     amountCents: assertCents(safeTotal(amount)),
     shares: Object.fromEntries([...totals].map(([id, cents]) => [id, safeTotal(cents)])),
     items: normalized,
+    ...rounding,
   };
 }
 
@@ -106,7 +109,7 @@ export function validateShareUnits({ shareUnits, shares, amountCents, items }) {
     throw fail('份数与分摊金额不一致。');
   return shareUnits.map(({ memberId, units }) => ({ memberId, units }));
 }
-export function validateExpenseExtras(payload) {
+export function validateExpenseExtras(payload, previous) {
   const shareUnits = validateShareUnits(payload);
   const note = payload.note ?? '';
   if (typeof note !== 'string' || note.trim().length > 1000) throw fail('备注不能超过 1000 个字。');
@@ -115,14 +118,15 @@ export function validateExpenseExtras(payload) {
   if (!Array.isArray(sourceItems)) throw fail('消费条目无效。');
   if (!Array.isArray(sourceReceipts) || sourceReceipts.length > 3)
     throw fail('每笔账单最多添加 3 份收据。');
-  let items = [];
+  let items = [],
+    itemRounding;
   if (
     payload.adjustments != null &&
     (!Array.isArray(payload.adjustments) || (payload.adjustments.length && !sourceItems.length))
   )
     throw fail('整单调整需要消费条目。');
   if (sourceItems.length) {
-    const result = itemizedShares(sourceItems, payload.adjustments);
+    const result = itemizedShares(sourceItems, payload.adjustments, previous);
     const shares = payload.shares;
     if (
       result.amountCents !== payload.amountCents ||
@@ -137,11 +141,13 @@ export function validateExpenseExtras(payload) {
       throw fail('条目合计或分摊金额与账单不一致，请重新核对。');
     }
     items = result.items;
+    itemRounding = result.itemRounding;
   }
   return {
     category: categoryId(payload.category),
     note: note.trim(),
     items,
+    ...(itemRounding ? { itemRounding } : {}),
     ...(shareUnits ? { shareUnits } : {}),
     ...(payload.adjustments?.length
       ? {
