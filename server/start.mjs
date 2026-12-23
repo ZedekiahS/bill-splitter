@@ -27,7 +27,12 @@ const app = await buildApp({
   pool,
   production,
   logger: { level: process.env.LOG_LEVEL || 'info' },
-  origins: (process.env.PUBLIC_ORIGINS || `http://127.0.0.1:${port},http://localhost:${port}`)
+  // Render provides RENDER_EXTERNAL_URL, the service's own https address.
+  origins: (
+    process.env.PUBLIC_ORIGINS ||
+    process.env.RENDER_EXTERNAL_URL ||
+    `http://127.0.0.1:${port},http://localhost:${port}`
+  )
     .split(',')
     .map((s) => s.trim()),
   registration: process.env.ALLOW_REGISTRATION !== 'false',
