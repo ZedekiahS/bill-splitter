@@ -1,0 +1,32 @@
+# Render Blueprint: free web service in Oregon, with PostgreSQL hosted on Neon.
+# Step-by-step guide (Chinese): docs/deploy-render-neon.md
+services:
+  - type: web
+    name: bill-splitter
+    runtime: node
+    plan: free
+    region: oregon
+    autoDeployTrigger: checksPass
+    # Free services have no pre-deploy command, so the build migrates the database.
+    # A failed migration fails the deploy and the previous version keeps running.
+    buildCommand: npm ci --omit=dev && npm run db:migrate
+    startCommand: node server/start.mjs
+    # Checked every few seconds. It must not query the database (as /api/health
+    # does), or Neon could never suspend while the service is awake.
+    healthCheckPath: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: 24.x
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: TZ
+        value: Asia/Shanghai
+      # Neon direct connection string. Render asks for it once; never commit it.
+      - key: DATABASE_URL
+        sync: false
+      # Private networks (Render's proxy) and Cloudflare's published edge ranges
+      # (https://www.cloudflare.com/ips/), so sign-in limits use the visitor's IP.
+      - key: TRUST_PROXY
+        value: loopback,uniquelocal,173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32

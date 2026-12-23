@@ -80,7 +80,8 @@ They demonstrate the claim and approval flow, not cross-device sharing.
   on departure.
 
 Existing installations need the normal database migration for personal links.
-See the [deployment instructions](docs/self-hosting.md).
+See the [deployment instructions](docs/self-hosting.md), or the [free Render + Neon
+guide](docs/deploy-render-neon.md) (Chinese).
 
 ## Course archive
 
