@@ -153,6 +153,10 @@ test('email codes verify a new account and later reset its password @mobile', as
   await page.fill('#inputPassword', 'Brand-new-password-1');
   await page.click('#loginButton');
   await expect(page.locator('#login-error')).toContainText('密码已更新');
+  // A half-typed code left in the hidden field does not block signing in.
+  await page.click('#recoverButton');
+  await page.fill('[name=emailCode]', '123');
+  await page.click('#recoverButton');
   await page.fill('#inputPassword', 'Brand-new-password-1');
   await page.click('#loginButton');
   await page.waitForURL(/app\.html/);

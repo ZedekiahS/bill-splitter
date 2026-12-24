@@ -188,6 +188,8 @@ function render() {
   form.elements.code.required = recovering && !useEmail;
   emailCode.hidden = !useEmail;
   form.elements.emailCode.required = useEmail;
+  // A hidden field is still validated unless it is disabled.
+  form.elements.emailCode.disabled = !useEmail;
   sendReset.setBusy(busy);
   methodToggle.hidden = !(recovering && mailEnabled);
   methodToggle.disabled = busy;
