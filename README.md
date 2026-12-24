@@ -1,7 +1,43 @@
 # Bill Splitter
 
-A web app for shared expenses, bill splitting, and repayment records, with a
-shared-ledger interface built in HTML, CSS, and JavaScript.
+**[Try the demo · 免注册体验](https://bill-splitter-7si2.onrender.com/app.html?demo=1)** · [Sign in or register](https://bill-splitter-7si2.onrender.com/) · [Deploy on Render + Neon](docs/deploy-render-neon.md)
+
+Track shared expenses for a trip, a household or a dinner with friends. Record
+who paid, split the cost and see who still owes whom. The interface is available
+in English and Chinese.
+
+![Bill Splitter showing a shared household's expenses, repayments and balances](docs/images/ledger-overview.png)
+
+The demo opens a sample ledger without an account. Try **Settle up** to see
+how two people can clear mutual debts with one transfer. Changes stay in your
+browser. To share a real ledger across devices, sign in and invite a friend.
+The free hosted app can take about a minute to wake up.
+
+## What you can do
+
+- **Share a ledger.** Add someone before they sign up, then approve their
+  claim so they can see past expenses and add new ones.
+- **Split the full receipt.** Attach a photo, include tax, tips and discounts,
+  and split by item, equal shares, units, percentages or exact amounts.
+  Bill Splitter works in integer cents so the shares add up to the total.
+- **Track foreign purchases.** Keep the original currency and exchange rate,
+  then adjust each share when the final charge posts.
+- **Settle balances.** Record partial repayments, offset mutual debts and
+  share a revocable personal statement. Money moves outside the app.
+
+<details>
+<summary>See the mobile layout</summary>
+
+![Mobile views of the same ledger showing the overview, expenses and settlement](docs/images/ledger-mobile.png)
+
+</details>
+
+## How it works
+
+The browser client uses HTML, CSS and JavaScript. A Fastify server on Node.js
+handles accounts, invitations and shared expenses in PostgreSQL. The hosted
+app runs on Render with a Neon database. The [original CSSE280 project](legacy/csse280/)
+is preserved separately.
 
 ## Run the application
 
@@ -27,11 +63,9 @@ launcher verifies the commit at startup and checks the listener's process
 arguments before reusing it. The public `GET /api/health` checks database readiness.
 
 Open [Bill Splitter](http://127.0.0.1:2801/index.html) and register with a name,
-email and password. Email is currently an unverified login identifier; email
-verification and email recovery delivery are required before unrestricted public
-registration. WeChat, QQ and phone login are deferred. See [deployment and backup
-instructions](docs/self-hosting.md). No public deployment or old account migration
-is performed by updating this repository.
+email and password. Save your recovery code when you register. Before opening
+registration to the public, configure and test email verification and password
+reset delivery. See the [deployment and backup instructions](docs/self-hosting.md).
 
 The optional [local experience](http://127.0.0.1:2801/app.html?demo=1) is independent
 of registered accounts. `node scripts/preview.mjs` is retained only for frontend
