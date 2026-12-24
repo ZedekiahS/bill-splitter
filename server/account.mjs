@@ -1,8 +1,10 @@
-import { randomBytes } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import { transaction } from './database.mjs';
-import { email, encode, hash, HttpError, matches, password } from './auth.mjs';
+import { mailErrorCodes } from './mailer.mjs';
+import { email, encode, HttpError, matches, password } from './auth.mjs';
 
-const TOKEN_HOURS = { verify: 48, reset: 1 };
+const CODE_MINUTES = 10,
+  CODE_ATTEMPTS = 5;
 const DELETED_NAME = '已注销用户';
 
 function displayName(value) {
@@ -10,13 +12,37 @@ function displayName(value) {
     throw new HttpError(400, '请填写不超过 40 个字的称呼。');
   return value.trim();
 }
-const tokenValue = (value) => {
-  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value))
-    throw new HttpError(400, '链接无效或已过期，请重新申请。', 'expired');
-  return value;
+const newCode = () => String(randomInt(1_000_000)).padStart(6, '0');
+const badCode = () => new HttpError(400, '验证码不正确或已过期，请核对或重新获取。', 'bad_code');
+const codeValue = (value) => {
+  const code = typeof value === 'string' ? value.replace(/\s/g, '') : '';
+  if (!/^\d{6}$/.test(code)) throw new HttpError(400, '请输入邮件里的 6 位验证码。', 'bad_code');
+  return code;
+};
+const mailText = {
+  verify: {
+    zh: (code) => ({
+      subject: `${code} 是你的 Bill Splitter 邮箱验证码`,
+      text: `你的邮箱验证码是：\n\n${code}\n\n${CODE_MINUTES} 分钟内有效，只能使用一次。请不要把它告诉任何人。\n\n如果这不是你本人的操作，忽略这封邮件即可。`,
+    }),
+    en: (code) => ({
+      subject: `${code} is your Bill Splitter verification code`,
+      text: `Your email verification code is:\n\n${code}\n\nIt is valid for ${CODE_MINUTES} minutes and works once. Do not share it with anyone.\n\nIf you did not ask for this, ignore this email.`,
+    }),
+  },
+  reset: {
+    zh: (code) => ({
+      subject: `${code} 是你的 Bill Splitter 重设密码验证码`,
+      text: `你的重设密码验证码是：\n\n${code}\n\n${CODE_MINUTES} 分钟内有效，只能使用一次。请不要把它告诉任何人。\n\n如果你没有申请重设密码，忽略这封邮件即可，你的密码不会改变。`,
+    }),
+    en: (code) => ({
+      subject: `${code} is your Bill Splitter password reset code`,
+      text: `Your password reset code is:\n\n${code}\n\nIt is valid for ${CODE_MINUTES} minutes and works once. Do not share it with anyone.\n\nIf you did not ask to reset your password, ignore this email. Your password will not change.`,
+    }),
+  },
 };
 
-export function accountService(pool, { auth, ledgers, mailer, publicBase, receiptStorage }) {
+export function accountService(pool, { auth, ledgers, mailer, receiptStorage }) {
   const signedIn = async (request) => {
     const user = request.user ?? (await auth.current(request));
     if (!user) throw new HttpError(401, '登录已过期，请重新登录。');
@@ -30,29 +56,62 @@ export function accountService(pool, { auth, ledgers, mailer, publicBase, receip
     if (!rows[0] || !(await matches(password(secret), rows[0].password_hash)))
       throw new HttpError(401, '当前密码不正确，请重试。', 'wrong_password');
   }
-  async function issue(client, userId, address, purpose) {
-    const raw = randomBytes(32).toString('base64url');
-    await client.query('DELETE FROM bs_email_tokens WHERE user_id=$1 AND purpose=$2', [
-      userId,
-      purpose,
-    ]);
-    await client.query(
-      `INSERT INTO bs_email_tokens(token_hash,user_id,purpose,email,expires_at)
-       VALUES($1,$2,$3,$4,now()+make_interval(hours => $5))`,
-      [hash(raw), userId, purpose, address, TOKEN_HOURS[purpose]],
-    );
-    return raw;
+  // One live code per account and purpose; a new one replaces the old one. Codes are
+  // short, so they are stored with the password hash rather than a fast digest.
+  async function issue(userId, address, purpose, encoded) {
+    await transaction(pool, async (client) => {
+      await client.query('SELECT id FROM bs_users WHERE id=$1 FOR UPDATE', [userId]);
+      await client.query('DELETE FROM bs_email_tokens WHERE user_id=$1 AND purpose=$2', [
+        userId,
+        purpose,
+      ]);
+      await client.query(
+        `INSERT INTO bs_email_tokens(token_hash,user_id,purpose,email,expires_at)
+         VALUES($1,$2,$3,$4,now()+make_interval(mins => $5))`,
+        [encoded, userId, purpose, address, CODE_MINUTES],
+      );
+    });
   }
-  async function consume(client, raw, purpose) {
-    const { rows } = await client.query(
-      `DELETE FROM bs_email_tokens WHERE token_hash=$1 AND purpose=$2 RETURNING user_id,email,
-       expires_at>now() AS live`,
-      [hash(tokenValue(raw)), purpose],
-    );
-    if (!rows[0]?.live) throw new HttpError(400, '链接无效或已过期，请重新申请。', 'expired');
-    return rows[0];
+  // Runs apply() only for the right code. A wrong try must be committed to count
+  // towards the limit, so failure is returned from the transaction, not thrown in it.
+  async function redeem(address, purpose, code, apply) {
+    const accepted = await transaction(pool, async (client) => {
+      const { rows } = await client.query(
+        `SELECT token_hash,user_id FROM bs_email_tokens
+         WHERE email=$1 AND purpose=$2 AND expires_at>now() AND attempts<$3 FOR UPDATE`,
+        [address, purpose, CODE_ATTEMPTS],
+      );
+      if (!rows[0]) return false;
+      const { token_hash: stored, user_id: userId } = rows[0];
+      if (!(await matches(code, stored))) {
+        await client.query('UPDATE bs_email_tokens SET attempts=attempts+1 WHERE token_hash=$1', [
+          stored,
+        ]);
+        return false;
+      }
+      await client.query('DELETE FROM bs_email_tokens WHERE token_hash=$1', [stored]);
+      await apply(client, userId);
+      return true;
+    });
+    if (!accepted) throw badCode();
   }
-  const link = (param, raw) => `${publicBase}/index.html?${param}=${raw}`;
+  // Guards the inbox, the provider's daily quota and the number of guesses per day.
+  async function limitSending(purpose, address) {
+    await auth.limit(`${purpose}-cooldown:${address}`, 1, {
+      seconds: 60,
+      message: '验证码刚发过，请 60 秒后再试。',
+    });
+    await auth.limit(`${purpose}-daily:${address}`, 10, {
+      seconds: 86400,
+      message: '这个邮箱今天获取验证码的次数过多，请明天再试。',
+    });
+  }
+  const message = (request, address, purpose, code) => ({
+    to: address,
+    ...mailText[purpose][request.body?.language === 'en' ? 'en' : 'zh'](code),
+  });
+  const mailFailed = (request, error) =>
+    request.log.warn({ event: 'mail.failed', ...mailErrorCodes(error) }, 'Email was not sent');
   const requireMail = () => {
     if (!mailer.enabled) throw new HttpError(503, '邮件服务尚未配置。', 'mail_disabled');
   };
@@ -179,66 +238,61 @@ export function accountService(pool, { auth, ledgers, mailer, publicBase, receip
       requireMail();
       const user = await signedIn(request);
       if (user.emailVerified) return { ok: true, alreadyVerified: true };
-      await auth.limit('verify-send:' + user.uid, 5);
-      const raw = await transaction(pool, (client) =>
-        issue(client, user.uid, user.email, 'verify'),
-      );
-      await mailer.send({
-        to: user.email,
-        subject: 'Bill Splitter：请验证你的邮箱',
-        text: `打开下面的链接，确认这个邮箱属于你（48 小时内有效）：\n\n${link('verify-email', raw)}\n\n如果这不是你本人的操作，忽略这封邮件即可。`,
-      });
+      await limitSending('verify', user.email);
+      const code = newCode();
+      await issue(user.uid, user.email, 'verify', await encode(code));
+      try {
+        await mailer.send(message(request, user.email, 'verify', code));
+      } catch (error) {
+        mailFailed(request, error);
+        throw new HttpError(502, '邮件没有发送成功，请稍后重试。', 'mail_failed');
+      }
       return { ok: true };
     },
 
     async verifyEmail(request) {
-      await auth.limit('verify-ip:' + request.ip, 30);
-      await transaction(pool, async (client) => {
-        const { user_id: userId, email: address } = await consume(
-          client,
-          request.body?.token,
-          'verify',
-        );
-        await client.query(
+      const user = await signedIn(request);
+      if (user.emailVerified) return { ok: true };
+      await auth.limit('verify-try:' + user.uid, 20);
+      await redeem(user.email, 'verify', codeValue(request.body?.code), (client) =>
+        client.query(
           "UPDATE bs_identities SET verified=true WHERE provider='email' AND user_id=$1 AND subject=$2",
-          [userId, address],
-        );
-      });
+          [user.uid, user.email],
+        ),
+      );
       return { ok: true };
     },
 
     async requestReset(request) {
       requireMail();
-      await auth.limit('reset-ip:' + request.ip, 20);
+      await auth.limit('reset-send-ip:' + request.ip, 20);
       const address = email(request.body?.email);
-      await auth.limit('reset-email:' + address, 5);
-      const raw = await transaction(pool, async (client) => {
-        const { rows } = await client.query(
-          "SELECT user_id FROM bs_identities WHERE provider='email' AND subject=$1",
-          [address],
-        );
-        return rows[0] ? issue(client, rows[0].user_id, address, 'reset') : null;
-      });
-      // The response is the same whether or not the address has an account.
-      if (raw)
-        await mailer.send({
-          to: address,
-          subject: 'Bill Splitter：重设密码',
-          text: `打开下面的链接设置新密码（1 小时内有效，只能使用一次）：\n\n${link('reset-password', raw)}\n\n如果你没有申请重设密码，忽略这封邮件即可，你的密码不会改变。`,
-        });
+      await limitSending('reset', address);
+      // The answer is the same, and takes about as long, whether or not the address
+      // has an account: the mail is sent in the background and failures are logged.
+      const code = newCode(),
+        encoded = await encode(code);
+      const { rows } = await pool.query(
+        "SELECT user_id FROM bs_identities WHERE provider='email' AND subject=$1",
+        [address],
+      );
+      if (rows[0]) {
+        await issue(rows[0].user_id, address, 'reset', encoded);
+        mailer
+          .send(message(request, address, 'reset', code))
+          .catch((error) => mailFailed(request, error));
+      }
       return { ok: true };
     },
 
     async resetPassword(request, reply) {
       await auth.limit('reset-ip:' + request.ip, 20);
-      const encoded = await encode(password(request.body?.password));
-      await transaction(pool, async (client) => {
-        const { user_id: userId, email: address } = await consume(
-          client,
-          request.body?.token,
-          'reset',
-        );
-        // Receiving the link also proves ownership of the address.
+      const address = email(request.body?.email),
+        code = codeValue(request.body?.code),
+        encoded = await encode(password(request.body?.password));
+      await redeem(address, 'reset', code, async (client, userId) => {
+        // Receiving the code also proves ownership of the address. The old recovery
+        // code stops working too: whoever set it up may not own this mailbox.
         await client.query(
           "UPDATE bs_identities SET password_hash=$2,verified=true,recovery_hash=NULL WHERE provider='email' AND user_id=$1 AND subject=$3",
           [userId, encoded, address],

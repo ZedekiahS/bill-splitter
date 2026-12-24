@@ -29,7 +29,7 @@
 ## 第三步：上线后检查
 
 1. 用电脑注册账号，建一个测试账本，记一笔账并上传一张小票。
-2. 在「我的账号」里点「设置恢复码」，生成并保存恢复码。试运行没有配置邮件，忘记密码只能靠它找回，请提醒朋友也保存。
+2. 在「我的账号」里点「设置恢复码」，生成并保存恢复码。配置邮件（第五步）之前，忘记密码只能靠它找回，请提醒朋友也保存。
 3. 用手机打开邀请链接，换一个账号加入，确认两边都能看到新账单。
 4. 请国内朋友分别用 Wi-Fi 和手机流量各打开一次，记下能否打开、大概多久。
 
@@ -50,11 +50,44 @@ Remove-Item Env:BS_DB
 备份文件含有账目和个人资料，请存放在私密位置，不要放进仓库。
 恢复方法见 [整库备份和恢复](self-hosting.md#整库备份和恢复)。
 
+## 第五步：开启邮箱验证码（可选）
+
+开启后，忘记密码时可以用邮箱收 6 位验证码重设密码，注册后也可以验证邮箱。不开启时网站照常使用。
+
+1. 打开 <https://www.brevo.com> 注册免费账号，并按页面提示完成账号资料。
+2. 在 **Settings > Senders, Domains, IPs > Senders** 点 **Add a sender**，填名称 `Bill Splitter` 和你的邮箱，
+   再输入 Brevo 发到这个邮箱的 6 位数字完成确认。
+3. 打开 <https://app.brevo.com/settings/keys/smtp>，在 **SMTP** 页生成一个 SMTP key，并记下页面上的登录名（Login）。
+   要用 SMTP key，不能用 API key。
+4. 在 Render 服务的 **Environment** 新增下面四项，保存并重新部署。服务器地址和端口已写在 `render.yaml` 里。
+
+   | 名称             | 值                                  |
+   | ---------------- | ----------------------------------- |
+   | `MAIL_TRANSPORT` | `smtp`                              |
+   | `SMTP_USER`      | Brevo SMTP 页上的登录名             |
+   | `SMTP_PASS`      | 刚生成的 SMTP key                   |
+   | `MAIL_FROM`      | `Bill Splitter <第 2 步确认的邮箱>` |
+
+5. 登录网站，在「我的账号 → 验证邮箱」发一封验证码。再用 QQ、163、Gmail、Outlook 各试一次，并查看垃圾邮件。
+
+SMTP key 相当于密码，只填到 Render，不要发给任何人，也不要写进代码或聊天。
+
+用 QQ、Gmail 等免费邮箱作发件人时，Brevo 会把发件地址换成它自己的域名，收件人可能觉得陌生，邮件也更容易进垃圾箱。
+如果测试时经常收不到，再买一个域名，在 Brevo 里完成域名验证，然后把 `MAIL_FROM` 换成该域名的地址。
+
+发不出邮件时，在 Render 的 **Logs** 里搜索 `mail.failed`：
+
+- `EAUTH`：登录名或 SMTP key 填错；或者 Brevo 拦截了陌生 IP，在 Brevo 右上角 **Security > Authorized IPs** 里检查。
+- `ETIMEDOUT`、`ESOCKET` 或 `ECONNECTION`：连不上邮件服务器，确认 `SMTP_PORT` 是 `2525`。
+- `EENVELOPE` 或 `EMESSAGE`：发件地址没有在 Brevo 确认，检查 `MAIL_FROM`。
+
+没有 `mail.failed` 但仍收不到，到 Brevo 的 **Transactional > Logs** 查看投递结果。
+
 ## 免费版的限制
 
 - **休眠**：15 分钟没人访问就休眠，下次打开约等 1 分钟。休眠期间不会发送提醒。
 - **数据库**：容量 1 GB，每月 100 CU-hours。按最小规格 0.25 CU 算，约可运行 400 小时，没人使用时自动暂停。
-- **邮件**：Render 免费版封锁 25、465、587 端口。以后要用邮件，需选支持其他端口（例如 2525）的服务商。
+- **邮件**：Render 免费版封锁 25、465、587 端口，所以邮件走 Brevo 的 2525 端口。Brevo 免费版每天最多 300 封。
 - **小票识别**：Windows 识别器不能在 Render 上运行。没有配置 `ANTHROPIC_API_KEY` 时，小票只能作为附件上传。
 - **绑定自己的域名后**：在 **Environment** 新增 `PUBLIC_ORIGINS`，值为 `https://你的域名,https://原来的地址.onrender.com`，否则新域名无法登录。
 
@@ -69,5 +102,6 @@ Remove-Item Env:BS_DB
 修正方法：在 **Environment** 里改 `DATABASE_URL`，保存并重新构建部署。
 日志中关于 `sslmode` 的 `SECURITY WARNING` 不影响使用，当前版本会校验证书。
 
-参考：[Render 免费版](https://render.com/docs/free)、[Render Blueprint](https://render.com/docs/infrastructure-as-code)、
+参考：[Render 免费版](https://render.com/docs/free)、[Brevo SMTP](https://developers.brevo.com/docs/smtp-integration)、
+[Brevo 发件人要求](https://help.brevo.com/hc/en-us/articles/14925263522578)、[Render Blueprint](https://render.com/docs/infrastructure-as-code)、
 [Neon 连接方式](https://neon.com/docs/connect/connection-pooling)、[Neon 免费版限制](https://neon.com/faqs/free-plan-limits-and-quotas)

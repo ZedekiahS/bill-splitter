@@ -26,6 +26,13 @@ services:
       # Neon direct connection string. Render asks for it once; never commit it.
       - key: DATABASE_URL
         sync: false
+      # Email codes stay off until MAIL_TRANSPORT=smtp, SMTP_USER, SMTP_PASS and
+      # MAIL_FROM are added in the dashboard (see the guide). Free services block
+      # ports 25, 465 and 587; Brevo also listens on 2525.
+      - key: SMTP_HOST
+        value: smtp-relay.brevo.com
+      - key: SMTP_PORT
+        value: '2525'
       # Private networks (Render's proxy) and Cloudflare's published edge ranges
       # (https://www.cloudflare.com/ips/), so sign-in limits use the visitor's IP.
       - key: TRUST_PROXY

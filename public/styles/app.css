@@ -1374,6 +1374,10 @@ dialog.wide-dialog {
   font-size: 13px;
   line-height: 1.75;
 }
+.form-error.form-notice {
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
 .entry-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 270px;
@@ -1746,6 +1750,15 @@ dialog.wide-dialog {
 #recoverButton {
   float: right;
   color: var(--muted);
+}
+#sendResetCode {
+  margin-bottom: 20px;
+}
+#account-verify-send {
+  margin-block: 14px 20px;
+}
+#resendVerifyCode {
+  margin-top: 12px;
 }
 .login-demo {
   border-top: 1px solid var(--border);

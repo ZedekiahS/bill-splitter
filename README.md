@@ -64,8 +64,8 @@ arguments before reusing it. The public `GET /api/health` checks database readin
 
 Open [Bill Splitter](http://127.0.0.1:2801/index.html) and register with a name,
 email and password. Save your recovery code when you register. Before opening
-registration to the public, configure and test email verification and password
-reset delivery. See the [deployment and backup instructions](docs/self-hosting.md).
+registration to the public, configure email and test that verification and password
+reset codes arrive. See the [deployment and backup instructions](docs/self-hosting.md).
 
 The optional [local experience](http://127.0.0.1:2801/app.html?demo=1) is independent
 of registered accounts. `node scripts/preview.mjs` is retained only for frontend
@@ -384,8 +384,10 @@ Draft recovery, export and ledger archiving are covered in
   expense totals, outstanding amounts and member balances.
 - New accounts receive a one-time recovery code; existing accounts can generate one
   using the current password in account settings. Password reset consumes the code
-  and revokes all sessions. Keep the code outside the app. Email/SMS recovery is not
-  configured, and an account without its password or saved code cannot self-recover.
+  and revokes all sessions. Keep the code outside the app. When the server has email
+  configured, a 6-digit code sent to the registered address also resets the password;
+  it is valid for 10 minutes and 5 tries, revokes all sessions and voids the recovery
+  code. Without email, an account with neither password nor saved code cannot self-recover.
 
 See [the complete follow-up checklist and evidence](docs/review/flow-completion-2026-11-06.md).
 

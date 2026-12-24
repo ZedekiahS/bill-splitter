@@ -14,6 +14,7 @@ export const loginMessages = {
   密码: 'Password',
   登录并继续: 'Sign in and continue',
   '正在登录…': 'Signing in…',
+  '正在保存…': 'Saving…',
   注册新账号: 'Create an account',
   '正在注册…': 'Creating account…',
   已有学校账号: 'Have a school account?',

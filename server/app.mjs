@@ -73,7 +73,6 @@ export async function buildApp({
     auth,
     ledgers,
     mailer,
-    publicBase,
     receiptStorage,
   });
   const reminders = reminderService(pool, { ledgers, mailer, push, publicBase, log: app.log });
@@ -193,7 +192,6 @@ export async function buildApp({
   app.post('/api/auth/recovery-code', (request) => auth.recoveryCode(request));
   app.post('/api/auth/recover', (request, reply) => auth.recover(request, reply));
   app.get('/api/auth/config', () => account.config());
-  app.post('/api/auth/verify-email', (request) => account.verifyEmail(request));
   app.post('/api/auth/reset-request', (request) => account.requestReset(request));
   app.post('/api/auth/reset-password', (request, reply) => account.resetPassword(request, reply));
   app.post('/api/account/profile', (request) => account.updateProfile(request));
@@ -202,6 +200,7 @@ export async function buildApp({
     account.signOutEverywhere(request, reply),
   );
   app.post('/api/account/verification-email', (request) => account.sendVerification(request));
+  app.post('/api/account/verify-email', (request) => account.verifyEmail(request));
   app.get('/api/account/export', (request) => account.exportData(request));
   app.get('/api/account/deletion-plan', (request) => account.deletionPlan(request));
   app.post('/api/account/delete', (request, reply) => account.deleteAccount(request, reply));

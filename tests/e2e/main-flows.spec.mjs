@@ -1,5 +1,13 @@
 import { test, expect } from '@playwright/test';
-import { addExpense, addMember, createLedger, register } from './helpers.mjs';
+import {
+  addExpense,
+  addMember,
+  createLedger,
+  PASSWORD,
+  register,
+  setEmailCode,
+  uniqueEmail,
+} from './helpers.mjs';
 
 test('a new account creates a ledger, adds a member and splits an expense @mobile', async ({
   page,
@@ -111,6 +119,47 @@ test('account settings change the display name', async ({ page }) => {
   await page.click('#reminder-form [type=submit]');
   await expect(page.getByText('提醒设置已保存。')).toBeVisible();
   await expect(page.locator('#reminder-form [name=overdueDays]')).toHaveValue('14');
+});
+
+test('email codes verify a new account and later reset its password @mobile', async ({ page }) => {
+  const email = uniqueEmail('Mail');
+  await page.goto('/index.html');
+  await page.click('#signupButton');
+  await page.fill('[name=displayName]', 'Mail');
+  await page.fill('#inputEmail', email);
+  await page.fill('#inputPassword', PASSWORD);
+  await page.click('#loginButton');
+  await page.getByRole('button', { name: '已保存，进入账本' }).click();
+  await expect(page.locator('#resendVerifyCode')).toContainText('秒后可重新发送');
+  await setEmailCode(email, 'verify', '123456');
+  await page.fill('#verifyEmailForm [name=code]', '654321');
+  await page.click('#verifyEmailForm [type=submit]');
+  await expect(page.getByText('验证码不正确或已过期')).toBeVisible();
+  await page.fill('#verifyEmailForm [name=code]', '123456');
+  await page.click('#verifyEmailForm [type=submit]');
+  await page.waitForURL(/app\.html/);
+  await page.click('[data-action="account"] >> visible=true');
+  await expect(page.locator('.account-status')).toHaveText('已验证');
+  await page.click('#sign-out');
+  await page.waitForURL(/index\.html/);
+
+  await page.click('#recoverButton');
+  await page.fill('#inputEmail', email);
+  await page.click('#sendResetCode');
+  await expect(page.locator('#login-error')).toContainText('如果这个邮箱已注册');
+  await expect(page.locator('#sendResetCode')).toBeDisabled();
+  await setEmailCode(email, 'reset', '246810');
+  await page.fill('[name=emailCode]', '246810');
+  await page.fill('#inputPassword', 'Brand-new-password-1');
+  await page.click('#loginButton');
+  await expect(page.locator('#login-error')).toContainText('密码已更新');
+  // A half-typed code left in the hidden field does not block signing in.
+  await page.click('#recoverButton');
+  await page.fill('[name=emailCode]', '123');
+  await page.click('#recoverButton');
+  await page.fill('#inputPassword', 'Brand-new-password-1');
+  await page.click('#loginButton');
+  await page.waitForURL(/app\.html/);
 });
 
 test('smart entry turns a sentence into a pre-filled expense form', async ({ page }) => {
