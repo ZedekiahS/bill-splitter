@@ -1,6 +1,9 @@
 // Account settings dialogs: name, password, sign-out everywhere, email
 // verification, data export and account deletion. app.mjs supplies the shared
 // dialog and form helpers so this module holds no page state of its own.
+import { codeInput, resendButton } from './email-code.mjs';
+import { getLanguage, translateError } from './i18n.mjs';
+
 export function createAccountSettings({
   openDialog,
   submitForm,
@@ -81,12 +84,37 @@ export function createAccountSettings({
     if (!(await mailEnabled())) return;
     openDialog(
       t('验证邮箱'),
-      `<form id="account-verify-form"><p>${t('我们会给 {email} 发一封验证邮件，链接 48 小时内有效。', { email: escape(currentUser().email || '') })}</p>${actions('发送验证邮件')}</form>`,
+      `<form id="account-verify-form"><p>${t('我们会给 {email} 发一封带 6 位验证码的邮件，10 分钟内有效。没收到请查看垃圾邮件。', { email: escape(currentUser().email || '') })}</p><button class="button secondary full-width" type="button" id="account-verify-send"></button>${field('邮箱验证码', codeInput())}${actions('验证邮箱')}</form>`,
     );
-    document.querySelector('#account-verify-form').addEventListener('submit', (event) =>
-      submitForm(event, async () => {
-        await apiRequest('/api/account/verification-email', { method: 'POST', body: {} });
-        openDialog(t('验证邮箱'), `<p>${t('验证邮件已发送，请查收。')}</p>`);
+    const form = document.querySelector('#account-verify-form'),
+      button = form.querySelector('#account-verify-send'),
+      send = resendButton(button);
+    button.addEventListener('click', async () => {
+      const slot = form.querySelector('.form-error');
+      slot.hidden = true;
+      send.setBusy(true);
+      try {
+        await apiRequest('/api/account/verification-email', {
+          method: 'POST',
+          body: { language: getLanguage() },
+        });
+        send.started();
+        form.elements.code.focus();
+      } catch (error) {
+        slot.textContent = translateError(error);
+        slot.hidden = false;
+      } finally {
+        send.setBusy(false);
+      }
+    });
+    form.addEventListener('submit', (event) =>
+      submitForm(event, async (data) => {
+        await apiRequest('/api/account/verify-email', {
+          method: 'POST',
+          body: { code: data.get('code') },
+        });
+        currentUser().emailVerified = true;
+        openDialog(t('验证邮箱'), `<p>${t('邮箱已验证。')}</p>`);
       }),
     );
   }

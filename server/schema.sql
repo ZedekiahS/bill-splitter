@@ -70,13 +70,18 @@ CREATE TABLE IF NOT EXISTS bs_closed_statements (
 ALTER TABLE bs_statement_links ADD COLUMN IF NOT EXISTS can_reply boolean NOT NULL DEFAULT false;
 ALTER TABLE bs_statement_links ADD COLUMN IF NOT EXISTS include_details boolean NOT NULL DEFAULT false;
 
--- One-time links sent by email (verification, password reset). Only hashes are stored.
+-- One-time 6-digit codes sent by email (verification, password reset). Only salted
+-- scrypt hashes are stored; attempts counts wrong tries.
 CREATE TABLE IF NOT EXISTS bs_email_tokens (
   token_hash text PRIMARY KEY, user_id uuid NOT NULL REFERENCES bs_users(id),
   purpose text NOT NULL CHECK (purpose IN ('verify','reset')), email text NOT NULL,
   expires_at timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS bs_email_tokens_user ON bs_email_tokens(user_id, purpose);
+CREATE INDEX IF NOT EXISTS bs_email_tokens_email ON bs_email_tokens(email, purpose);
+ALTER TABLE bs_email_tokens ADD COLUMN IF NOT EXISTS attempts integer NOT NULL DEFAULT 0;
+-- Rows from the earlier emailed links have no salt and cannot be used as codes.
+DELETE FROM bs_email_tokens WHERE position(':' in token_hash) = 0;
 ALTER TABLE bs_users ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
 
 -- Receipts may live in S3-compatible object storage (server/receipt-storage.mjs);

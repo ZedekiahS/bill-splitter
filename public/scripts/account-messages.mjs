@@ -34,10 +34,6 @@ export default {
   '密码已更新，其他设备已退出登录。': 'Password updated. Other devices have been signed out.',
   '包括这台设备在内，所有已登录的设备都会退出。':
     'Every signed-in device, including this one, will be signed out.',
-  '我们会给 {email} 发一封验证邮件，链接 48 小时内有效。':
-    'We will send a verification email to {email}. The link is valid for 48 hours.',
-  发送验证邮件: 'Send verification email',
-  '验证邮件已发送，请查收。': 'Verification email sent. Check your inbox.',
   '导出失败，请重试。': 'Export failed. Please try again.',
   '你还是下面这些共同账本的管理员，而且还有其他成员在用。请先在账本的成员页把管理员移交给其他成员，再注销账号。':
     'You still own these shared ledgers and other members use them. Hand ownership to another member on each ledger’s Members page before deleting your account.',
@@ -54,11 +50,31 @@ export default {
   '当前密码不正确，请重试。': 'The current password is incorrect. Please try again.',
   '请确认注销账号。': 'Confirm that you want to delete your account.',
   '邮件服务尚未配置。': 'Email is not set up on this server.',
-  '链接无效或已过期，请重新申请。': 'This link is invalid or has expired. Request a new one.',
-  发送重设密码邮件: 'Email me a reset link',
-  '如果这个邮箱已注册，你会收到一封重设密码的邮件。链接 1 小时内有效。':
-    'If this email has an account, you will receive a reset link. It is valid for 1 hour.',
-  '为你的账号设置一个新密码。': 'Choose a new password for your account.',
+  '我们会给 {email} 发一封带 6 位验证码的邮件，10 分钟内有效。没收到请查看垃圾邮件。':
+    'We will email a 6-digit code to {email}. It is valid for 10 minutes. If it does not arrive, check your spam folder.',
+  邮箱验证码: 'Email code',
+  发送验证码: 'Email me a code',
+  重新发送验证码: 'Send another code',
+  '{seconds} 秒后可重新发送': 'Send again in {seconds}s',
+  验证并进入账本: 'Verify and open my ledger',
+  以后再说: 'Not now',
+  改用恢复码: 'Use a recovery code instead',
+  改用邮箱验证码: 'Use an email code instead',
+  '请输入发到你注册邮箱的 6 位验证码，确认以后能用它找回密码。':
+    'Enter the 6-digit code sent to your email, so you know you can use it to reset your password later.',
+  '用注册邮箱收取验证码，并设置新密码。':
+    'Get a code at the email you registered with and choose a new password.',
+  '如果这个邮箱已注册，验证码会在几分钟内送达，10 分钟内有效。没收到请查看垃圾邮件。':
+    'If this email has an account, a code will arrive within a few minutes and is valid for 10 minutes. If it does not arrive, check your spam folder.',
+  '密码已更新，请使用新密码登录。原来的恢复码已失效，登录后可在账号设置里重新生成。':
+    'Password updated. Sign in with your new password. Your old recovery code no longer works; you can generate a new one in account settings.',
+  '请输入邮件里的 6 位验证码。': 'Enter the 6-digit code from the email.',
+  '验证码不正确或已过期，请核对或重新获取。':
+    'This code is incorrect or has expired. Check it or request a new one.',
+  '验证码刚发过，请 60 秒后再试。': 'A code was just sent. Try again in 60 seconds.',
+  '这个邮箱今天获取验证码的次数过多，请明天再试。':
+    'Too many codes were requested for this email today. Try again tomorrow.',
+  '邮件没有发送成功，请稍后重试。': 'The email could not be sent. Please try again later.',
   '邮箱已验证。': 'Your email is verified.',
   '已保存，进入账本': 'Saved, open my ledger',
   设置恢复码: 'Set up a recovery code',

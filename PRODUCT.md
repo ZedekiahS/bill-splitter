@@ -18,7 +18,7 @@ People sharing expenses. The current implementation targets friends, roommates a
 
 - The HTML/JavaScript frontend uses a self-hosted Node.js API and PostgreSQL, with email/password sessions. Retained Firebase source is inactive; old accounts and records have not been migrated or deleted.
 - Customer-facing previews use the same copy and interaction standards as the product. Explain test environments and verification limits in the conversation or documentation, not in extra UI banners. Isolate synthetic data from real accounts.
-- Email/password login supports preconfigured one-time recovery codes. Email verification/delivery and +86/WeChat/QQ login remain later work; unrestricted public registration is not ready.
+- Email/password login supports preconfigured one-time recovery codes. Emailed 6-digit codes for optional address verification and password reset work once SMTP is configured; +86/WeChat/QQ login remain later work; unrestricted public registration is not ready.
 - Repayments are recorded confirmations, not payment processing. Opening or copying a message does not mean it was sent.
 - A temporary member is not an authenticated account. Shared-ledger claiming requires an account and ledger-owner approval.
 - Any current member of an active ledger can add a named temporary participant,

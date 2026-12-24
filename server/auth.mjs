@@ -69,14 +69,14 @@ export function authService(
       .find((v) => v.startsWith(cookieName + '='))
       ?.slice(cookieName.length + 1) ||
     '';
-  async function limit(key, max) {
+  async function limit(key, max, { seconds = 900, message = '尝试次数过多，请稍后再试。' } = {}) {
     const { rows } = await pool.query(
-      `INSERT INTO bs_auth_limits(key,count,expires_at) VALUES($1,1,now()+interval '15 minutes')
+      `INSERT INTO bs_auth_limits(key,count,expires_at) VALUES($1,1,now()+make_interval(secs => $2))
       ON CONFLICT(key) DO UPDATE SET count=CASE WHEN bs_auth_limits.expires_at<now() THEN 1 ELSE bs_auth_limits.count+1 END,
-      expires_at=CASE WHEN bs_auth_limits.expires_at<now() THEN now()+interval '15 minutes' ELSE bs_auth_limits.expires_at END RETURNING count`,
-      [hash(key)],
+      expires_at=CASE WHEN bs_auth_limits.expires_at<now() THEN now()+make_interval(secs => $2) ELSE bs_auth_limits.expires_at END RETURNING count`,
+      [hash(key), seconds],
     );
-    if (rows[0].count > max) fail('尝试次数过多，请稍后再试。', 429);
+    if (rows[0].count > max) fail(message, 429);
   }
   async function session(client, userId, reply, request) {
     const raw = randomBytes(32).toString('base64url');

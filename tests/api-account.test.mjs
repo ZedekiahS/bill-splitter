@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { randomUUID } from 'node:crypto';
+import { hash } from '../server/auth.mjs';
 import { database, migrate } from '../server/database.mjs';
 import { buildApp } from '../server/app.mjs';
 
@@ -67,8 +68,11 @@ async function login(email, password = PASSWORD) {
 const me = async (user) => (await request('GET', '/api/auth/me', undefined, user)).json().user;
 const command = (user, ledger, type, args) =>
   good('POST', `/api/ledgers/${ledger}/commands`, { type, args }, user);
-const lastLink = (param) =>
-  new URL(outbox.at(-1).text.match(/https?:\/\/\S+/)[0]).searchParams.get(param);
+const lastCode = () => outbox.at(-1).text.match(/^\d{6}$/m)[0];
+const wrongCode = (code) => String((Number(code) + 1) % 1_000_000).padStart(6, '0');
+// The one-minute pause between codes, without waiting for it.
+const skipCooldown = () =>
+  pool.query("UPDATE bs_auth_limits SET expires_at=now()-interval '1 second' WHERE count<=2");
 
 test('profile name and password changes; password change signs out other devices', async () => {
   const alice = await register('Alice');
@@ -118,48 +122,137 @@ test('sign out everywhere revokes every session', async () => {
   );
 });
 
-test('email verification and password reset use single-use emailed links', async () => {
+test('an emailed code verifies the address once', async () => {
   const cara = await register('Cara');
   assert.equal((await good('GET', '/api/auth/config')).mail, true);
   assert.equal((await me(cara)).emailVerified, false);
-  await good('POST', '/api/account/verification-email', {}, cara);
-  assert.equal(outbox.at(-1).to, cara.email);
-  const verify = lastLink('verify-email');
-  await good('POST', '/api/auth/verify-email', { token: verify });
-  assert.equal((await me(cara)).emailVerified, true);
   assert.equal(
-    (await request('POST', '/api/auth/verify-email', { token: verify })).statusCode,
+    (await request('POST', '/api/account/verify-email', { code: '123456' })).statusCode,
+    401,
+  );
+  await good('POST', '/api/account/verification-email', { language: 'en' }, cara);
+  assert.equal(outbox.at(-1).to, cara.email);
+  assert.match(outbox.at(-1).subject, /verification code/);
+  const code = lastCode();
+  const again = await request('POST', '/api/account/verification-email', {}, cara);
+  assert.equal(again.statusCode, 429, 'a second code needs a one-minute pause');
+  // Another account cannot use the code, and it is no password reset code either.
+  const other = await register('Other');
+  assert.equal(
+    (await request('POST', '/api/account/verify-email', { code }, other)).statusCode,
     400,
   );
+  assert.equal(
+    (
+      await request('POST', '/api/auth/reset-password', {
+        email: cara.email,
+        code,
+        password: 'Reset-strong-789!',
+      })
+    ).statusCode,
+    400,
+  );
+  const wrong = await request('POST', '/api/account/verify-email', { code: wrongCode(code) }, cara);
+  assert.equal(wrong.json().error.code, 'bad_code');
+  await good('POST', '/api/account/verify-email', { code: ` ${code} ` }, cara);
+  assert.equal((await me(cara)).emailVerified, true);
+  const { rows } = await pool.query('SELECT 1 FROM bs_email_tokens WHERE user_id=$1', [cara.uid]);
+  assert.equal(rows.length, 0);
+});
 
-  const { code } = await good('POST', '/api/auth/recovery-code', { password: PASSWORD }, cara);
-  const sent = outbox.length;
-  await good('POST', '/api/auth/reset-request', { email: `nobody-${randomUUID()}@example.test` });
+test('an emailed code resets the password once and signs out every device', async () => {
+  const cleo = await register('Cleo');
+  const next = 'Reset-strong-789!';
+  const reset = (code, password = next, email = cleo.email) =>
+    request('POST', '/api/auth/reset-password', { email, code, password });
+  const { code: recovery } = await good(
+    'POST',
+    '/api/auth/recovery-code',
+    { password: PASSWORD },
+    cleo,
+  );
+  const sent = outbox.length,
+    nobody = `nobody-${randomUUID()}@example.test`;
+  await good('POST', '/api/auth/reset-request', { email: nobody });
   assert.equal(outbox.length, sent, 'unknown addresses get the same answer and no mail');
-  await good('POST', '/api/auth/reset-request', { email: cara.email });
-  const reset = lastLink('reset-password');
-  await good('POST', '/api/auth/reset-password', { token: reset, password: 'Reset-strong-789!' });
-  assert.equal(await me(cara), null, 'reset signs out every session');
+  assert.equal(
+    (await request('POST', '/api/auth/reset-request', { email: nobody })).statusCode,
+    429,
+    'the pause does not reveal whether the address has an account',
+  );
+  await good('POST', '/api/auth/reset-request', { email: cleo.email.toUpperCase() });
+  assert.equal(outbox.at(-1).to, cleo.email);
+  const first = lastCode();
+  const { rows } = await pool.query('SELECT token_hash FROM bs_email_tokens WHERE user_id=$1', [
+    cleo.uid,
+  ]);
+  assert.ok(rows.length === 1 && !rows[0].token_hash.includes(first));
+
+  // Five wrong tries use the code up, even when they arrive together.
+  await Promise.all(Array.from({ length: 5 }, () => reset(wrongCode(first))));
+  assert.equal((await reset(first)).statusCode, 400);
+  assert.equal((await me(cleo)).uid, cleo.uid, 'failed tries change nothing');
+
+  await skipCooldown();
+  await good('POST', '/api/auth/reset-request', { email: cleo.email });
+  const expired = lastCode();
+  await pool.query("UPDATE bs_email_tokens SET expires_at=now()-interval '1 second'");
+  assert.equal((await reset(expired)).statusCode, 400);
+
+  await skipCooldown();
+  await good('POST', '/api/auth/reset-request', { email: cleo.email });
+  const code = lastCode();
+  assert.equal((await reset(code, 'short')).statusCode, 400);
+  assert.equal((await reset(code, next, nobody)).statusCode, 400);
+  const raced = await Promise.all([reset(code), reset(code)]);
+  assert.deepEqual(raced.map((r) => r.statusCode).sort(), [200, 400], 'a code works once');
+  assert.equal(await me(cleo), null, 'reset signs out every session');
   assert.equal(
     (
       await request('POST', '/api/auth/recover', {
-        email: cara.email,
-        code,
+        email: cleo.email,
+        code: recovery,
         password: 'Another-strong-456!',
       })
     ).statusCode,
     401,
   );
-  assert.equal((await login(cara.email, 'Reset-strong-789!')).statusCode, 200);
-  assert.equal(
-    (
-      await request('POST', '/api/auth/reset-password', {
-        token: reset,
-        password: 'Again-strong-1!',
-      })
-    ).statusCode,
-    400,
-  );
+  assert.equal((await login(cleo.email)).statusCode, 401);
+  const signedIn = await login(cleo.email, next);
+  assert.equal(signedIn.statusCode, 200);
+  assert.equal((await me({ cookie: cookieOf(signedIn) })).emailVerified, true);
+});
+
+test('one address receives at most ten codes a day', async () => {
+  const cody = await register('Cody');
+  await pool.query('DELETE FROM bs_auth_limits');
+  const sent = outbox.length;
+  for (let i = 0; i < 11; i++) {
+    const { statusCode } = await request('POST', '/api/auth/reset-request', { email: cody.email });
+    assert.equal(statusCode, i < 10 ? 200 : 429);
+    await skipCooldown();
+    // skipCooldown() also expires the daily counter while it is small; restore it.
+    await pool.query("UPDATE bs_auth_limits SET expires_at=now()+interval '1 day' WHERE key=$1", [
+      hash('reset-daily:' + cody.email),
+    ]);
+  }
+  assert.equal(outbox.length, sent + 10);
+});
+
+test('a failed delivery is reported for verification but not for a reset request', async () => {
+  const cole = await register('Cole');
+  const send = mailer.send;
+  mailer.send = async () => {
+    throw Object.assign(new Error('550 rejected ' + cole.email), { code: 'EENVELOPE' });
+  };
+  try {
+    const failed = await request('POST', '/api/account/verification-email', {}, cole);
+    assert.equal(failed.statusCode, 502);
+    assert.equal(failed.json().error.code, 'mail_failed');
+    await good('POST', '/api/auth/reset-request', { email: cole.email });
+  } finally {
+    mailer.send = send;
+  }
 });
 
 test('account deletion requires handing over shared ledgers, then leaves and removes data', async () => {

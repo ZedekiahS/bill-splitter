@@ -1,4 +1,6 @@
 import { expect } from '@playwright/test';
+import pg from 'pg';
+import { encode } from '../../server/auth.mjs';
 
 export const PASSWORD = 'Strong-local-test-123!';
 let counter = 0;
@@ -13,8 +15,26 @@ export async function register(page, name, email = uniqueEmail(name)) {
   await page.fill('#inputPassword', PASSWORD);
   await page.click('#loginButton');
   await page.getByRole('button', { name: '已保存，进入账本' }).click();
+  await page.getByRole('button', { name: '以后再说' }).click();
   await page.waitForURL(/app\.html/);
   return email;
+}
+
+// Only a hash of an emailed code is stored, so tests swap in one they know.
+export async function setEmailCode(email, purpose, code) {
+  const client = new pg.Client({
+    connectionString: process.env.E2E_DATABASE_URL || process.env.TEST_DATABASE_URL,
+  });
+  await client.connect();
+  try {
+    const { rowCount } = await client.query(
+      'UPDATE bs_email_tokens SET token_hash=$3 WHERE email=$1 AND purpose=$2',
+      [email, purpose, await encode(code)],
+    );
+    expect(rowCount).toBe(1);
+  } finally {
+    await client.end();
+  }
 }
 
 export async function createLedger(page, title) {

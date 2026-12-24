@@ -1,6 +1,7 @@
 import './login-i18n.mjs';
-import { t, translateError, translatePage } from './i18n.mjs';
+import { t, getLanguage, translateError, translatePage } from './i18n.mjs';
 import { apiRequest, currentSession } from './api-store.mjs';
+import { codeInput, resendButton } from './email-code.mjs';
 import { registerServiceWorker, clearPrivateCache } from './pwa.mjs';
 registerServiceWorker();
 const form = document.querySelector('#emailLoginForm'),
@@ -12,17 +13,8 @@ let registering = false,
   busy = false,
   recovering = false,
   mailEnabled = false,
+  byEmail = false,
   pendingRecovery = null;
-// One-time links from emails: ?verify-email=… and ?reset-password=…
-const linkParams = new URLSearchParams(location.search);
-let resetToken = linkParams.get('reset-password');
-const verifyToken = linkParams.get('verify-email');
-if (resetToken || verifyToken) {
-  linkParams.delete('reset-password');
-  linkParams.delete('verify-email');
-  const rest = linkParams.toString();
-  history.replaceState(null, '', location.pathname + (rest ? '?' + rest : ''));
-}
 const recoveryToggle = document.querySelector('#recoverButton');
 const recoveryLabel = document.createElement('label');
 recoveryLabel.className = 'form-field';
@@ -30,44 +22,116 @@ recoveryLabel.hidden = true;
 recoveryLabel.innerHTML =
   '<span class="field-label" data-i18n="恢复码">恢复码</span><input class="form-input" name="code" autocomplete="off" spellcheck="false" maxlength="32"><small class="form-hint" data-i18n="输入注册时或账号设置中保存的一次性恢复码。">输入注册时或账号设置中保存的一次性恢复码。</small>';
 form.insertBefore(recoveryLabel, error);
-const emailReset = document.createElement('button');
-emailReset.type = 'button';
-emailReset.className = 'button secondary full-width';
-emailReset.hidden = true;
-emailReset.dataset.i18n = '发送重设密码邮件';
-emailReset.textContent = '发送重设密码邮件';
-form.append(emailReset);
+// Email reset: send a 6-digit code, then enter it above the new password.
+const emailCode = document.createElement('div');
+emailCode.hidden = true;
+emailCode.innerHTML = `<button class="button secondary full-width" type="button" id="sendResetCode"></button><label class="form-field"><span class="field-label" data-i18n="邮箱验证码">邮箱验证码</span>${codeInput('emailCode')}</label>`;
+form.insertBefore(emailCode, form.elements.password.closest('label'));
+const sendReset = resendButton(emailCode.querySelector('button'));
+const methodToggle = document.createElement('button');
+methodToggle.type = 'button';
+methodToggle.id = 'recoveryMethodButton';
+methodToggle.className = 'button quiet full-width';
+methodToggle.hidden = true;
+form.append(methodToggle);
 const notice = (message) => {
   error.textContent = t(message);
+  error.classList.add('form-notice');
   error.hidden = false;
 };
-emailReset.addEventListener('click', async () => {
-  if (busy) return;
-  if (!form.elements.email.reportValidity()) return;
+const fail = (problem) => {
+  error.textContent = translateError(problem);
+  error.classList.remove('form-notice');
+  error.hidden = false;
+};
+emailCode.querySelector('button').addEventListener('click', async () => {
+  if (busy || !form.elements.email.reportValidity()) return;
   busy = true;
+  error.hidden = true;
   render();
   try {
     await apiRequest('/api/auth/reset-request', {
       method: 'POST',
-      body: { email: form.elements.email.value },
+      body: { email: form.elements.email.value, language: getLanguage() },
     });
-    notice('如果这个邮箱已注册，你会收到一封重设密码的邮件。链接 1 小时内有效。');
+    sendReset.started();
+    notice('如果这个邮箱已注册，验证码会在几分钟内送达，10 分钟内有效。没收到请查看垃圾邮件。');
+    form.elements.emailCode.focus();
   } catch (problem) {
-    error.textContent = translateError(problem);
-    error.hidden = false;
+    fail(problem);
   } finally {
     busy = false;
     render();
   }
+});
+// A code belongs to one address, so another address may request its own at once.
+form.elements.email.addEventListener('input', () => sendReset.reset());
+methodToggle.addEventListener('click', () => {
+  byEmail = !byEmail;
+  error.hidden = true;
+  render();
 });
 const recoverySaved = document.createElement('section');
 recoverySaved.hidden = true;
 recoverySaved.innerHTML =
   '<label class="form-field"><span class="field-label" data-i18n="恢复码">恢复码</span><input class="form-input" readonly></label><button class="button primary full-width" type="button" data-i18n="已保存，进入账本">已保存，进入账本</button>';
 form.parentNode.append(recoverySaved);
-recoverySaved
-  .querySelector('button')
+recoverySaved.querySelector('button').addEventListener('click', () => {
+  if (!mailEnabled) return location.replace(destination());
+  verifying = true;
+  render();
+  sendVerification();
+});
+// Optional last step of registration. The account already works without it, so an
+// email that never arrives cannot lock anyone out.
+let verifying = false;
+const verifyForm = document.createElement('form');
+verifyForm.id = 'verifyEmailForm';
+verifyForm.hidden = true;
+verifyForm.innerHTML = `<label class="form-field"><span class="field-label" data-i18n="邮箱验证码">邮箱验证码</span>${codeInput()}</label><p class="form-error" role="alert" hidden></p><button class="button primary full-width" type="submit" data-i18n="验证并进入账本">验证并进入账本</button><button class="button secondary full-width" type="button" id="resendVerifyCode"></button><button class="button quiet full-width" type="button" id="skipVerify" data-i18n="以后再说">以后再说</button>`;
+form.parentNode.append(verifyForm);
+const verifyError = verifyForm.querySelector('.form-error'),
+  resendVerify = resendButton(verifyForm.querySelector('#resendVerifyCode'));
+const verifyFailed = (problem) => {
+  verifyError.textContent = translateError(problem);
+  verifyError.hidden = false;
+};
+async function sendVerification() {
+  verifyError.hidden = true;
+  resendVerify.setBusy(true);
+  try {
+    await apiRequest('/api/account/verification-email', {
+      method: 'POST',
+      body: { language: getLanguage() },
+    });
+    resendVerify.started();
+  } catch (problem) {
+    verifyFailed(problem);
+  } finally {
+    resendVerify.setBusy(false);
+  }
+}
+verifyForm.querySelector('#resendVerifyCode').addEventListener('click', sendVerification);
+verifyForm
+  .querySelector('#skipVerify')
   .addEventListener('click', () => location.replace(destination()));
+verifyForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = verifyForm.querySelector('[type=submit]');
+  if (button.disabled) return;
+  button.disabled = true;
+  verifyError.hidden = true;
+  try {
+    await apiRequest('/api/account/verify-email', {
+      method: 'POST',
+      body: { code: verifyForm.elements.code.value },
+    });
+    location.replace(destination());
+  } catch (problem) {
+    verifyFailed(problem);
+    button.disabled = false;
+  }
+});
 function destination() {
   const raw = new URLSearchParams(location.search).get('next');
   try {
@@ -82,23 +146,19 @@ function render() {
     form.hidden = true;
     toggle.hidden = true;
     recoveryToggle.hidden = true;
-    recoverySaved.hidden = false;
+    recoverySaved.hidden = verifying;
+    verifyForm.hidden = !verifying;
     recoverySaved.querySelector('input').value = pendingRecovery;
     const heading = document.querySelector('.login-form h2'),
       subtitle = document.querySelector('.login-form > p');
-    heading.dataset.i18n = '保存恢复码';
-    heading.textContent = t('保存恢复码');
-    subtitle.dataset.i18n =
-      '恢复码只显示这一次。请保存在密码管理器或其他安全位置，不要分享给他人。';
-    subtitle.textContent = t(subtitle.dataset.i18n);
+    heading.dataset.i18n = verifying ? '验证邮箱' : '保存恢复码';
+    subtitle.dataset.i18n = verifying
+      ? '请输入发到你注册邮箱的 6 位验证码，确认以后能用它找回密码。'
+      : '恢复码只显示这一次。请保存在密码管理器或其他安全位置，不要分享给他人。';
     translatePage();
     return;
   }
-  const emailField = form.elements.email.closest('label');
-  emailField.hidden = Boolean(resetToken);
-  form.elements.email.required = !resetToken;
-  emailReset.hidden = !(recovering && mailEnabled) || Boolean(resetToken);
-  emailReset.disabled = busy;
+  const useEmail = recovering && mailEnabled && byEmail;
   nameField.hidden = !registering;
   form.elements.displayName.required = registering;
   const passwordLabel = form.elements.password.closest('label').querySelector('.field-label');
@@ -124,34 +184,24 @@ function render() {
   toggle.textContent = t(toggle.dataset.i18n);
   submit.disabled = busy;
   toggle.disabled = busy;
-  recoveryLabel.hidden = !recovering;
-  form.elements.code.required = recovering;
+  recoveryLabel.hidden = !recovering || useEmail;
+  form.elements.code.required = recovering && !useEmail;
+  emailCode.hidden = !useEmail;
+  form.elements.emailCode.required = useEmail;
+  sendReset.setBusy(busy);
+  methodToggle.hidden = !(recovering && mailEnabled);
+  methodToggle.disabled = busy;
+  methodToggle.dataset.i18n = useEmail ? '改用恢复码' : '改用邮箱验证码';
   recoveryToggle.disabled = busy;
   recoveryToggle.textContent = t(recovering ? '返回登录' : '忘记密码？');
   recoveryToggle.dataset.i18n = recovering ? '返回登录' : '忘记密码？';
   if (recovering) {
-    heading.textContent = t('重设密码');
     heading.dataset.i18n = '重设密码';
-    subtitle.textContent = t('使用恢复码验证身份，并设置新密码。');
-    subtitle.dataset.i18n = '使用恢复码验证身份，并设置新密码。';
-    submit.textContent = t('保存新密码');
-    submit.dataset.i18n = '保存新密码';
-    form.elements.password.autocomplete = 'new-password';
-  }
-  if (resetToken) {
-    toggle.hidden = true;
-    recoveryToggle.hidden = true;
-    recoveryLabel.hidden = true;
-    form.elements.code.required = false;
-    passwordLabel.dataset.i18n = '新密码';
-    heading.dataset.i18n = '重设密码';
-    subtitle.dataset.i18n = '为你的账号设置一个新密码。';
+    subtitle.dataset.i18n = useEmail
+      ? '用注册邮箱收取验证码，并设置新密码。'
+      : '使用恢复码验证身份，并设置新密码。';
     submit.dataset.i18n = busy ? '正在保存…' : '保存新密码';
     form.elements.password.autocomplete = 'new-password';
-    for (const node of [heading, subtitle, submit]) node.textContent = t(node.dataset.i18n);
-  } else {
-    toggle.hidden = false;
-    recoveryToggle.hidden = false;
   }
   translatePage();
 }
@@ -164,6 +214,7 @@ toggle.addEventListener('click', () => {
 recoveryToggle.addEventListener('click', () => {
   recovering = !recovering;
   registering = false;
+  byEmail = mailEnabled;
   form.elements.password.value = '';
   error.hidden = true;
   render();
@@ -178,17 +229,17 @@ form.addEventListener('submit', async (event) => {
     body = { email: data.get('email'), password: data.get('password') };
   if (registering) body.displayName = data.get('displayName');
   try {
-    if (resetToken) {
+    if (recovering && mailEnabled && byEmail) {
       await apiRequest('/api/auth/reset-password', {
         method: 'POST',
-        body: { token: resetToken, password: data.get('password') },
+        body: { ...body, code: data.get('emailCode') },
       });
-      resetToken = null;
+      recovering = false;
       form.elements.password.value = '';
-      notice('密码已更新，请使用新密码登录。');
-      return;
-    }
-    if (recovering) {
+      form.elements.emailCode.value = '';
+      sendReset.reset();
+      notice('密码已更新，请使用新密码登录。原来的恢复码已失效，登录后可在账号设置里重新生成。');
+    } else if (recovering) {
       await apiRequest('/api/auth/recover', {
         method: 'POST',
         body: { ...body, code: data.get('code').trim() },
@@ -196,8 +247,7 @@ form.addEventListener('submit', async (event) => {
       recovering = false;
       form.elements.password.value = '';
       form.elements.code.value = '';
-      error.textContent = t('密码已更新，请使用新密码登录。');
-      error.hidden = false;
+      notice('密码已更新，请使用新密码登录。');
     } else {
       // A new sign-in never shows another account's offline copy.
       await clearPrivateCache();
@@ -211,8 +261,7 @@ form.addEventListener('submit', async (event) => {
       } else location.replace(destination());
     }
   } catch (problem) {
-    error.textContent = translateError(problem);
-    error.hidden = false;
+    fail(problem);
   } finally {
     busy = false;
     render();
@@ -224,22 +273,9 @@ try {
   mailEnabled = Boolean((await apiRequest('/api/auth/config')).mail);
   render();
 } catch {}
-let verified = false;
-if (verifyToken) {
-  try {
-    await apiRequest('/api/auth/verify-email', { method: 'POST', body: { token: verifyToken } });
-    verified = true;
-    notice('邮箱已验证。');
-  } catch (problem) {
-    error.textContent = translateError(problem);
-    error.hidden = false;
-  }
+try {
+  const { user } = await currentSession();
+  if (user && !pendingRecovery) location.replace(destination());
+} catch (problem) {
+  fail(problem);
 }
-if (!resetToken)
-  try {
-    const { user } = await currentSession();
-    if (user) setTimeout(() => location.replace(destination()), verified ? 1500 : 0);
-  } catch (problem) {
-    error.textContent = translateError(problem);
-    error.hidden = false;
-  }

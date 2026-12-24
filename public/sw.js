@@ -37,6 +37,7 @@ const ASSETS = [
   '/scripts/csv-import.mjs',
   '/scripts/dialog-lifecycle.mjs',
   '/scripts/domain-error.mjs',
+  '/scripts/email-code.mjs',
   '/scripts/entry-context.mjs',
   '/scripts/exchange-rate.mjs',
   '/scripts/expense-analytics.mjs',
