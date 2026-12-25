@@ -27,6 +27,7 @@ import {
   formError,
   errorSlot,
   submitForm,
+  copyText,
 } from './app-shell.mjs';
 import { newExpense } from './expense-dialogs.mjs';
 
@@ -43,8 +44,9 @@ export function recoveryCodeDialog() {
       });
       openDialog(
         t('保存恢复码'),
-        `<p>${t('恢复码只显示这一次。请保存在密码管理器或其他安全位置，不要分享给他人。')}</p><label class="form-field"><span class="field-label">${t('恢复码')}</span><input class="form-input" readonly value="${escape(code)}"></label><div class="form-actions"><button class="button primary" data-action="close-dialog">${t('已保存')}</button></div>`,
+        `<p>${t('恢复码只显示这一次。请保存在密码管理器或其他安全位置，不要分享给他人。')}</p><label class="form-field"><span class="field-label">${t('恢复码')}</span><input class="form-input" id="recovery-code-value" readonly value="${escape(code)}"></label>${errorSlot()}<div class="form-actions"><button class="button secondary" type="button" id="copy-recovery-code">${t('复制恢复码')}</button><button class="button primary" data-action="close-dialog">${t('已保存')}</button></div>`,
       );
+      $('#copy-recovery-code').addEventListener('click', () => copyText(code, t('恢复码已复制。')));
     }),
   );
 }

@@ -7,6 +7,7 @@ import {
   refundedTotal,
   netExpenseAmount,
 } from '../public/scripts/ledger-core.mjs';
+import { memberTone } from '../public/scripts/member-tone.mjs';
 import { categories } from '../public/scripts/expense-analytics.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -114,6 +115,7 @@ function fixture(status) {
     messages: {},
     analyticsMessages: {},
     categories,
+    memberTone,
     featureMessages: {},
     accountMessages: {},
     translatePage() {},

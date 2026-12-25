@@ -19,6 +19,7 @@ import {
   icon,
   owner,
   archived,
+  usesSettlements,
   toast,
   errorMessage,
   empty,
@@ -29,7 +30,7 @@ import { updateExpenseResults, expensesView, renderSavedDrafts } from './expense
 import { settlementsView, renderPaidNotices } from './settlements-page.mjs';
 import { membersView } from './members-page.mjs';
 import { consumptionShell, renderConsumption } from './personal-page.mjs';
-import { showInvitation } from './invitation-page.mjs';
+import { showInvitation, showSignedOutInvitation } from './invitation-page.mjs';
 import { paymentCodes } from './account-page.mjs';
 
 export let lastActivity = Date.now();
@@ -82,6 +83,13 @@ export function showStartupError() {
 export function showSignIn() {
   $('#account-name').textContent = t('未登录');
   $('.avatar-self').textContent = '?';
+  // Nothing in the top bar works before signing in, apart from the language.
+  $('.scope-control').hidden = true;
+  document.querySelector('[data-action="ledger-options"]')?.setAttribute('hidden', '');
+  if (params.has('invite') && !demo) {
+    void showSignedOutInvitation(params.get('invite'));
+    return;
+  }
   $('#main-content').innerHTML = empty(
     t('登录后，继续你的账本'),
     t('账号登录后可访问共享账本和提交成员认领。'),
@@ -274,7 +282,14 @@ export function startAutoSync() {
 export function render({ consumptionData } = {}) {
   // Returning to the same page still makes responses from its previous visit stale.
   ++reportGeneration;
+  if (state.view === 'settlements' && !usesSettlements()) {
+    state.view = 'overview';
+    const url = new URL(location.href);
+    url.hash = state.view;
+    replaceUrl(url);
+  }
   const nav = views
+    .filter((v) => v.id !== 'settlements' || usesSettlements())
     .map(
       (v) =>
         `<button class="nav-item ${state.view === v.id ? 'active' : ''}" data-view="${v.id}" ${state.view === v.id ? 'aria-current="page"' : ''}>${icon(v.icon)}<span>${t(v.name)}</span></button>`,
@@ -474,7 +489,7 @@ export async function copyText(text, success = t('已复制。')) {
     toast(success);
   } catch {
     formError(t('浏览器未允许复制，请选中文本手动复制。'));
-    const field = $('#statement-text') || $('#invite-url');
+    const field = $('#statement-text') || $('#invite-url') || $('#recovery-code-value');
     field?.focus();
     field?.select();
   }

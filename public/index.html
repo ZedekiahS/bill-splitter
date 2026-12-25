@@ -72,8 +72,22 @@
                 minlength="10"
                 maxlength="128"
                 autocomplete="current-password"
+                aria-describedby="password-hint"
                 required
             /></label>
+            <div class="password-help">
+              <span id="password-hint" class="form-hint" data-i18n="至少 10 个字符。" hidden
+                >至少 10 个字符。</span
+              ><button
+                id="showPassword"
+                type="button"
+                class="text-link"
+                aria-controls="inputPassword"
+                data-i18n="显示密码"
+              >
+                显示密码
+              </button>
+            </div>
             <p id="login-error" class="form-error" role="alert" hidden></p>
             <button
               id="loginButton"

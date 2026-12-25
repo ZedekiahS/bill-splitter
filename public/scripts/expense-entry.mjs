@@ -17,6 +17,7 @@ import { randomId } from './random-id.mjs';
 import { mountParticipantTools } from './participant-tools.mjs';
 import { continuationOptions, memberEntryMatch, assignItemMember } from './entry-context.mjs';
 import { mountExpenseFx } from './expense-fx.mjs';
+import { memberTone } from './member-tone.mjs';
 
 function recoverAttempt(attempt) {
   if (!attempt?.key) return null;
@@ -56,8 +57,8 @@ export function openExpenseEditor(context, options = {}) {
   const amountText = (cents) =>
     `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
   const memberName = (id) => s.members.find((m) => m.id === id)?.name || t('成员');
-  const avatar = (name) =>
-    `<span class="avatar" aria-hidden="true">${escape(Array.from(name || '?')[0])}</span>`;
+  const avatar = (m) =>
+    `<span class="avatar" data-tone="${memberTone(snapshot.members, m.id)}" aria-hidden="true">${escape(Array.from(m.name || '?')[0])}</span>`;
   const errorMessage = translateError;
   const localDate = () => today;
   const owner = () => isOwner;
@@ -157,7 +158,7 @@ export function openExpenseEditor(context, options = {}) {
     .join('');
   openDialog(
     t('记一笔共同开销'),
-    `<form id="expense-form"><div class="entry-layout"><div class="entry-fields"><label class="form-field"><span class="field-label">${t('金额 ·')} ${escape(s.ledger.currency)}</span><input name="amount" id="new-amount" class="form-input amount-input" inputmode="decimal" placeholder="0.00" required autofocus></label><label class="form-field"><span class="field-label">${t('花在了哪里？')}</span><input class="form-input" name="title" maxlength="100" placeholder="${t('例如：周五一起吃火锅')}" required></label><div class="form-grid"><label class="form-field"><span class="field-label">${t('谁先垫付')}</span><select class="form-select" name="payer">${payerOptions}</select></label><label class="form-field"><span class="field-label">${t('日期')}</span><input class="form-input" name="date" type="date" value="${localDate()}" required></label></div><fieldset class="participant-fieldset"><legend class="field-label">${t('谁参与这笔消费')}</legend><div class="participant-grid">${s.members.map((m, i) => `<label class="member-check"><input type="checkbox" name="participant" value="${escape(m.id)}" ${defaultIds.includes(m.id) ? 'checked' : ''}>${avatar(m.name)}<span>${escape(m.name)}</span></label>`).join('')}</div><p class="form-hint">${t('付款人也可以参与分摊。只勾选实际消费的人，每笔最多 50 人。')}</p></fieldset><div class="split-choice" role="group" aria-label="${t('分摊方式')}"><button type="button" class="chip active" data-split="equal" aria-pressed="true">${t('均分')}</button><button type="button" class="chip" data-split="percent" aria-pressed="false">${t('按比例')}</button><button type="button" class="chip" data-split="amount" aria-pressed="false">${t('按金额')}</button></div><div id="percent-fields" hidden>${percentRows}<p class="form-hint">${t('每行右侧显示该比例对应的金额，精确到分。')}</p></div><div id="amount-fields" hidden><p class="form-hint">${t('直接填写每个人承担的金额，合计需要与账单总额一致。')}</p>${amountRows}<p id="amount-summary" class="split-summary" role="status"></p></div></div><aside class="entry-preview"><h3>${t(editing && (initial.fxPosting || initial.refunds?.length) ? '原始分摊' : '分摊预览')}</h3><div id="split-preview"><p class="muted">${t('填写金额后，就能看到每人承担多少。')}</p></div></aside></div>${errorSlot()}<div class="form-actions"><button type="button" class="button secondary" data-action="close-dialog">${t('取消')}</button><button class="button primary" type="submit">${t('保存账单')}</button></div></form>`,
+    `<form id="expense-form"><div class="entry-layout"><div class="entry-fields"><label class="form-field"><span class="field-label">${t('金额 ·')} ${escape(s.ledger.currency)}</span><input name="amount" id="new-amount" class="form-input amount-input" inputmode="decimal" placeholder="0.00" required autofocus></label><label class="form-field"><span class="field-label">${t('花在了哪里？')}</span><input class="form-input" name="title" maxlength="100" placeholder="${t('例如：周五一起吃火锅')}" required></label><div class="form-grid entry-basics"><label class="form-field"><span class="field-label">${t('谁先垫付')}</span><select class="form-select" name="payer">${payerOptions}</select></label><label class="form-field"><span class="field-label">${t('日期')}</span><input class="form-input" name="date" type="date" value="${localDate()}" required></label></div><fieldset class="participant-fieldset"><legend class="field-label">${t('谁参与这笔消费')}</legend><div class="participant-grid">${s.members.map((m, i) => `<label class="member-check"><input type="checkbox" name="participant" value="${escape(m.id)}" ${defaultIds.includes(m.id) ? 'checked' : ''}>${avatar(m)}<span>${escape(m.name)}</span></label>`).join('')}</div><p class="form-hint">${t('付款人也可以参与分摊。只勾选实际消费的人，每笔最多 50 人。')}</p></fieldset><div class="split-choice" role="group" aria-label="${t('分摊方式')}"><button type="button" class="chip active" data-split="equal" aria-pressed="true">${t('均分')}</button><button type="button" class="chip" data-split="percent" aria-pressed="false">${t('按比例')}</button><button type="button" class="chip" data-split="amount" aria-pressed="false">${t('按金额')}</button></div><div id="percent-fields" hidden>${percentRows}<p class="form-hint">${t('每行右侧显示该比例对应的金额，精确到分。')}</p></div><div id="amount-fields" hidden><p class="form-hint">${t('直接填写每个人承担的金额，合计需要与账单总额一致。')}</p>${amountRows}<p id="amount-summary" class="split-summary" role="status"></p></div></div><aside class="entry-preview"><h3>${t(editing && (initial.fxPosting || initial.refunds?.length) ? '原始分摊' : '分摊预览')}</h3><div id="split-preview"><p class="muted">${t('填写金额后，就能看到每人承担多少。')}</p></div></aside></div>${errorSlot()}<div class="form-actions"><button type="button" class="button secondary" data-action="close-dialog">${t('取消')}</button><button class="button primary" type="submit">${t('保存账单')}</button></div></form>`,
     '',
     true,
   );
@@ -286,6 +287,28 @@ export function openExpenseEditor(context, options = {}) {
     `<div id="item-fields" hidden><p class="form-hint">${t('每项单独选择参与人，条目金额自动汇总。')}</p><div id="item-list" class="item-list"></div><button type="button" class="button secondary" id="add-item">${t('添加条目')}</button></div>
     <details class="entry-extras" ${initial.note || editing ? 'open' : ''}><summary>${templateMode ? t('备注') : t('备注与收据')}</summary><label class="form-field"><span class="field-label">${t('备注（选填）')}</span><textarea name="note" class="form-input" maxlength="1000" rows="3"></textarea></label>${templateMode ? '' : `<div class="receipt-dropzone" id="receipt-dropzone" tabindex="0" role="group" aria-label="${t('添加截图或收据')}"><label class="form-field"><span class="field-label">${t('添加截图或收据')}</span><input id="receipt-files" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple></label><p class="form-hint">${t('也可以拖入文件，或粘贴截图。')}</p><p class="form-hint">${t('最多 3 份。图片最大 10 MB，超过 2 MB 自动压缩；PDF 最大 2 MB。')}</p></div><div id="receipt-list" class="receipt-list"></div><p id="receipt-status" class="form-hint" role="status"></p>${editing ? `<p class="form-hint">${t('移除的附件仍保留在操作历史中。')}</p>` : ''}`}</details>`,
   );
+  // Rarely changed fields share one collapsed section, so payer, participants and
+  // split stay close to the amount. Budgets make categories central to family ledgers.
+  const more = selfOnly() ? null : form.querySelector('.entry-extras');
+  if (more) {
+    const summary = more.querySelector('summary'),
+      category = form.elements.category,
+      family = s.ledger.projectType === 'family';
+    if (!family) summary.after(category.closest('label'));
+    const describe = () => {
+      const parts = [
+        family ? '' : t('分类'),
+        templateMode || editing ? '' : t('外币'),
+        templateMode ? t('备注') : t('备注与收据'),
+      ].filter(Boolean);
+      summary.textContent = `${t('更多')} · ${parts.join(t('、'))}`;
+      if (!family && category.value !== 'uncategorized')
+        summary.textContent += ` · ${t(categories[category.value])}`;
+    };
+    category.addEventListener('change', describe);
+    describe();
+    queueMicrotask(describe);
+  }
   if (initial.receiptCurrency) {
     const review = document.createElement('section');
     review.className = 'receipt-review';
@@ -673,7 +696,7 @@ export function openExpenseEditor(context, options = {}) {
       .querySelector('.participant-grid')
       .insertAdjacentHTML(
         'beforeend',
-        `<label class="member-check"><input type="checkbox" name="participant" value="${id}" ${selected ? 'checked' : ''}>${avatar(m.name)}<span>${label}</span></label>`,
+        `<label class="member-check"><input type="checkbox" name="participant" value="${id}" ${selected ? 'checked' : ''}>${avatar(m)}<span>${label}</span></label>`,
       );
     $('#units-fields').insertAdjacentHTML('beforeend', unitsRow(m));
     $('#percent-fields').insertAdjacentHTML('beforeend', percentRow(m, i));
@@ -1187,6 +1210,7 @@ export function openExpenseEditor(context, options = {}) {
     if (readingReceipts) throw new Error('收据正在处理，请稍候再保存。');
     if (memberTools && !memberTools.readyToSave()) {
       if (sharingDetails) sharingDetails.open = true;
+      if (more) more.open = true;
       return null;
     }
     const { amount, shares, ids, items = [], adjustments, shareUnits } = calculate();
@@ -1333,6 +1357,7 @@ export function openExpenseEditor(context, options = {}) {
       saveDraft();
     },
     lookup: context.lookupExchangeRate,
+    home: more && !editing ? more.querySelector('summary') : null,
   });
   if (foreignReceipt && form.elements.fxOriginal && form.elements.receiptPaid) {
     form.elements.fxOriginal.addEventListener('input', () => {
@@ -1417,6 +1442,19 @@ export function openExpenseEditor(context, options = {}) {
         saveDraft();
       },
     });
+  }
+  if (more) {
+    const addMember = form.querySelector('.entry-member-add');
+    if (addMember) more.before(addMember);
+    const shortcuts = form.querySelector('.participant-shortcuts'),
+      tools = recovered?.participantTools;
+    if (shortcuts) more.append(shortcuts);
+    if (
+      tools?.batchNames?.trim() ||
+      tools?.groupName?.trim() ||
+      Object.keys(tools?.groupEdits || {}).length
+    )
+      more.open = true;
   }
   // Only a self-only personal ledger starts with the sharing controls collapsed.
   // Custom-share drafts and multi-member ledgers keep those controls visible.

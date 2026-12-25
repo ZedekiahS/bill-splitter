@@ -41,7 +41,9 @@ test('an invited friend claims a member, is approved and the owner records repay
   browser,
 }) => {
   const owner = await (await browser.newContext()).newPage();
-  const friend = await (await browser.newContext()).newPage();
+  const friend = await (
+    await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })
+  ).newPage();
   await register(owner, 'Owner');
   await createLedger(owner, '旅行');
   await addMember(owner, 'Friend');
@@ -52,8 +54,24 @@ test('an invited friend claims a member, is approved and the owner records repay
   const link = await owner.locator('#invite-url').inputValue();
   await owner.click('dialog[open] [data-action="close-dialog"]');
 
-  await register(friend, 'Friend');
+  // The link says who sent it before asking for an account.
   await friend.goto(link);
+  await expect(friend.getByText('Owner 邀请你认领「Friend」，加入账本「旅行」。')).toBeVisible();
+  await friend.getByRole('link', { name: '注册并加入' }).click();
+  await expect(friend.getByText('Owner 邀请你认领「Friend」，加入账本「旅行」。')).toBeVisible();
+  await expect(friend.getByText('至少 10 个字符。')).toBeVisible();
+  await friend.fill('[name=displayName]', 'Friend');
+  await friend.fill('#inputEmail', uniqueEmail('Friend'));
+  await friend.fill('#inputPassword', PASSWORD);
+  await friend.getByRole('button', { name: '显示密码' }).click();
+  await expect(friend.locator('#inputPassword')).toHaveAttribute('type', 'text');
+  await friend.click('#loginButton');
+  await friend.getByRole('button', { name: '复制恢复码' }).click();
+  await expect(friend.locator('#copy-status')).toHaveText('恢复码已复制。');
+  const copied = await friend.evaluate(() => navigator.clipboard.readText());
+  await expect(friend.getByRole('textbox', { name: '恢复码' })).toHaveValue(copied);
+  await friend.getByRole('button', { name: '已保存，进入账本' }).click();
+  await friend.getByRole('button', { name: '以后再说' }).click();
   await friend.locator('#claim-form [type=submit]').click();
   await expect(friend.getByText('认领申请已提交')).toBeVisible();
 
@@ -422,6 +440,9 @@ test('a family ledger records spending and income against monthly budgets', asyn
   await expect(page.locator('#ledger-picker')).toContainText('我家');
   await addMember(page, '小美');
   await page.goto('/app.html#overview');
+  // Nothing is owed between members here, so there is no settle-up page.
+  await expect(page.locator('#primary-nav [data-view=expenses]')).toBeVisible();
+  await expect(page.locator('#primary-nav [data-view=settlements]')).toHaveCount(0);
   await page.getByRole('button', { name: '设置预算' }).click();
   await page.locator('#budget-form [name=food]').fill('1000');
   await page.locator('#budget-form').getByRole('button', { name: '保存预算' }).click();
@@ -601,6 +622,7 @@ test('a yen bill starts from the original amount @mobile', async ({ page }) => {
   );
   await page.click('[data-action="new-expense"] >> visible=true');
   const form = page.locator('#expense-form');
+  await form.getByText('更多 · 分类、外币、备注与收据').click();
   await form.getByText('外币金额与汇率').click();
   await form.locator('[name=fxCurrency]').selectOption('JPY');
   const original = form.locator('[name=fxOriginal]');

@@ -15,6 +15,15 @@ let registering = false,
   mailEnabled = false,
   byEmail = false,
   pendingRecovery = null;
+const passwordHint = document.querySelector('#password-hint'),
+  showPassword = document.querySelector('#showPassword');
+showPassword.addEventListener('click', () => {
+  const visible = form.elements.password.type === 'password';
+  form.elements.password.type = visible ? 'text' : 'password';
+  render();
+});
+// Arriving from an invitation: say whose it is, and start on sign-up if asked to.
+let invite = null;
 const recoveryToggle = document.querySelector('#recoverButton');
 const recoveryLabel = document.createElement('label');
 recoveryLabel.className = 'form-field';
@@ -74,9 +83,22 @@ methodToggle.addEventListener('click', () => {
 const recoverySaved = document.createElement('section');
 recoverySaved.hidden = true;
 recoverySaved.innerHTML =
-  '<label class="form-field"><span class="field-label" data-i18n="恢复码">恢复码</span><input class="form-input" readonly></label><button class="button primary full-width" type="button" data-i18n="已保存，进入账本">已保存，进入账本</button>';
+  '<label class="form-field"><span class="field-label" data-i18n="恢复码">恢复码</span><input class="form-input" readonly></label><p class="form-hint" role="status" id="copy-status"></p><button class="button secondary full-width" type="button" id="copyRecoveryCode" data-i18n="复制恢复码">复制恢复码</button><button class="button primary full-width" type="button" id="recoverySavedButton" data-i18n="已保存，进入账本">已保存，进入账本</button>';
 form.parentNode.append(recoverySaved);
-recoverySaved.querySelector('button').addEventListener('click', () => {
+recoverySaved.querySelector('#copyRecoveryCode').addEventListener('click', async () => {
+  const status = recoverySaved.querySelector('#copy-status'),
+    input = recoverySaved.querySelector('input');
+  try {
+    await navigator.clipboard.writeText(pendingRecovery);
+    status.dataset.i18n = '恢复码已复制。';
+  } catch {
+    input.focus();
+    input.select();
+    status.dataset.i18n = '浏览器未允许复制，请选中文本手动复制。';
+  }
+  status.textContent = t(status.dataset.i18n);
+});
+recoverySaved.querySelector('#recoverySavedButton').addEventListener('click', () => {
   if (!mailEnabled) return location.replace(destination());
   verifying = true;
   render();
@@ -163,6 +185,9 @@ function render() {
   form.elements.displayName.required = registering;
   const passwordLabel = form.elements.password.closest('label').querySelector('.field-label');
   passwordLabel.dataset.i18n = recovering ? '新密码' : '密码';
+  passwordHint.hidden = !registering && !recovering;
+  const shown = form.elements.password.type === 'text';
+  showPassword.dataset.i18n = shown ? '隐藏密码' : '显示密码';
   form.elements.password.autocomplete = registering ? 'new-password' : 'current-password';
   submit.dataset.i18n = busy
     ? registering
@@ -180,6 +205,14 @@ function render() {
     ? '创建账号，开始你们共同的账本。'
     : '登录后，继续你们共同的账本。';
   subtitle.textContent = t(subtitle.dataset.i18n);
+  if (invite && !recovering) {
+    delete subtitle.dataset.i18n;
+    subtitle.textContent = t('{inviter} 邀请你认领「{member}」，加入账本「{ledger}」。', {
+      inviter: invite.inviterName || t('账本管理员'),
+      member: invite.memberName,
+      ledger: invite.ledgerTitle,
+    });
+  }
   toggle.dataset.i18n = registering ? '已有账号？登录' : '注册新账号';
   toggle.textContent = t(toggle.dataset.i18n);
   submit.disabled = busy;
@@ -270,7 +303,18 @@ form.addEventListener('submit', async (event) => {
   }
 });
 document.addEventListener('languagechange', render);
+registering = new URLSearchParams(location.search).get('signup') === '1';
 render();
+const inviteToken = new URL(destination(), location.origin).searchParams.get('invite');
+if (inviteToken)
+  apiRequest(`/api/invites/${encodeURIComponent(inviteToken)}/preview`).then(
+    (found) => {
+      invite = found;
+      render();
+    },
+    // The invitation page itself explains a link that no longer works.
+    () => {},
+  );
 try {
   mailEnabled = Boolean((await apiRequest('/api/auth/config')).mail);
   render();

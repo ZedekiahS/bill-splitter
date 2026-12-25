@@ -19,6 +19,7 @@ import {
   mine,
   owner,
   archived,
+  usesSettlements,
   outstanding,
   ledgerDate,
   dateText,
@@ -31,7 +32,7 @@ import {
 
 export function statusFor(e) {
   if (e.status === 'reversed') return `<span class="badge neutral">${t('已撤销')}</span>`;
-  if (state.snapshot.ledger.projectType === 'family') return '';
+  if (!usesSettlements()) return '';
   if (outstanding(e) === 0) return `<span class="badge success">${t('已结清')}</span>`;
   if (expenseDebts(e).some((d) => d.fromMemberId === e.payerMemberId))
     return `<span class="badge pending">${t('退款后待结清')}</span>`;
@@ -46,7 +47,8 @@ export function expenseRows(list) {
       t('记下第一笔共同开销，分摊结果会清楚列出来。'),
       newExpenseButton(),
     );
-  const family = state.snapshot.ledger.projectType === 'family';
+  const family = state.snapshot.ledger.projectType === 'family',
+    settles = usesSettlements();
   return `<div class="expense-list">${list
     .map((e) => {
       const id = mine()?.id;
@@ -63,8 +65,8 @@ export function expenseRows(list) {
               outgoing ? `${t('我待付')} ${money(outgoing)}` : '',
             ]
               .filter(Boolean)
-              .join(' · ') || (family ? '' : debts.length ? t('我无待收付') : t('已结清'));
-      return `<button class="expense-row" data-expense="${escape(e.id)}"><span class="expense-icon">${icon('receipt')}</span><span class="expense-info"><span class="expense-title">${escape(e.title)} ${statusFor(e)}${e.joint ? ` <span class="badge neutral">${t('共同付款 {index}/{count}', { index: e.joint.index + 1, count: e.joint.count })}</span>` : ''}${commentCount(state.snapshot, e.id) ? ` <span class="badge neutral" aria-label="${t('{count}条评论', { count: commentCount(state.snapshot, e.id) })}">💬 ${commentCount(state.snapshot, e.id)}</span>` : ''}</span><span class="expense-meta">${family ? t('{name}付款', { name: escape(memberName(e.payerMemberId)) }) + ` · ${escape(t(categories[e.category] || categories.uncategorized))}` : t('{name}垫付', { name: escape(memberName(e.payerMemberId)) })} · ${escape(dateText(e.date))}${family ? '' : ` · ${t('{count}人参与', { count: Object.keys(e.shares).length })}`}</span></span><span class="expense-amount"><strong>${money(netExpenseAmount(e))}</strong><small>${relation}</small></span>${icon('arrow')}</button>`;
+              .join(' · ') || (!settles ? '' : debts.length ? t('我无待收付') : t('已结清'));
+      return `<button class="expense-row" data-expense="${escape(e.id)}"><span class="expense-icon">${icon('receipt')}</span><span class="expense-info"><span class="expense-title">${escape(e.title)} ${statusFor(e)}${e.joint ? ` <span class="badge neutral">${t('共同付款 {index}/{count}', { index: e.joint.index + 1, count: e.joint.count })}</span>` : ''}${commentCount(state.snapshot, e.id) ? ` <span class="badge neutral" aria-label="${t('{count}条评论', { count: commentCount(state.snapshot, e.id) })}">💬 ${commentCount(state.snapshot, e.id)}</span>` : ''}</span><span class="expense-meta">${!settles ? t('{name}付款', { name: escape(memberName(e.payerMemberId)) }) + ` · ${escape(t(categories[e.category] || categories.uncategorized))}` : t('{name}垫付', { name: escape(memberName(e.payerMemberId)) })} · ${escape(dateText(e.date))}${settles && !family ? ` · ${t('{count}人参与', { count: Object.keys(e.shares).length })}` : ''}</span></span><span class="expense-amount"><strong>${money(netExpenseAmount(e))}</strong><small>${relation}</small></span>${icon('arrow')}</button>`;
     })
     .join('')}</div>`;
 }
@@ -100,6 +102,8 @@ function expenseFilterSummary() {
       `${member?.name || t('成员')} · ${t(f.memberRole === 'payer' ? '垫付人' : f.memberRole === 'participant' ? '参与人' : '垫付或参与')}`,
     );
   }
+  if (['settled', 'reversed'].includes(f.status))
+    parts.push(t(f.status === 'settled' ? '已结清' : '已撤销'));
   if (f.from) parts.push(`${t('开始日期')} ${f.from}`);
   if (f.to) parts.push(`${t('结束日期')} ${f.to}`);
   return parts.join(' · ');
@@ -108,10 +112,14 @@ function expenseFilterFields() {
   const f = state.expenseFilters,
     expanded = state.filtersExpanded,
     summary = expenseFilterSummary();
-  return `<div class="expense-filter-toolbar"><label class="form-field"><span class="field-label">${t('状态')}</span><select class="form-select" data-expense-filter="status">${[
+  return `<div id="advanced-expense-filters" class="expense-filter-fields" ${expanded ? '' : 'hidden'}><label class="form-field"><span class="field-label">${t('状态')}</span><select class="form-select" data-expense-filter="status">${[
     ['all', t('全部')],
-    ['open', t('未结清')],
-    ['settled', t('已结清')],
+    ...(usesSettlements()
+      ? [
+          ['open', t('未结清')],
+          ['settled', t('已结清')],
+        ]
+      : []),
     ['reversed', t('已撤销')],
   ]
     .map(
@@ -120,7 +128,7 @@ function expenseFilterFields() {
     )
     .join(
       '',
-    )}</select></label><button type="button" class="button secondary" data-action="toggle-expense-filters" aria-controls="advanced-expense-filters" aria-expanded="${expanded}">${t(expanded ? '收起筛选' : '更多筛选')}</button></div><div id="advanced-expense-filters" class="expense-filter-fields" ${expanded ? '' : 'hidden'}><label class="form-field"><span class="field-label">${t('成员')}</span><select class="form-select" data-expense-filter="memberId"><option value="">${t('全部成员')}</option>${state.snapshot.members.map((m) => `<option value="${escape(m.id)}" ${f.memberId === m.id ? 'selected' : ''}>${escape(m.name)}</option>`).join('')}</select></label><label class="form-field"><span class="field-label">${t('成员身份')}</span><select class="form-select" data-expense-filter="memberRole" ${f.memberId ? '' : 'disabled'}>${[
+    )}</select></label><label class="form-field"><span class="field-label">${t('成员')}</span><select class="form-select" data-expense-filter="memberId"><option value="">${t('全部成员')}</option>${state.snapshot.members.map((m) => `<option value="${escape(m.id)}" ${f.memberId === m.id ? 'selected' : ''}>${escape(m.name)}</option>`).join('')}</select></label><label class="form-field"><span class="field-label">${t('成员身份')}</span><select class="form-select" data-expense-filter="memberRole" ${f.memberId ? '' : 'disabled'}>${[
     ['any', t('垫付或参与')],
     ['payer', t('垫付人')],
     ['participant', t('参与人')],
@@ -175,7 +183,7 @@ export function expensesView() {
   const top =
     heading(
       t('每一笔，都有来处。'),
-      t('查看共同开销，也看清自己承担的部分。'),
+      t(usesSettlements() ? '查看共同开销，也看清自己承担的部分。' : '按日期查看每一笔支出。'),
       newExpenseButton(),
     ) + tabs;
   if (state.expenseTab === 'saved-drafts')
@@ -187,21 +195,24 @@ export function expensesView() {
   if (state.expenseTab === 'drafts') return top + draftsView(due);
   if (state.expenseTab === 'history')
     return top + `<section class="panel">${historyMarkup(state.snapshot)}</section>`;
+  const family = state.snapshot.ledger.projectType === 'family',
+    quickFilters = [
+      ['all', t('全部')],
+      ['mine', t(family ? '我付的' : '我垫付')],
+      ...(family ? [] : [['participating', t('我参与')]]),
+      ...(usesSettlements() ? [['open', t('未结清')]] : []),
+    ];
+  // With one member every quick filter would show the same bills.
   return (
     top +
-    `<div class="filter-bar"><div class="filter-chips">${[
-      ['all', t('全部')],
-      ['mine', t('我垫付')],
-      ['participating', t('我参与')],
-      ['open', t('未结清')],
-    ]
+    `<div class="filter-bar"><div class="filter-chips" ${usesSettlements() || family ? '' : 'hidden'}>${quickFilters
       .map(
         ([id, label]) =>
           `<button class="chip ${(id === 'open' ? state.expenseFilters.status === 'open' : state.filter === id) ? 'active' : ''}" data-filter="${id}" aria-pressed="${id === 'open' ? state.expenseFilters.status === 'open' : state.filter === id}">${label}</button>`,
       )
       .join(
         '',
-      )}</div><label class="search-field">${icon('search')}<input id="expense-search" type="search" placeholder="${t('搜索账单')}" aria-label="${t('搜索账单')}" value="${escape(state.search)}" aria-controls="expense-results"></label></div>${expenseFilterFields()}<div class="expense-results-summary"><p id="expense-result-count" role="status" aria-live="polite">${t('{count}笔账单', { count: filtered.length })}</p><button id="clear-expense-filters" class="text-link" data-action="clear-expense-filters" ${hasExpenseFilters() ? '' : 'hidden'}>${t('清除筛选')}</button></div><section id="expense-results" class="panel">${expenseResults(filtered)}</section>`
+      )}</div><label class="search-field">${icon('search')}<input id="expense-search" type="search" placeholder="${t('搜索账单')}" aria-label="${t('搜索账单')}" value="${escape(state.search)}" aria-controls="expense-results"></label><button type="button" class="button secondary" data-action="toggle-expense-filters" aria-controls="advanced-expense-filters" aria-expanded="${state.filtersExpanded}">${t(state.filtersExpanded ? '收起筛选' : '更多筛选')}</button></div>${expenseFilterFields()}<div class="expense-results-summary"><p id="expense-result-count" role="status" aria-live="polite">${t('{count}笔账单', { count: filtered.length })}</p><button id="clear-expense-filters" class="text-link" data-action="clear-expense-filters" ${hasExpenseFilters() ? '' : 'hidden'}>${t('清除筛选')}</button></div><section id="expense-results" class="panel">${expenseResults(filtered)}</section>`
   );
 }
 export const canManageTemplate = (template) =>

@@ -226,6 +226,10 @@ function requireInvite(invite) {
   if (!invite || invite.status !== 'open' || expiryMillis(invite.expiresAt) <= Date.now())
     throw fail('邀请已失效、过期或被认领。');
 }
+function inviterName(state, invite) {
+  const members = Object.values(state.members[invite.ledgerId] || {});
+  return members.find((member) => member.uid === invite.ownerUid)?.name || '';
+}
 function readableInvite(invite, user) {
   if (invite?.status === 'accepted') {
     if (invite.acceptedUid !== user.uid && invite.ownerUid !== user.uid)
@@ -1254,6 +1258,17 @@ export function createStateStore({ read, mutate, user }) {
         claim.status = 'rejected';
       });
     },
+    // The little a person may see before signing in; the token itself is the secret.
+    async previewInvite(token) {
+      const state = read(),
+        invite = state.invites[token];
+      requireInvite(invite);
+      return {
+        ledgerTitle: state.ledgers[invite.ledgerId].title,
+        memberName: invite.memberName,
+        inviterName: inviterName(state, invite),
+      };
+    },
     async getInvite(token) {
       const user = me(),
         state = read(),
@@ -1261,6 +1276,7 @@ export function createStateStore({ read, mutate, user }) {
       readableInvite(invite, user);
       return {
         ...withId(token, invite),
+        inviterName: inviterName(state, invite),
         claimStatus: state.claims[token]?.[user.uid]?.status || null,
         alreadyMember: state.ledgers[invite.ledgerId].memberUids.includes(user.uid),
       };

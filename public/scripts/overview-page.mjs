@@ -93,7 +93,7 @@ export function overview() {
     .slice(0, 4)
     .map(
       (m) =>
-        `<div class="member-row">${avatar(m.name)}<div class="member-info"><strong>${escape(m.name)}${m.uid === state.store.currentUser.uid ? ` <span class="me-label">${t('我')}</span>` : ''}</strong><small>${m.uid ? t('已加入') : t('临时成员')}</small></div><span class="member-amount">${balanceLabel(m.id)}</span></div>`,
+        `<div class="member-row">${avatar(m.id)}<div class="member-info"><strong>${escape(m.name)}${m.uid === state.store.currentUser.uid ? ` <span class="me-label">${t('我')}</span>` : ''}</strong><small>${m.uid ? t('已加入') : t('临时成员')}</small></div><span class="member-amount">${balanceLabel(m.id)}</span></div>`,
     )
     .join('');
   return (

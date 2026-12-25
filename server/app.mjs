@@ -164,6 +164,8 @@ export async function buildApp({
         )
           throw new HttpError(415, '请求内容无效，请刷新后重试。');
       }
+      const previewInvite =
+        request.method === 'GET' && /^\/api\/invites\/[^/]+\/preview$/.test(pathname);
       const readStatement =
         request.method === 'POST' &&
         ['/api/statement/view', '/api/statement/respond'].includes(pathname);
@@ -171,7 +173,8 @@ export async function buildApp({
         !pathname.startsWith('/api/auth/') &&
         pathname !== '/api/health' &&
         pathname !== '/api/exchange-rate' &&
-        !readStatement
+        !readStatement &&
+        !previewInvite
       ) {
         request.user = await auth.current(request);
         if (!request.user) throw new HttpError(401, '登录已过期，请重新登录。');
@@ -339,6 +342,9 @@ export async function buildApp({
         request.headers['idempotency-key'],
       ),
     ),
+  );
+  app.get('/api/invites/:token/preview', (request) =>
+    ledgers.previewInvitation(request.params.token),
   );
   app.get('/api/invites/:token', (request) =>
     ledgers.invitation(request.user, request.params.token),

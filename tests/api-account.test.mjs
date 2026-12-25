@@ -418,6 +418,25 @@ test('deleting a pending claimant frees the member for a new claim', async () =>
   await good('POST', route, { type: 'claim' }, replacement);
   await good('POST', route, { type: 'approve', uid: replacement.uid }, owner);
 });
+test('an invitation tells a signed-out visitor who sent it and nothing more', async () => {
+  const owner = await register('Host');
+  const ledger = await good('POST', '/api/ledgers', { title: 'Trip', currency: 'CNY' }, owner);
+  const member = await command(owner, ledger, 'addMember', ['Guest']);
+  const token = await command(owner, ledger, 'createInvite', [member]);
+  assert.deepEqual(await good('GET', `/api/invites/${token}/preview`), {
+    ledgerTitle: 'Trip',
+    memberName: 'Guest',
+    inviterName: 'Host',
+  });
+  assert.equal((await request('GET', `/api/invites/${token}`)).statusCode, 401);
+  assert.equal((await good('GET', `/api/invites/${token}`, undefined, owner)).inviterName, 'Host');
+  await command(owner, ledger, 'revokeInvite', [token]);
+  assert.notEqual((await request('GET', `/api/invites/${token}/preview`)).statusCode, 200);
+  assert.notEqual(
+    (await request('GET', `/api/invites/${crypto.randomUUID()}/preview`)).statusCode,
+    200,
+  );
+});
 test('a new display name reaches current ledgers only when asked', async () => {
   const owner = await register('OldName'),
     names = async (id) =>

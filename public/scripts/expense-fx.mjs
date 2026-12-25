@@ -33,6 +33,8 @@ export function mountExpenseFx({
   recovered,
   changed,
   defaultCurrency = null,
+  // Where the closed currency panel waits; without it, it follows the amount.
+  home = null,
   lookup = lookupExchangeRate,
 }) {
   const ledgerInput = form.elements.amount,
@@ -111,9 +113,10 @@ export function mountExpenseFx({
     original.inputMode = whole ? 'numeric' : 'decimal';
     original.placeholder = whole ? '0' : '0.00';
     // The amount to type comes first; the ledger amount below it is calculated.
-    const place = active() ? 'before' : 'after';
-    if (amountField[active() ? 'previousElementSibling' : 'nextElementSibling'] !== panel)
-      amountField[place](panel);
+    if (active()) {
+      if (amountField.previousElementSibling !== panel) amountField.before(panel);
+    } else if ((home || amountField).nextElementSibling !== panel)
+      (home || amountField).after(panel);
     if (amountLabel)
       amountLabel.textContent = active()
         ? t('折合 {currency}（自动计算）', { currency: ledgerCurrency })
