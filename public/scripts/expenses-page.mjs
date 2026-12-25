@@ -30,9 +30,10 @@ import {
   sortedExpenses,
 } from './app-state.mjs';
 
-export function statusFor(e) {
+// `settles` scans the whole ledger, so lists work it out once and pass it in.
+export function statusFor(e, settles = usesSettlements()) {
   if (e.status === 'reversed') return `<span class="badge neutral">${t('已撤销')}</span>`;
-  if (!usesSettlements()) return '';
+  if (!settles) return '';
   if (outstanding(e) === 0) return `<span class="badge success">${t('已结清')}</span>`;
   if (expenseDebts(e).some((d) => d.fromMemberId === e.payerMemberId))
     return `<span class="badge pending">${t('退款后待结清')}</span>`;
@@ -66,7 +67,7 @@ export function expenseRows(list) {
             ]
               .filter(Boolean)
               .join(' · ') || (!settles ? '' : debts.length ? t('我无待收付') : t('已结清'));
-      return `<button class="expense-row" data-expense="${escape(e.id)}"><span class="expense-icon">${icon('receipt')}</span><span class="expense-info"><span class="expense-title">${escape(e.title)} ${statusFor(e)}${e.joint ? ` <span class="badge neutral">${t('共同付款 {index}/{count}', { index: e.joint.index + 1, count: e.joint.count })}</span>` : ''}${commentCount(state.snapshot, e.id) ? ` <span class="badge neutral" aria-label="${t('{count}条评论', { count: commentCount(state.snapshot, e.id) })}">💬 ${commentCount(state.snapshot, e.id)}</span>` : ''}</span><span class="expense-meta">${!settles ? t('{name}付款', { name: escape(memberName(e.payerMemberId)) }) + ` · ${escape(t(categories[e.category] || categories.uncategorized))}` : t('{name}垫付', { name: escape(memberName(e.payerMemberId)) })} · ${escape(dateText(e.date))}${settles && !family ? ` · ${t('{count}人参与', { count: Object.keys(e.shares).length })}` : ''}</span></span><span class="expense-amount"><strong>${money(netExpenseAmount(e))}</strong><small>${relation}</small></span>${icon('arrow')}</button>`;
+      return `<button class="expense-row" data-expense="${escape(e.id)}"><span class="expense-icon">${icon('receipt')}</span><span class="expense-info"><span class="expense-title">${escape(e.title)} ${statusFor(e, settles)}${e.joint ? ` <span class="badge neutral">${t('共同付款 {index}/{count}', { index: e.joint.index + 1, count: e.joint.count })}</span>` : ''}${commentCount(state.snapshot, e.id) ? ` <span class="badge neutral" aria-label="${t('{count}条评论', { count: commentCount(state.snapshot, e.id) })}">💬 ${commentCount(state.snapshot, e.id)}</span>` : ''}</span><span class="expense-meta">${!settles ? t('{name}付款', { name: escape(memberName(e.payerMemberId)) }) + ` · ${escape(t(categories[e.category] || categories.uncategorized))}` : t('{name}垫付', { name: escape(memberName(e.payerMemberId)) })} · ${escape(dateText(e.date))}${settles && !family ? ` · ${t('{count}人参与', { count: Object.keys(e.shares).length })}` : ''}</span></span><span class="expense-amount"><strong>${money(netExpenseAmount(e))}</strong><small>${relation}</small></span>${icon('arrow')}</button>`;
     })
     .join('')}</div>`;
 }
