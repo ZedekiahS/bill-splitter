@@ -73,6 +73,7 @@ const ASSETS = [
   '/scripts/login-i18n.mjs',
   '/scripts/login-messages.mjs',
   '/scripts/login.mjs',
+  '/scripts/member-tone.mjs',
   '/scripts/members-page.mjs',
   '/scripts/membership-view.mjs',
   '/scripts/money-allocation.mjs',

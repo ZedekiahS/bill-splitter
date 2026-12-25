@@ -531,6 +531,11 @@ export function ledgerService(pool, { receiptStorage = null } = {}) {
         state = await load(pool, ledgerId, user, { invite: true });
       return engine(state, user).getInvite(token);
     },
+    async previewInvitation(token) {
+      const ledgerId = await inviteLedger(pool, token),
+        state = await load(pool, ledgerId, null, { invite: true });
+      return engine(state, { uid: null }).previewInvite(token);
+    },
     async invitationCommand(user, token, body, key) {
       if (!['claim', 'approve'].includes(body?.type))
         throw new HttpError(400, '请求内容无效，请刷新后重试。');

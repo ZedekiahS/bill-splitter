@@ -1,4 +1,7 @@
 export const loginMessages = {
+  账本管理员: 'Ledger owner',
+  '浏览器未允许复制，请选中文本手动复制。':
+    'Your browser blocked copying. Select the text and copy it manually.',
   'Bill Splitter · 一起记，轻松分': 'Bill Splitter · Share expenses, split easily',
   '一起记，轻松分。': 'Keep track. Share fairly.',
   '和朋友，': 'Good times together.',

@@ -4,6 +4,7 @@ import refundMessages from './refund-messages.mjs';
 import analyticsMessages from './analytics-messages.mjs';
 import { calendarDate } from './ledger-time.mjs';
 import accountMessages from './account-messages.mjs';
+import { memberTone } from './member-tone.mjs';
 import { t, formatDate, translateError, registerMessages } from './i18n.mjs';
 import messages from './app-messages.mjs';
 import { formatMoney, expenseDebts } from './ledger-core.mjs';
@@ -89,8 +90,17 @@ export const localDate = () => {
 export const ledgerDate = () => calendarDate(state.snapshot?.ledger.timeZone);
 export const amountText = (cents) =>
   `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
-export const avatar = (name, cls = '') =>
-  `<span class="avatar ${cls}" aria-hidden="true">${escape(Array.from(name || '?')[0])}</span>`;
+export const avatar = (id) =>
+  `<span class="avatar" data-tone="${memberTone(state.snapshot?.members, id)}" aria-hidden="true">${escape(Array.from(memberName(id))[0])}</span>`;
+// Family ledgers never split, and a personal ledger with one member has nobody to
+// settle with. Older debts or payments keep the settlement pages available.
+export const usesSettlements = () => {
+  const s = state.snapshot;
+  if (!s) return true;
+  const alone = s.ledger.projectType === 'personal' && s.members.length === 1;
+  if (s.ledger.projectType !== 'family' && !alone) return true;
+  return s.payments.length > 0 || activeExpenses().some((e) => outstanding(e) > 0);
+};
 export const dateText = (date) => formatDate(date);
 
 export function toast(message) {

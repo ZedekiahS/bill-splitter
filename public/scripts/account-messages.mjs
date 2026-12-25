@@ -1,4 +1,19 @@
 export default {
+  复制恢复码: 'Copy recovery code',
+  '恢复码已复制。': 'Recovery code copied.',
+  '至少 10 个字符。': 'At least 10 characters.',
+  显示密码: 'Show password',
+  隐藏密码: 'Hide password',
+  '{inviter} 邀请你认领「{member}」，加入账本「{ledger}」。':
+    '{inviter} invited you to join the ledger “{ledger}” as {member}.',
+  更多: 'More',
+  '正在读取邀请…': 'Loading invitation…',
+  邀请你一起记账: 'You’re invited to share a ledger',
+  先注册或登录: 'Sign up or sign in first',
+  '进来后提交认领，{name} 确认是你本人，就能一起看账和记账。':
+    'Then ask to join. Once {name} confirms it’s you, you can view and add expenses together.',
+  注册并加入: 'Sign up and join',
+  '已有账号，登录': 'I have an account, sign in',
   '请先结清已退出成员的往来，再注销账号。':
     'Settle outstanding amounts with former members before deleting your account.',
   '申请账号已注销，请重新申请。':
