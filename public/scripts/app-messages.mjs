@@ -540,4 +540,47 @@ export default {
   '认领已批准，伙伴可以用自己的账号共同记账了。':
     'Approved. This person can now add expenses with their account.',
   '账本已刷新。': 'Ledger refreshed.',
+  我已转账: 'I have paid',
+  确认收到: 'Confirm received',
+  撤回: 'Withdraw',
+  告诉对方: 'Tell them',
+  转了多少: 'Amount paid',
+  '告诉 {name} 你已转账': 'Tell {name} you have paid',
+  '例如：微信转账': 'For example: bank transfer',
+  '这里不会真的转账，也不会直接改动账目。{name} 确认收到后，这笔才会结清。':
+    'This does not move any money or change the ledger. The debt is settled once {name} confirms.',
+  '待付 {amount}': 'To pay {amount}',
+  '转账金额需要大于 0，且不超过待付金额。':
+    'The amount must be more than 0 and no more than what is owed.',
+  '没有需要付给这位成员的款项。': 'Nothing is owed to this person.',
+  '备注不能超过 200 个字。': 'The note can be at most 200 characters.',
+  '已告诉对方，等待确认收款。': 'Sent. Waiting for them to confirm.',
+  '已告诉对方你转了 {amount}，等待对方确认收款。':
+    'You told them you paid {amount}. Waiting for them to confirm.',
+  '{name} 说已转来 {amount}。': '{name} says they sent you {amount}.',
+  '{from} 说已转给 {to} {amount}': '{from} says they paid {to} {amount}',
+  '已经告诉过对方了，请等待确认，或先撤回再重填。':
+    'You already told them. Wait for them to confirm, or withdraw it and try again.',
+  '原币金额 · {currency}': 'Amount · {currency}',
+  '折合 {currency}（自动计算）': 'In {currency} (calculated)',
+  '日元和韩元没有小数，请填写整数金额。': 'JPY and KRW have no decimals. Enter a whole number.',
+  删除账本: 'Delete ledger',
+  '删除这个账本？': 'Delete this ledger?',
+  '将永久删除「{title}」里的 {count} 笔账单，以及还款记录、附件和成员。':
+    'This permanently deletes the {count} expenses in “{title}”, with its payments, attachments and members.',
+  '仍有 {amount} 待结清，删除后就查不到了。':
+    '{amount} is still outstanding and cannot be looked up after deletion.',
+  '建议先在账本选项里下载完整账本。只是暂时不用的话，可以改为归档。':
+    'Consider downloading the full ledger from ledger options first. If you just want it out of the way, archive it instead.',
+  我知道删除后无法恢复: 'I understand this cannot be undone',
+  永久删除: 'Delete permanently',
+  '账本已删除。': 'Ledger deleted.',
+  '还有其他账号在用这个账本，只能归档，不能删除。':
+    'Other accounts use this ledger, so it can be archived but not deleted.',
+  '请确认删除账本。': 'Confirm that you want to delete the ledger.',
+  '只有账本管理员可以删除账本。': 'Only the ledger owner can delete the ledger.',
+  '还有其他账号在用这个账本，不能删除。可以改为归档。':
+    'Other accounts use this ledger, so it cannot be deleted. You can archive it instead.',
+  '请先结清已退出成员的往来，再删除账本。':
+    'Settle up with members who have left before deleting the ledger.',
 };

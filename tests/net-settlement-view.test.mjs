@@ -110,6 +110,7 @@ function fixture(t, s, uid, send) {
     URL,
     location: dom.window.location,
     history: dom.window.history,
+    replaceUrl: (url) => dom.window.history.replaceState(null, '', url),
     window: { scrollTo() {} },
     FormData: dom.window.FormData,
   });

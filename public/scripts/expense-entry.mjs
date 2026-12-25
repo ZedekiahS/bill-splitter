@@ -1145,9 +1145,11 @@ export function openExpenseEditor(context, options = {}) {
       saveDraft();
     }),
   );
+  // Enter submits with the first submit button in the form, so saving comes first in
+  // the markup; the stylesheet shows the continue button before it.
   if (!editing && !templateMode && !recurring)
     saveButton.insertAdjacentHTML(
-      'beforebegin',
+      'afterend',
       `<button type="submit" class="button secondary" name="continueEntry" value="yes">${t('保存并继续记')}</button>`,
     );
   saveButton.insertAdjacentHTML(

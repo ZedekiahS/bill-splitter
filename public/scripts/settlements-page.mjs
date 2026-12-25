@@ -1,5 +1,6 @@
 // Settlements page with the single and batch payment dialogs.
 import { paymentSubmission, pendingBatchPayments } from './payment-submission.mjs';
+import { apiRequest } from './api-store.mjs';
 import { paymentCodeSlot } from './payment-codes.mjs';
 import { t } from './i18n.mjs';
 import { parseMoney, remainingBetween } from './ledger-core.mjs';
@@ -15,6 +16,7 @@ import {
   money,
   memberName,
   mine,
+  archived,
   canReceive,
   activeExpenses,
   localDate,
@@ -73,7 +75,7 @@ export function settlementsView() {
       .join('')}</div>` +
     netOffersMarkup(groups, state.snapshot, state.store, { memberName, money, escape }) +
     (all ? suggestedTransfersMarkup(ledgerGroups, { memberName, money, escape }) : '') +
-    `<div class="overview-grid"><div class="main-column"><section class="panel"><div class="section-heading"><h2>${t('待结清')}</h2><span class="count-label">${t('{count}笔往来', { count: groups.length })}</span></div>${groups.length ? groups.map((group, index) => `${!all && (index === 0 || (groups[index - 1].fromMemberId === myId) !== (group.fromMemberId === myId)) ? `<h3>${t(group.fromMemberId === myId ? '我要付给谁' : '谁需要付给我')}</h3>` : ''}<div class="settlement-group"><div class="settlement-row">${avatar(memberName(group.fromMemberId))}<div class="member-info"><strong>${escape(memberName(group.fromMemberId))} → ${escape(memberName(group.toMemberId))}</strong><small>${t('{count}笔账单', { count: group.expenses.length })}</small></div><strong class="settlement-amount">${money(group.totalCents)}</strong>${!demo && group.fromMemberId === myId ? paymentCodeSlot(escape(group.toMemberId), escape(money(group.totalCents))) : ''}${canReceive(group.expenses[0], group.toMemberId) ? `<button class="button secondary small-button" data-batch-from="${escape(group.fromMemberId)}" data-batch-to="${escape(group.toMemberId)}">${t('记录收款')}</button>` : `<span class="badge neutral">${t('待收款人确认')}</span>`}</div><details><summary>${t('查看明细')}</summary>${group.expenses.map((e) => `<div class="settlement-line"><button class="text-link" data-expense="${escape(e.id)}">${escape(e.title)}</button><span>${escape(dateText(e.date))}</span><strong>${money(e.remainingCents)}</strong></div>`).join('')}</details></div>`).join('') : empty(t(all ? '这个账本已经结清' : '没有未结清的往来。'), all ? t('每一笔共同开销都已对上。') : '')}</section>
+    `<div class="overview-grid"><div class="main-column"><section class="panel"><div class="section-heading"><h2>${t('待结清')}</h2><span class="count-label">${t('{count}笔往来', { count: groups.length })}</span></div>${groups.length ? groups.map((group, index) => `${!all && (index === 0 || (groups[index - 1].fromMemberId === myId) !== (group.fromMemberId === myId)) ? `<h3>${t(group.fromMemberId === myId ? '我要付给谁' : '谁需要付给我')}</h3>` : ''}<div class="settlement-group"><div class="settlement-row">${avatar(memberName(group.fromMemberId))}<div class="member-info"><strong>${escape(memberName(group.fromMemberId))} → ${escape(memberName(group.toMemberId))}</strong><small>${t('{count}笔账单', { count: group.expenses.length })}</small></div><strong class="settlement-amount">${money(group.totalCents)}</strong>${!demo && group.fromMemberId === myId ? paymentCodeSlot(escape(group.toMemberId), escape(money(group.totalCents))) : ''}${canReceive(group.expenses[0], group.toMemberId) ? `<button class="button secondary small-button" data-batch-from="${escape(group.fromMemberId)}" data-batch-to="${escape(group.toMemberId)}">${t('记录收款')}</button>` : group.fromMemberId === myId && canReport() ? `<button class="button secondary small-button" data-report-paid="${escape(group.toMemberId)}">${t('我已转账')}</button>` : `<span class="badge neutral">${t('待收款人确认')}</span>`}</div><div data-notice-from="${escape(group.fromMemberId)}" data-notice-to="${escape(group.toMemberId)}" hidden></div><details><summary>${t('查看明细')}</summary>${group.expenses.map((e) => `<div class="settlement-line"><button class="text-link" data-expense="${escape(e.id)}">${escape(e.title)}</button><span>${escape(dateText(e.date))}</span><strong>${money(e.remainingCents)}</strong></div>`).join('')}</details></div>`).join('') : empty(t(all ? '这个账本已经结清' : '没有未结清的往来。'), all ? t('每一笔共同开销都已对上。') : '')}</section>
     <section class="panel-quiet"><div class="section-heading"><h2>${t('还款流水')}</h2><span class="count-label">${t('{count}条记录', { count: payments.length })}</span></div>${
       payments.length
         ? payments
@@ -90,6 +92,66 @@ export function settlementsView() {
             .join('')
         : `<p class="muted">${t('记录部分或全部收款后，会生成一条可追溯的流水。')}</p>`
     }</section></div><aside class="side-column"><section class="panel"><div class="section-heading"><h2>${t('成员净余额')}</h2></div>${state.snapshot.members.map((m) => `<div class="member-row">${avatar(m.name)}<div class="member-info"><button class="text-link" data-member-detail="${escape(m.id)}">${escape(m.name)}</button></div><span class="member-amount">${balanceLabel(m.id)}</span></div>`).join('')}<p class="form-hint">${t('净余额用于核对，不会自动抵扣双方的原始账单。')}</p></section></aside></div>`
+  );
+}
+const canReport = () => !demo && !archived() && state.store?.mode === 'api';
+const responsesPath = (ledgerId) =>
+  `/api/ledgers/${encodeURIComponent(ledgerId)}/statement-responses`;
+// Shows open "I have paid" notices next to the debts they are about.
+export async function renderPaidNotices() {
+  const snapshot = state.snapshot,
+    myId = mine()?.id;
+  if (!canReport() || !myId || !document.querySelector('[data-notice-from]')) return;
+  let responses, sent;
+  try {
+    ({ responses = [], sent = [] } = await apiRequest(responsesPath(snapshot.ledger.id)));
+  } catch {
+    return;
+  }
+  if (state.snapshot?.ledger.id !== snapshot.ledger.id || state.view !== 'settlements') return;
+  for (const slot of document.querySelectorAll('[data-notice-from]')) {
+    const { noticeFrom: from, noticeTo: to } = slot.dataset,
+      about = (r) => r.kind === 'paid' && r.fromMemberId === from && r.toMemberId === to,
+      own = from === myId,
+      rows = (own ? sent : responses).filter(about);
+    slot.hidden = !rows.length;
+    slot.innerHTML = rows
+      .map(
+        (r) =>
+          `<p class="statement-reply">${own ? t('已告诉对方你转了 {amount}，等待对方确认收款。', { amount: money(r.amountCents) }) : t('{name} 说已转来 {amount}。', { name: escape(memberName(from)), amount: money(r.amountCents) })}${r.note ? ` · ${escape(r.note)}` : ''} ${own ? `<button class="text-link" data-close-response="${escape(r.id)}">${t('撤回')}</button>` : paidNoticeActions(r)}</p>`,
+      )
+      .join('');
+    const report = slot.parentElement.querySelector('[data-report-paid]');
+    if (report) report.hidden = rows.length > 0;
+  }
+}
+// The receiver confirms the reported amount, or dismisses the notice.
+export function paidNoticeActions(r) {
+  return `<button class="text-link" data-response-id="${escape(r.id)}" data-response-amount="${r.amountCents}" data-batch-from="${escape(r.fromMemberId)}" data-batch-to="${escape(r.toMemberId)}">${t('确认收到')}</button> <button class="text-link" data-close-response="${escape(r.id)}">${t('忽略')}</button>`;
+}
+export function reportPaidDialog(toMemberId) {
+  const ledgerId = state.snapshot.ledger.id,
+    group = settlementGroups(activeExpenses()).find(
+      (g) => g.fromMemberId === mine()?.id && g.toMemberId === toMemberId,
+    );
+  if (!group) return;
+  const name = escape(memberName(toMemberId));
+  openDialog(
+    t('告诉 {name} 你已转账', { name }),
+    `<form id="report-paid-form"><p class="muted">${t('待付 {amount}', { amount: money(group.totalCents) })}</p><label class="form-field"><span class="field-label">${t('转了多少')}</span><input class="form-input amount-input" name="amount" inputmode="decimal" value="${amountText(group.totalCents)}" required autofocus></label><label class="form-field"><span class="field-label">${t('备注（选填）')}</span><input class="form-input" name="note" maxlength="200" placeholder="${t('例如：微信转账')}"></label><p class="form-hint">${t('这里不会真的转账，也不会直接改动账目。{name} 确认收到后，这笔才会结清。', { name })}</p>${errorSlot()}<div class="form-actions"><button class="button secondary" type="button" data-action="close-dialog">${t('取消')}</button><button class="button primary" type="submit">${t('告诉对方')}</button></div></form>`,
+  );
+  $('#report-paid-form').addEventListener('submit', (event) =>
+    submitForm(event, async (data) => {
+      await apiRequest(responsesPath(ledgerId), {
+        method: 'POST',
+        body: {
+          toMemberId,
+          amountCents: parseMoney(data.get('amount')),
+          note: data.get('note').trim(),
+        },
+      });
+      await finishSave(t('已告诉对方，等待确认收款。'));
+    }),
   );
 }
 export function paymentDialog(expenseId, fromId, toId) {

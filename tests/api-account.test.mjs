@@ -418,3 +418,88 @@ test('deleting a pending claimant frees the member for a new claim', async () =>
   await good('POST', route, { type: 'claim' }, replacement);
   await good('POST', route, { type: 'approve', uid: replacement.uid }, owner);
 });
+test('a new display name reaches current ledgers only when asked', async () => {
+  const owner = await register('OldName'),
+    names = async (id) =>
+      (await good('GET', `/api/ledgers/${id}`, undefined, owner)).members.map((m) => m.name);
+  const create = (title) => good('POST', '/api/ledgers', { title, currency: 'CNY' }, owner);
+  const current = await create('Current'),
+    archived = await create('Archived');
+  await command(owner, current, 'addMember', ['OldName']);
+  await command(owner, archived, 'setLedgerStatus', ['archived']);
+  await good('POST', '/api/account/profile', { displayName: 'Mid' }, owner);
+  assert.deepEqual(await names(current), ['OldName', 'OldName']);
+  const synced = await good(
+    'POST',
+    '/api/account/profile',
+    { displayName: 'NewName', syncLedgers: true },
+    owner,
+  );
+  assert.equal(synced.updatedLedgers, 1);
+  assert.deepEqual((await names(current)).sort(), ['NewName', 'OldName']);
+  assert.deepEqual(await names(archived), ['OldName']);
+});
+const PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+test('only the owner can delete a ledger, and only while no other account uses it', async () => {
+  const owner = await register('DeleteOwner'),
+    friend = await register('DeleteFriend'),
+    ledger = await good('POST', '/api/ledgers', { title: 'Old', currency: 'CNY' }, owner),
+    route = `/api/ledgers/${ledger}/delete`;
+  const guest = await command(owner, ledger, 'addMember', ['Friend']);
+  const invite = await command(owner, ledger, 'createInvite', [guest]);
+  await good('POST', `/api/invites/${invite}/commands`, { type: 'claim' }, friend);
+  assert.equal((await request('POST', route, { confirm: true }, friend)).statusCode, 403);
+  await good(
+    'POST',
+    `/api/invites/${invite}/commands`,
+    { type: 'approve', uid: friend.uid },
+    owner,
+  );
+  const expenseId = await command(owner, ledger, 'addExpense', [
+    {
+      title: 'Meal',
+      date: '2026-12-01',
+      payerMemberId: guest,
+      amountCents: 5000,
+      shares: { owner: 5000 },
+      receipts: [
+        {
+          name: 'r.png',
+          type: 'image/png',
+          size: Buffer.from(PNG_BASE64, 'base64').length,
+          dataUrl: 'data:image/png;base64,' + PNG_BASE64,
+        },
+      ],
+    },
+  ]);
+  assert.equal((await request('POST', route, { confirm: true }, friend)).statusCode, 403);
+  assert.equal((await request('POST', route, { confirm: true }, owner)).statusCode, 409);
+  await command(friend, ledger, 'leaveLedger', [[]]);
+  assert.equal(
+    (await request('POST', route, { confirm: true }, owner)).json().error.code,
+    'departed_balance',
+  );
+  await command(owner, ledger, 'recordPayment', [
+    {
+      expenseId,
+      fromMemberId: 'owner',
+      toMemberId: guest,
+      expectedVersion: 1,
+      expectedRemaining: 5000,
+      amountCents: 5000,
+      date: '2026-12-02',
+    },
+  ]);
+  assert.equal((await request('POST', route, {}, owner)).statusCode, 400);
+  const statements = await good('GET', '/api/departed-statements', undefined, friend);
+  await good('POST', route, { confirm: true }, owner);
+  assert.equal((await request('GET', `/api/ledgers/${ledger}`, undefined, owner)).statusCode, 403);
+  assert.deepEqual(await good('GET', '/api/ledgers', undefined, owner), []);
+  assert.deepEqual(await good('GET', '/api/departed-statements', undefined, friend), statements);
+  for (const table of ['bs_receipts', 'bs_invites', 'bs_memberships'])
+    assert.equal(
+      (await pool.query(`SELECT 1 FROM ${table} WHERE ledger_id=$1`, [ledger])).rowCount,
+      0,
+    );
+});

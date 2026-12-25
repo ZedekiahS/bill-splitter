@@ -94,8 +94,14 @@ They demonstrate the claim and approval flow, not cross-device sharing.
   until it is revoked. New links are read-only by default. At creation you may
   enable payment reports and acknowledgements. Recording receipt of money still
   requires a signed-in owner or recipient. Payment codes are visible only to signed-in ledger members.
+- A signed-in member who owes money can tap 我已转账 on the settlements page.
+  The recipient (or the owner) then confirms the reported amount from the
+  overview or settlements page. The report itself never changes balances.
+- The owner can permanently delete a ledger that no other account uses, from
+  ledger options. Ledgers shared with other accounts can only be archived.
 - When entering an expense, open the foreign-currency option to record a
-  purchase in CNY, USD, EUR, GBP, HKD, CAD, AUD, CHF or SGD. The ledger keeps
+  purchase in CNY, USD, EUR, GBP, HKD, JPY, KRW, THB, SGD, CAD, AUD or CHF
+  (JPY and KRW amounts are whole numbers). The ledger keeps
   its CNY or USD settlement currency. The app looks up the European Central
   Bank reference rate for the expense date through Frankfurter, using the last
   available observation within the previous two weeks on holidays. You can

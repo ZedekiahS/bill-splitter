@@ -27,8 +27,10 @@ export default {
   已验证: 'Verified',
   未验证: 'Not verified',
   保存: 'Save',
-  '新称呼用于你之后创建或加入的账本，已有账本里的成员名字不会自动改变。':
-    'Your new name is used for ledgers you create or join from now on. Member names in existing ledgers do not change.',
+  同时更新我在现有账本里的名字: 'Also update my name in my current ledgers',
+  '同一账本的伙伴会看到新名字。已归档的账本保持原样；不勾选则只用于之后创建或加入的账本。':
+    'People in those ledgers will see the new name. Archived ledgers keep the old one. If you clear this box, the new name only applies to ledgers you create or join later.',
+  '已同步到 {count} 个账本。': 'Updated in {count} ledgers.',
   '称呼已更新。': 'Your name has been updated.',
   '修改后，其他设备需要重新登录。': 'Other devices will need to sign in again.',
   '密码已更新，其他设备已退出登录。': 'Password updated. Other devices have been signed out.',

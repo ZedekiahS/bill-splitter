@@ -1,5 +1,6 @@
 import refundMessages from '../public/scripts/refund-messages.mjs';
 import { createDialogLifecycle } from '../public/scripts/dialog-lifecycle.mjs';
+import { createOverlayHistory } from '../public/scripts/overlay-history.mjs';
 import {
   expenseDebts,
   remainingBetween,
@@ -186,6 +187,7 @@ async function fixture(today = '2026-11-09') {
     apiFetch: (...args) => fetch(...args),
     Date: ReportDate,
     createDialogLifecycle,
+    createOverlayHistory,
     refundMessages,
     expenseDebts,
     remainingBetween,

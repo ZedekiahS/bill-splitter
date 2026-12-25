@@ -10,7 +10,7 @@ export function mountStatementLinks(anchor, ledgerId, members, selectedId) {
   panel.className = 'entry-extras';
   panel.innerHTML = `<summary>${t('个人结算链接')}</summary>
     <label class="form-field"><span>${t('查看对象')}</span><select class="form-select"></select></label>
-    <p class="form-hint">${t('无需登录即可查看此人的待付、待收及往来成员姓名。链接 7 天内有效，可随时撤销。')}</p>
+    <p class="form-hint">${t('无需登录即可查看此人的待付、待收，以及往来成员和账本管理员的称呼。链接 7 天内有效，可随时撤销。')}</p>
     <p role="status"></p>
     <input class="form-input" type="url" aria-label="${t('个人结算链接')}" readonly hidden>
     <label class="checkbox-field"><input type="checkbox" name="includeDetails">${t('附上本人明细（账单名称、日期与金额）')}</label>

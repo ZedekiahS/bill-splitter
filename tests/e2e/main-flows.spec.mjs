@@ -89,10 +89,25 @@ test('an invited friend claims a member, is approved and the owner records repay
   await expect.poll(() => code.evaluate((img) => img.complete && img.naturalWidth)).toBe(1);
   await friend.click('dialog[open] [data-action="close-dialog"]');
 
+  // The owner's open page picks up the report without a reload.
+  await owner.goto('/app.html#settlements');
+  // The friend says they paid, withdraws it, and says so again.
+  for (const last of [false, true]) {
+    await friend.getByRole('button', { name: '我已转账' }).click();
+    await expect(friend.locator('#report-paid-form [name=amount]')).toHaveValue('40.00');
+    await friend.locator('#report-paid-form [type=submit]').click();
+    await expect(friend.getByText('已告诉对方你转了 ¥40.00')).toBeVisible();
+    await expect(friend.getByRole('button', { name: '我已转账' })).toBeHidden();
+    if (last) continue;
+    await friend.getByRole('button', { name: '撤回' }).click();
+    await expect(friend.getByRole('button', { name: '我已转账' })).toBeVisible();
+  }
+
+  await expect(owner.getByText('Friend 说已转来 ¥40.00')).toBeVisible({ timeout: 20_000 });
   await owner.goto('/app.html#overview');
   await expect(owner.getByText('¥40.00').first()).toBeVisible();
-  await owner.goto('/app.html#settlements');
-  await owner.getByRole('button', { name: '记录收款' }).first().click();
+  await expect(owner.getByText('Friend 说已转给 Owner ¥40.00')).toBeVisible();
+  await owner.getByRole('button', { name: '确认收到' }).click();
   const dialog = owner.locator('dialog[open]');
   await dialog.locator('[type=submit]').last().click();
   await expect(owner.locator('dialog[open]')).toHaveCount(0);
@@ -104,12 +119,15 @@ test('an invited friend claims a member, is approved and the owner records repay
 
 test('account settings change the display name', async ({ page }) => {
   await register(page, 'Carol');
+  await createLedger(page, '日常');
   await page.click('[data-action="account"] >> visible=true');
   await page.click('[data-action="account-profile"]');
   await page.fill('#account-profile-form [name=displayName]', 'Caroline');
   await page.click('#account-profile-form [type=submit]');
   await expect(page.getByText('称呼已更新。')).toBeVisible();
+  await expect(page.getByText('已同步到 1 个账本。')).toBeVisible();
   await expect(page.locator('#account-name')).toHaveText('Caroline');
+  await expect(page.locator('#main-content').getByText('Caroline').first()).toBeAttached();
 
   await page.click('dialog[open] [data-action="close-dialog"]');
   await page.click('[data-action="account"] >> visible=true');
@@ -547,4 +565,73 @@ test('members split a bill by whole-number shares', async ({ page }) => {
   await expect(page.locator('dialog[open] .form-hint').filter({ hasText: '份数' })).toHaveText(
     /份数 · .+ × 2、.+ × 2、.+ × 1/,
   );
+});
+
+test('Back closes a dialog before leaving the page and keeps the draft @mobile', async ({
+  page,
+}) => {
+  await register(page, 'Backer');
+  await createLedger(page, '日常');
+  await page.click('[data-view="expenses"] >> visible=true');
+  await page.click('[data-action="new-expense"] >> visible=true');
+  await page.locator('#expense-form [name=title]').fill('早餐');
+  await page.goBack();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page).toHaveURL(/#expenses$/);
+
+  // Enter saves the bill and closes the form instead of starting another one.
+  await page.click('[data-action="new-expense"] >> visible=true');
+  await expect(page.locator('#expense-form [name=title]')).toHaveValue('早餐');
+  await page.locator('#expense-form [name=amount]').fill('12');
+  await page.locator('#expense-form [name=title]').press('Enter');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(page.locator('.expense-row').filter({ hasText: '早餐' })).toBeVisible();
+
+  // The closed form leaves nothing extra to go back through.
+  await page.goBack();
+  await expect(page).toHaveURL(/#members$/);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+});
+
+test('a yen bill starts from the original amount @mobile', async ({ page }) => {
+  await register(page, 'Yen');
+  await createLedger(page, '东京');
+  await page.route('**/api/exchange-rate**', (route) =>
+    route.fulfill({ json: { rate: '0.0458', rateDate: '2026-12-01', source: 'ECB' } }),
+  );
+  await page.click('[data-action="new-expense"] >> visible=true');
+  const form = page.locator('#expense-form');
+  await form.getByText('外币金额与汇率').click();
+  await form.locator('[name=fxCurrency]').selectOption('JPY');
+  const original = form.locator('[name=fxOriginal]');
+  await expect(original).toBeFocused();
+  const above = await original.boundingBox(),
+    below = await form.locator('[name=amount]').boundingBox();
+  expect(above.y).toBeLessThan(below.y);
+  await form.locator('[name=title]').fill('拉面');
+  await original.fill('3000.5');
+  await form.getByRole('button', { name: '保存账单' }).click();
+  await expect(form.locator('#form-error')).toContainText('没有小数');
+  await original.fill('3000');
+  await expect(form.locator('[name=amount]')).toHaveValue('137.40');
+  await form.getByRole('button', { name: '保存账单' }).click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await page.goto('/app.html#expenses');
+  await page.locator('.expense-row').filter({ hasText: '拉面' }).click();
+  await expect(page.locator('dialog[open]')).toContainText('JPY 3000 (JPY)');
+});
+
+test('the owner deletes a ledger nobody else uses after confirming', async ({ page }) => {
+  await register(page, 'Cleaner');
+  await createLedger(page, '留下');
+  await createLedger(page, '试试看');
+  await page.click('[data-action="ledger-options"]');
+  await page.click('[data-action="delete-ledger"]');
+  await page.click('#ledger-delete-form [type=submit]');
+  await expect(page.locator('#ledger-delete-form')).toBeVisible();
+  await page.check('#ledger-delete-form [name=confirm]');
+  await page.click('#ledger-delete-form [type=submit]');
+  await expect(page.getByText('账本已删除。')).toBeVisible();
+  await expect(page.locator('#ledger-picker')).not.toContainText('试试看');
+  await expect(page.locator('#ledger-picker')).toContainText('留下');
 });

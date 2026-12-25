@@ -9,9 +9,15 @@ export default {
   '本人已结净额 {amount}': 'Net settled by you {amount}',
   '对方已结净额 {amount}': 'Net settled by them {amount}',
   个人结算链接: 'Personal settlement link',
+  个人结算单: 'Personal settlement statement',
   查看对象: 'Statement for',
-  '无需登录即可查看此人的待付、待收及往来成员姓名。链接 7 天内有效，可随时撤销。':
-    'Anyone with the link can see this person’s outstanding amounts and counterparties. The link expires in seven days and can be revoked.',
+  '{owner} 用 Bill Splitter 记录「{ledger}」的共同开销。这里是 {name} 还没结清的部分。':
+    '{owner} tracks shared expenses for “{ledger}” in Bill Splitter. This is what {name} still has to settle.',
+  '不用注册就能看。这个页面不会收款或扣款，也不需要填写银行卡或密码。':
+    'No sign-up needed. This page never takes payments and never asks for card details or passwords.',
+  '一起记，轻松分。': 'Track together. Split easily.',
+  '无需登录即可查看此人的待付、待收，以及往来成员和账本管理员的称呼。链接 7 天内有效，可随时撤销。':
+    'Anyone with the link can see this person’s outstanding amounts, counterparties and the ledger owner’s name. The link expires in seven days and can be revoked.',
   允许持有人确认账目和申报已转账: 'Allow the holder to confirm amounts and report a payment',
   '此结算链接只允许查看。': 'This statement link is read-only.',
   生成结算链接: 'Create settlement link',

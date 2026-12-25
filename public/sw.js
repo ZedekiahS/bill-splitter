@@ -79,6 +79,7 @@ const ASSETS = [
   '/scripts/net-settlement-commands.mjs',
   '/scripts/net-settlement-view.mjs',
   '/scripts/net-settlement.mjs',
+  '/scripts/overlay-history.mjs',
   '/scripts/overview-page.mjs',
   '/scripts/participant-groups.mjs',
   '/scripts/participant-tools.mjs',

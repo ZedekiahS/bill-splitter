@@ -1,8 +1,21 @@
 import { fail } from './domain-error.mjs';
-import { assertCents, validateDate } from './ledger-core.mjs';
+import { assertCents, validateDate, wholeCurrencies } from './ledger-core.mjs';
 import { apiFetch } from './api-config.mjs';
 
-export const expenseCurrencies = ['CNY', 'USD', 'EUR', 'GBP', 'HKD', 'CAD', 'AUD', 'CHF', 'SGD'];
+export const expenseCurrencies = [
+  'CNY',
+  'USD',
+  'EUR',
+  'GBP',
+  'HKD',
+  'JPY',
+  'KRW',
+  'THB',
+  'SGD',
+  'CAD',
+  'AUD',
+  'CHF',
+];
 
 export function convertToLedgerCents(originalAmountCents, rate) {
   assertCents(originalAmountCents);
@@ -37,6 +50,9 @@ export function normalizeFx(fx, ledgerCurrency, expenseDate, amountCents) {
     (source === 'manual' && rateDate !== expenseDate)
   ) {
     throw fail('汇率日期与消费日期不符。');
+  }
+  if (wholeCurrencies.has(currency) && originalAmountCents % 100 !== 0) {
+    throw fail('日元和韩元没有小数，请填写整数金额。');
   }
   if (convertToLedgerCents(originalAmountCents, rate) !== amountCents) {
     throw fail('原币金额折算后与账本金额不符。');

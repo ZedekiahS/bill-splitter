@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { convertToLedgerCents, normalizeFx } from '../public/scripts/exchange-rate.mjs';
 import { exchangeRateService } from '../server/exchange-rates.mjs';
 import {
+  formatMoney,
   previewFxPosting,
   consumptionShares,
   expensePieces,
@@ -23,6 +24,32 @@ const amount = {
   source: 'ECB',
 };
 const query = { date: '2024-06-08', from: 'USD', to: 'CNY' };
+
+test('yen and won are whole amounts, and baht keeps two decimals', () => {
+  const yen = {
+    currency: 'JPY',
+    originalAmountCents: 300000,
+    rate: '0.0458',
+    rateDate: '2026-12-01',
+    source: 'ECB',
+  };
+  assert.equal(formatMoney(300000, 'JPY'), 'JPY 3000');
+  assert.equal(formatMoney(-5000000, 'KRW'), '−KRW 50000');
+  assert.equal(formatMoney(12050, 'THB'), 'THB 120.50');
+  assert.equal(formatMoney(300000, 'CNY'), '¥3000.00');
+  assert.equal(normalizeFx(yen, 'CNY', '2026-12-01', 13740).currency, 'JPY');
+  for (const currency of ['JPY', 'KRW'])
+    assert.throws(
+      () =>
+        normalizeFx(
+          { ...yen, currency, originalAmountCents: 300050 },
+          'CNY',
+          '2026-12-01',
+          convertToLedgerCents(300050, yen.rate),
+        ),
+      /没有小数/,
+    );
+});
 
 test('the final FX charge preserves the quote, refunds, cash and cents in every item/category', () => {
   const bill = {

@@ -13,6 +13,7 @@ import { receiptBlob } from '../public/scripts/receipt-files.mjs';
 import { transaction } from './database.mjs';
 import {
   departedStatements,
+  renameOwnMember,
   departureTemplates,
   leaveLedger,
 } from '../public/scripts/ledger-membership.mjs';
@@ -190,6 +191,37 @@ export function ledgerService(pool, { receiptStorage = null } = {}) {
       once(client, user, key, hash(JSON.stringify([route, body])), () => action(client)),
     );
   }
+  // What each departed account may still look up once this ledger is gone.
+  async function closingStatements(client, ledgerId, user, body) {
+    if (!body.departures?.[ledgerId]) return [];
+    const { rows } = await client.query(
+      'SELECT user_id FROM bs_memberships WHERE ledger_id=$1 AND user_id<>$2 ORDER BY user_id',
+      [ledgerId, user.uid],
+    );
+    return rows
+      .map(({ user_id: uid }) => ({ uid, statements: departedStatements(body, ledgerId, uid) }))
+      .filter(({ statements }) => statements.length);
+  }
+  const owesDeparted = (closing) =>
+    closing.some(({ statements }) => statements.some((s) => s.pay.length || s.receive.length));
+  // Deletes a ledger and everything in it; returns stored files to remove after commit.
+  async function removeLedger(client, ledgerId, closing) {
+    // Former members retain only their own final settlement summary.
+    for (const { uid, statements } of closing)
+      await client.query(
+        `INSERT INTO bs_closed_statements(user_id,ledger_id,statements)
+         SELECT user_id,ledger_id,$3::jsonb FROM bs_memberships WHERE user_id=$1 AND ledger_id=$2`,
+        [uid, ledgerId, JSON.stringify(statements)],
+      );
+    const { rows } = await client.query(
+      'DELETE FROM bs_receipts WHERE ledger_id=$1 RETURNING object_key',
+      [ledgerId],
+    );
+    for (const table of ['bs_invites', 'bs_statement_links', 'bs_memberships'])
+      await client.query(`DELETE FROM ${table} WHERE ledger_id=$1`, [ledgerId]);
+    await client.query('DELETE FROM bs_ledgers WHERE id=$1', [ledgerId]);
+    return rows.map((row) => row.object_key).filter(Boolean);
+  }
   async function inviteLedger(client, token) {
     id(token);
     const { rows } = await client.query('SELECT ledger_id FROM bs_invites WHERE id=$1', [token]);
@@ -298,10 +330,14 @@ export function ledgerService(pool, { receiptStorage = null } = {}) {
       return { ...personalData(snapshots, user.uid), budgets: await budgets(user) };
     },
     async updates(user) {
-      const { rows } = await pool.query(
-        `SELECT l.id,l.revision::text AS revision FROM bs_ledgers l ${currentMembership} WHERE m.user_id=$1 ORDER BY l.id`,
+      const { rows: found } = await pool.query(
+        // Payment reports leave the ledger revision alone, so open ones get their own marker.
+        `SELECT l.id,l.revision::text AS revision,
+         (SELECT md5(string_agg(r.id::text,',' ORDER BY r.id)) FROM bs_statement_responses r
+           WHERE r.ledger_id=l.id AND r.status='open') AS notices FROM bs_ledgers l ${currentMembership} WHERE m.user_id=$1 ORDER BY l.id`,
         [user.uid],
       );
+      const rows = found.map(({ notices, ...row }) => (notices ? { ...row, notices } : row));
       const privateRows = await budgets(user);
       if (privateRows.length)
         rows.push({ id: 'personal-budgets', revision: JSON.stringify(privateRows) });
@@ -345,49 +381,22 @@ export function ledgerService(pool, { receiptStorage = null } = {}) {
           if (apply) await save(client, ledgerId, body);
           continue;
         }
-        const closing = [];
-        if (ledger.ownerUid === user.uid && !others.length && body.departures?.[ledgerId]) {
-          const accessible = await client.query(
-            'SELECT user_id FROM bs_memberships WHERE ledger_id=$1 AND user_id<>$2 ORDER BY user_id',
-            [ledgerId, user.uid],
-          );
-          for (const { user_id: uid } of accessible.rows) {
-            const statements = departedStatements(body, ledgerId, uid);
-            if (statements.length) closing.push({ uid, statements });
-          }
-          if (
-            closing.some(({ statements }) =>
-              statements.some((s) => s.pay.length || s.receive.length),
-            )
-          ) {
-            plan.blocked.push({ ...entry, reason: 'departed_balance' });
-            continue;
-          }
+        const closing =
+          ledger.ownerUid === user.uid && !others.length
+            ? await closingStatements(client, ledgerId, user, body)
+            : [];
+        if (owesDeparted(closing)) {
+          plan.blocked.push({ ...entry, reason: 'departed_balance' });
+          continue;
         }
         if (ledger.ownerUid === user.uid) plan[others.length ? 'blocked' : 'remove'].push(entry);
         else plan.leave.push(entry);
         if (!apply || plan.blocked.length) continue;
         if (ledger.ownerUid === user.uid) {
-          // Former members retain only their own final settlement summary.
-          for (const { uid, statements } of closing) {
-            await client.query(
-              `INSERT INTO bs_closed_statements(user_id,ledger_id,statements)
-               SELECT user_id,ledger_id,$3::jsonb FROM bs_memberships WHERE user_id=$1 AND ledger_id=$2`,
-              [uid, ledgerId, JSON.stringify(statements)],
-            );
-          }
-          const { rows: objects } = await client.query(
-            'DELETE FROM bs_receipts WHERE ledger_id=$1 RETURNING object_key',
-            [ledgerId],
-          );
           plan.objectKeys = [
             ...(plan.objectKeys || []),
-            ...objects.map((row) => row.object_key).filter(Boolean),
+            ...(await removeLedger(client, ledgerId, closing)),
           ];
-          await client.query('DELETE FROM bs_invites WHERE ledger_id=$1', [ledgerId]);
-          await client.query('DELETE FROM bs_statement_links WHERE ledger_id=$1', [ledgerId]);
-          await client.query('DELETE FROM bs_memberships WHERE ledger_id=$1', [ledgerId]);
-          await client.query('DELETE FROM bs_ledgers WHERE id=$1', [ledgerId]);
         } else {
           const memberId = Object.entries(body.members[ledgerId]).find(
             ([, member]) => member.uid === user.uid,
@@ -419,6 +428,39 @@ export function ledgerService(pool, { receiptStorage = null } = {}) {
           'ownership_required',
         );
       return plan;
+    },
+    // Deletes a ledger that no other account uses. Shared ledgers are archived or handed over.
+    async remove(user, ledgerId, body, key) {
+      if (body?.confirm !== true) throw new HttpError(400, '请确认删除账本。');
+      let objectKeys = [];
+      await write(user, key, 'remove:' + ledgerId, body, async (client) => {
+        const state = await load(client, ledgerId, user, { lock: true }),
+          ledger = state.ledgers[ledgerId];
+        if (ledger.ownerUid !== user.uid) throw new HttpError(403, '只有账本管理员可以删除账本。');
+        if (ledger.memberUids.some((uid) => uid !== user.uid))
+          throw new HttpError(409, '还有其他账号在用这个账本，不能删除。可以改为归档。');
+        const closing = await closingStatements(client, ledgerId, user, state);
+        if (owesDeparted(closing))
+          throw new HttpError(409, '请先结清已退出成员的往来，再删除账本。', 'departed_balance');
+        objectKeys = await removeLedger(client, ledgerId, closing);
+      });
+      return objectKeys;
+    },
+    // Puts an account's new name on its member row in every active ledger it uses.
+    async renameSelf(client, user, name) {
+      const { rows } = await client.query(
+        `SELECT l.id,l.body FROM bs_ledgers l JOIN bs_memberships m ON m.ledger_id=l.id
+         WHERE m.user_id=$1 AND (l.body->'ledgers'->l.id::text->'memberUids') ? $1::text
+         ORDER BY l.id FOR UPDATE OF l`,
+        [user.uid],
+      );
+      let updated = 0;
+      for (const { id: ledgerId, body } of rows)
+        if (renameOwnMember(body, ledgerId, user, name, new Date().toISOString())) {
+          await save(client, ledgerId, body);
+          updated++;
+        }
+      return updated;
     },
     async departedStatements(user) {
       const { rows } = await pool.query(

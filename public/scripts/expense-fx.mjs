@@ -1,4 +1,4 @@
-import { formatMoney, parseMoney } from './ledger-core.mjs';
+import { formatMoney, parseMoney, wholeCurrencies } from './ledger-core.mjs';
 import { t } from './i18n.mjs';
 import {
   convertToLedgerCents,
@@ -76,7 +76,7 @@ export function mountExpenseFx({
     `<details class="entry-fx"><summary>${t('外币金额与汇率')}</summary>
     <label class="form-field"><span>${t('付款币种')}</span><select class="form-select" name="fxCurrency">${currencyOptions}</select></label>
     <div data-fx-fields hidden>
-      <label class="form-field"><span>${t('原币金额')}</span><input class="form-input" name="fxOriginal" inputmode="decimal"></label>
+      <label class="form-field" data-fx-original><span data-fx-original-label></span><input class="form-input amount-input" name="fxOriginal" inputmode="decimal"></label>
       <label class="form-field"><span data-fx-rate-label></span><input class="form-input" name="fxRate" inputmode="decimal"></label>
       <button type="button" class="text-link" data-fx-lookup>${t('按账单日期查询参考汇率')}</button>
       <p class="form-hint" role="status" data-fx-status></p>
@@ -97,11 +97,27 @@ export function mountExpenseFx({
       ? defaultCurrency
       : ledgerCurrency;
   const active = () => selectedCurrency !== ledgerCurrency;
+  const amountLabel = amountField.querySelector('.field-label'),
+    plainAmountLabel = amountLabel?.textContent;
   function displayStatus() {
     status.textContent = rateDate && rate.value ? rateLabel({ source, rateDate }) : '';
   }
   function displayFields() {
     panel.querySelector('[data-fx-fields]').hidden = !active();
+    const whole = wholeCurrencies.has(currency.value);
+    panel.querySelector('[data-fx-original-label]').textContent = t('原币金额 · {currency}', {
+      currency: currency.value,
+    });
+    original.inputMode = whole ? 'numeric' : 'decimal';
+    original.placeholder = whole ? '0' : '0.00';
+    // The amount to type comes first; the ledger amount below it is calculated.
+    const place = active() ? 'before' : 'after';
+    if (amountField[active() ? 'previousElementSibling' : 'nextElementSibling'] !== panel)
+      amountField[place](panel);
+    if (amountLabel)
+      amountLabel.textContent = active()
+        ? t('折合 {currency}（自动计算）', { currency: ledgerCurrency })
+        : plainAmountLabel;
     panel.querySelector('[data-fx-rate-label]').textContent = t('汇率：1 {from} 折合多少 {to}', {
       from: currency.value,
       to: ledgerCurrency,
@@ -154,20 +170,34 @@ export function mountExpenseFx({
     }
     changed();
   }
+  const originalText = (cents) =>
+    (cents / 100).toFixed(wholeCurrencies.has(selectedCurrency) && cents % 100 === 0 ? 0 : 2);
+  function originalCents() {
+    const cents = parseMoney(original.value);
+    if (wholeCurrencies.has(currency.value) && cents % 100 !== 0)
+      throw new Error('日元和韩元没有小数，请填写整数金额。');
+    return cents;
+  }
   currency.value = selectedCurrency;
   original.value =
     recovered?.original ??
-    (initial.originalAmountCents ? (initial.originalAmountCents / 100).toFixed(2) : '');
+    (initial.originalAmountCents ? originalText(initial.originalAmountCents) : '');
   rate.value = recovered?.rate || '';
   panel.open = active();
   displayFields();
   displayStatus();
   currency.addEventListener('change', () => {
-    if (!active()) previousAmount = ledgerInput.value;
+    if (!active()) {
+      previousAmount = ledgerInput.value;
+      // An amount typed before choosing the currency was the amount on the bill.
+      original.value ||= ledgerInput.value;
+    }
     selectedCurrency = currency.value;
     displayFields();
-    if (active()) void requestRate();
-    else {
+    if (active()) {
+      void requestRate();
+      original.focus();
+    } else {
       lookupSequence++;
       rateDate = '';
       requestedDate = '';
@@ -176,6 +206,7 @@ export function mountExpenseFx({
       ledgerInput.value = previousAmount;
       displayStatus();
       changed();
+      currency.focus();
     }
   });
   dateInput.addEventListener('change', () => {
@@ -198,18 +229,19 @@ export function mountExpenseFx({
   function amount() {
     if (!rate.value || !original.value || !rateDate || requestedDate !== dateInput.value)
       throw new Error('请填写原币金额和汇率。');
-    return convertToLedgerCents(parseMoney(original.value), rate.value);
+    return convertToLedgerCents(originalCents(), rate.value);
   }
   function metadata(cents) {
     const fx = {
       currency: currency.value,
-      originalAmountCents: parseMoney(original.value),
+      originalAmountCents: originalCents(),
       rate: rate.value,
       rateDate,
       source,
     };
     return normalizeFx(fx, ledgerCurrency, dateInput.value, cents);
   }
+  if (active()) original.focus();
   return {
     active,
     amount,

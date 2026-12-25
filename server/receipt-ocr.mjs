@@ -195,7 +195,9 @@ export function parseReceipt(lines, fallbackCurrency) {
         : [{ title: '消费小计', amount: decimal(itemBase) }];
   }
   const text = lines.join(' ');
-  const isoCode = text.match(/\b(USD|CAD|CNY|EUR|GBP|AUD|HKD|SGD|CHF)\b/i)?.[1]?.toUpperCase();
+  const isoCode = text
+    .match(/\b(USD|CAD|CNY|EUR|GBP|AUD|HKD|SGD|CHF|JPY|KRW|THB)\b/i)?.[1]
+    ?.toUpperCase();
   const symbol = text.match(/([£€])\s*\d/)?.[1];
   const currency = isoCode ?? { '£': 'GBP', '€': 'EUR' }[symbol] ?? fallbackCurrency;
   return {

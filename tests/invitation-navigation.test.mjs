@@ -1,5 +1,6 @@
 import refundMessages from '../public/scripts/refund-messages.mjs';
 import { createDialogLifecycle } from '../public/scripts/dialog-lifecycle.mjs';
+import { createOverlayHistory } from '../public/scripts/overlay-history.mjs';
 import {
   expenseDebts,
   remainingBetween,
@@ -70,6 +71,7 @@ function fixture(status) {
     clearPrivateCache() {},
     apiFetch: (...args) => fetch(...args),
     createDialogLifecycle,
+    createOverlayHistory,
     refundMessages,
     expenseDebts,
     remainingBetween,
