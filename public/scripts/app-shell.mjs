@@ -195,7 +195,12 @@ async function syncChanges() {
   state.snapshot = snapshot;
   syncSignature = signature;
   state.startupError = null;
-  if (!changed && state.view !== 'personal') return;
+  if (!changed && state.view !== 'personal') {
+    // Only a payment report or withdrawal arrived; the page itself stays as it is.
+    if (state.view === 'overview') renderPendingTasks();
+    if (state.view === 'settlements') renderPaidNotices();
+    return;
+  }
   if (id !== oldId) {
     closeDialog();
     state.search = '';

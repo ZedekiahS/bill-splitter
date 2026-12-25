@@ -89,6 +89,8 @@ test('an invited friend claims a member, is approved and the owner records repay
   await expect.poll(() => code.evaluate((img) => img.complete && img.naturalWidth)).toBe(1);
   await friend.click('dialog[open] [data-action="close-dialog"]');
 
+  // The owner's open page picks up the report without a reload.
+  await owner.goto('/app.html#settlements');
   // The friend says they paid, withdraws it, and says so again.
   for (const last of [false, true]) {
     await friend.getByRole('button', { name: '我已转账' }).click();
@@ -101,8 +103,7 @@ test('an invited friend claims a member, is approved and the owner records repay
     await expect(friend.getByRole('button', { name: '我已转账' })).toBeVisible();
   }
 
-  await owner.goto('/app.html#settlements');
-  await expect(owner.getByText('Friend 说已转来 ¥40.00')).toBeVisible();
+  await expect(owner.getByText('Friend 说已转来 ¥40.00')).toBeVisible({ timeout: 20_000 });
   await owner.goto('/app.html#overview');
   await expect(owner.getByText('¥40.00').first()).toBeVisible();
   await expect(owner.getByText('Friend 说已转给 Owner ¥40.00')).toBeVisible();

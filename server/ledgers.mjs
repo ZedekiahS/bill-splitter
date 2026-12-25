@@ -330,10 +330,14 @@ export function ledgerService(pool, { receiptStorage = null } = {}) {
       return { ...personalData(snapshots, user.uid), budgets: await budgets(user) };
     },
     async updates(user) {
-      const { rows } = await pool.query(
-        `SELECT l.id,l.revision::text AS revision FROM bs_ledgers l ${currentMembership} WHERE m.user_id=$1 ORDER BY l.id`,
+      const { rows: found } = await pool.query(
+        // Payment reports leave the ledger revision alone, so open ones get their own marker.
+        `SELECT l.id,l.revision::text AS revision,
+         (SELECT md5(string_agg(r.id::text,',' ORDER BY r.id)) FROM bs_statement_responses r
+           WHERE r.ledger_id=l.id AND r.status='open') AS notices FROM bs_ledgers l ${currentMembership} WHERE m.user_id=$1 ORDER BY l.id`,
         [user.uid],
       );
+      const rows = found.map(({ notices, ...row }) => (notices ? { ...row, notices } : row));
       const privateRows = await budgets(user);
       if (privateRows.length)
         rows.push({ id: 'personal-budgets', revision: JSON.stringify(privateRows) });

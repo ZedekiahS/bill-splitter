@@ -406,7 +406,11 @@ test('a signed-in debtor reports a payment, withdraws it, and the receiver confi
     [report, outsider, 403],
   ])
     assert.equal((await request('POST', route, body, user)).statusCode, code);
+  const updates = async () =>
+    JSON.stringify(await good('GET', '/api/ledger-updates', undefined, owner));
+  const quiet = await updates();
   await good('POST', route, report, friend);
+  assert.notEqual(await updates(), quiet, 'an open page learns about the report');
   assert.equal((await request('POST', route, report, friend)).statusCode, 409);
 
   let [sent] = (await good('GET', route, undefined, friend)).sent;
@@ -416,6 +420,7 @@ test('a signed-in debtor reports a payment, withdraws it, and the receiver confi
   );
   assert.deepEqual((await good('GET', route, undefined, owner)).sent, []);
   await good('POST', `${route}/${sent.id}/close`, {}, friend);
+  assert.equal(await updates(), quiet, 'and about its withdrawal');
   assert.deepEqual((await good('GET', route, undefined, owner)).responses, []);
 
   await good('POST', route, report, friend);
