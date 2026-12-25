@@ -609,7 +609,8 @@ small {
   white-space: normal;
   text-align: left;
 }
-.danger-link {
+.danger-link,
+.button.secondary.danger-link {
   color: var(--danger);
 }
 .overview-grid {
@@ -1364,6 +1365,9 @@ dialog.wide-dialog {
   margin-top: 26px;
   padding-top: 22px;
   border-top: 1px solid var(--border);
+}
+#expense-form .form-actions > .button.primary {
+  order: 1;
 }
 .form-error {
   margin-top: 18px;
@@ -2607,6 +2611,13 @@ dialog.wide-dialog {
 }
 .entry-fx .form-field {
   margin-bottom: 10px;
+}
+.entry-fx .amount-input {
+  width: 100%;
+  scroll-margin-top: 40px;
+}
+.entry-fx [data-fx-original] {
+  grid-column: 1/-1;
 }
 .entry-fx [data-fx-fields]:not([hidden]) {
   display: grid;
@@ -4235,7 +4246,34 @@ dialog.wide-dialog.personal-entry-dialog {
   margin-bottom: 12px;
 }
 
-/* Public statement page replies */
+/* Public statement page */
+.statement-page {
+  margin-top: 0;
+  padding: 24px 20px 48px;
+}
+.statement-page time {
+  color: var(--muted);
+  font-size: 12px;
+}
+.statement-page .statement-list {
+  padding: 0;
+  list-style: none;
+}
+.statement-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+.statement-intro {
+  margin: 10px 0 20px;
+  color: var(--muted);
+  line-height: 1.8;
+}
+.statement-page #reload {
+  margin-top: 16px;
+}
 .statement-list li {
   display: grid;
   gap: 8px;
@@ -4247,6 +4285,7 @@ dialog.wide-dialog.personal-entry-dialog {
 }
 .statement-reply {
   margin: 4px 0;
+  font-size: 14px;
 }
 
 .trip-panel .trip-stats {

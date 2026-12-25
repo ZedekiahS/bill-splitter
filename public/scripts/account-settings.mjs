@@ -34,16 +34,22 @@ export function createAccountSettings({
   function profile() {
     openDialog(
       t('修改称呼'),
-      `<form id="account-profile-form">${field('你的称呼', `<input class="form-input" name="displayName" maxlength="40" autocomplete="nickname" required value="${escape(currentUser().displayName || '')}">`)}<p class="form-hint">${t('新称呼用于你之后创建或加入的账本，已有账本里的成员名字不会自动改变。')}</p>${actions('保存')}</form>`,
+      `<form id="account-profile-form">${field('你的称呼', `<input class="form-input" name="displayName" maxlength="40" autocomplete="nickname" required value="${escape(currentUser().displayName || '')}">`)}<label class="checkbox-field"><input type="checkbox" name="syncLedgers" checked> <span>${t('同时更新我在现有账本里的名字')}</span></label><p class="form-hint">${t('同一账本的伙伴会看到新名字。已归档的账本保持原样；不勾选则只用于之后创建或加入的账本。')}</p>${actions('保存')}</form>`,
     );
     document.querySelector('#account-profile-form').addEventListener('submit', (event) =>
       submitForm(event, async (data) => {
-        const { user } = await apiRequest('/api/account/profile', {
+        const { user, updatedLedgers } = await apiRequest('/api/account/profile', {
           method: 'POST',
-          body: { displayName: data.get('displayName') },
+          body: {
+            displayName: data.get('displayName'),
+            syncLedgers: data.get('syncLedgers') === 'on',
+          },
         });
-        onProfile(user);
-        openDialog(t('修改称呼'), `<p>${t('称呼已更新。')}</p>`);
+        openDialog(
+          t('修改称呼'),
+          `<p>${t('称呼已更新。')}${updatedLedgers ? ` ${t('已同步到 {count} 个账本。', { count: updatedLedgers })}` : ''}</p>`,
+        );
+        await onProfile(user, updatedLedgers);
       }),
     );
   }

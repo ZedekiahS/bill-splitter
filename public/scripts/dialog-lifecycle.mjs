@@ -1,6 +1,11 @@
 // UI ownership is independent of data versions and financial request keys.
 // Completing a dialog can retain a continuation; leaving/replacing it cannot.
-export function createDialogLifecycle({ dialog, release = () => {}, wake = () => {} }) {
+export function createDialogLifecycle({
+  dialog,
+  release = () => {},
+  wake = () => {},
+  opened = () => {},
+}) {
   let generation = 0,
     current = null;
   function token() {
@@ -34,6 +39,7 @@ export function createDialogLifecycle({ dialog, release = () => {}, wake = () =>
     render(dialog);
     if (!dialog.open) dialog.showModal();
     else dialog.querySelector('[autofocus]')?.focus();
+    opened();
     return {
       ...operation,
       element: dialog,

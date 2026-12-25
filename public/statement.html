@@ -5,16 +5,28 @@
     <meta name="color-scheme" content="light dark" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
-    <title data-i18n="个人结算链接">个人结算链接</title>
+    <title data-i18n="个人结算单">个人结算单</title>
     <link rel="stylesheet" href="styles/app.css" />
   </head>
   <body>
-    <main class="invite-page">
-      <select class="language-picker" id="language" aria-label="Language / 语言">
-        <option value="zh-CN">中文</option>
-        <option value="en">English</option>
-      </select>
-      <h1 data-i18n="个人结算链接">个人结算链接</h1>
+    <main class="invite-page statement-page">
+      <header class="statement-header">
+        <a class="brand" href="index.html"
+          ><span class="brand-mark" aria-hidden="true">b.</span
+          ><span>Bill Splitter<small data-i18n="一起记，轻松分。">一起记，轻松分。</small></span></a
+        >
+        <select class="language-picker" id="language" aria-label="Language / 语言">
+          <option value="zh-CN">中文</option>
+          <option value="en">English</option>
+        </select>
+      </header>
+      <h1 data-i18n="个人结算单">个人结算单</h1>
+      <p
+        class="statement-intro"
+        data-i18n="不用注册就能看。这个页面不会收款或扣款，也不需要填写银行卡或密码。"
+      >
+        不用注册就能看。这个页面不会收款或扣款，也不需要填写银行卡或密码。
+      </p>
       <section class="panel" id="statement" aria-live="polite"></section>
       <button class="button secondary" id="reload" data-i18n="重新加载">重新加载</button>
     </main>

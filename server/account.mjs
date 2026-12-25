@@ -42,6 +42,15 @@ const mailText = {
   },
 };
 
+// Objects are removed only after the database commit; a failure leaves an
+// unreferenced file, which is logged rather than undoing the deletion.
+export async function removeObjects(receiptStorage, keys, log) {
+  for (const key of keys)
+    await receiptStorage
+      ?.remove(key)
+      .catch((error) => log.warn({ event: 'receipt.remove_failed', message: error.message }));
+}
+
 export function accountService(pool, { auth, ledgers, mailer, receiptStorage }) {
   const signedIn = async (request) => {
     const user = request.user ?? (await auth.current(request));
@@ -122,8 +131,11 @@ export function accountService(pool, { auth, ledgers, mailer, receiptStorage }) 
     async updateProfile(request) {
       const user = await signedIn(request),
         name = displayName(request.body?.displayName);
-      await pool.query('UPDATE bs_users SET display_name=$2 WHERE id=$1', [user.uid, name]);
-      return { user: { ...user, displayName: name } };
+      const updatedLedgers = await transaction(pool, async (client) => {
+        await client.query('UPDATE bs_users SET display_name=$2 WHERE id=$1', [user.uid, name]);
+        return request.body?.syncLedgers === true ? ledgers.renameSelf(client, user, name) : 0;
+      });
+      return { user: { ...user, displayName: name }, updatedLedgers };
     },
 
     async changePassword(request, reply) {
@@ -222,14 +234,7 @@ export function accountService(pool, { auth, ledgers, mailer, receiptStorage }) 
         ]);
         return plan;
       });
-      // Objects are removed only after the database commit; a failure leaves an
-      // unreferenced file, which is logged rather than undoing the deletion.
-      for (const key of plan.objectKeys || [])
-        await receiptStorage
-          ?.remove(key)
-          .catch((error) =>
-            request.log.warn({ event: 'receipt.remove_failed', message: error.message }),
-          );
+      await removeObjects(receiptStorage, plan.objectKeys || [], request.log);
       reply.header('Set-Cookie', auth.cookie('', 0));
       return { ok: true, removed: plan.remove.length, left: plan.leave.length };
     },

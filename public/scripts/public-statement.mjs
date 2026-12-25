@@ -94,7 +94,18 @@ function render() {
     return;
   }
   panel.replaceChildren(element('h2', summary.name));
-  if (summary.ledger) panel.append(element('p', summary.ledger));
+  if (summary.ledger && summary.owner) {
+    const intro = element(
+      'p',
+      t('{owner} 用 Bill Splitter 记录「{ledger}」的共同开销。这里是 {name} 还没结清的部分。', {
+        owner: summary.owner,
+        ledger: summary.ledger,
+        name: summary.name,
+      }),
+    );
+    intro.className = 'statement-intro';
+    panel.append(intro);
+  }
   const time = element(
     'time',
     t('上次刷新：{time}', { time: refreshedAt.toLocaleString(getLanguage()) }),

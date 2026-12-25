@@ -111,6 +111,7 @@ test('a guest statement contains only the selected person’s live outstanding a
   assert.deepEqual(response.json(), {
     name: 'Bob',
     ledger: 'Trip',
+    owner: 'Alice',
     currency: 'CNY',
     pay: [{ name: 'Alice', amountCents: 5000 }],
     receive: [],

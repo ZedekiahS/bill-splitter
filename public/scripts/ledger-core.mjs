@@ -32,11 +32,18 @@ export function parseMoney(value, { allowZero = false } = {}) {
   return Number(cents);
 }
 
+// Amounts are always held in hundredths. These currencies have no smaller unit,
+// so they are entered and shown as whole numbers.
+export const wholeCurrencies = new Set(['JPY', 'KRW']);
 export function formatMoney(cents, currency = 'CNY') {
   if (!Number.isSafeInteger(cents)) throw fail('金额超出支持范围。');
   const amount = BigInt(cents);
   const absolute = amount < 0n ? -amount : amount;
-  return `${amount < 0n ? '−' : ''}${currency === 'CNY' ? '¥' : currency === 'USD' ? '$' : `${currency} `}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`;
+  const fraction =
+    wholeCurrencies.has(currency) && absolute % 100n === 0n
+      ? ''
+      : `.${String(absolute % 100n).padStart(2, '0')}`;
+  return `${amount < 0n ? '−' : ''}${currency === 'CNY' ? '¥' : currency === 'USD' ? '$' : `${currency} `}${absolute / 100n}${fraction}`;
 }
 
 export function validateDate(value) {

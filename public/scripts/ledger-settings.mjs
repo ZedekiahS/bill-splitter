@@ -34,6 +34,7 @@ import {
   formError,
   errorSlot,
   finishSave,
+  forgetLedger,
   submitForm,
   confirmAction,
   copyText,
@@ -285,6 +286,29 @@ export function timeZoneDialog() {
     }),
   );
 }
+// Only a ledger no other account uses can be deleted; shared ones are archived.
+const soleAccount = () =>
+  state.snapshot.members.every((m) => !m.uid || m.departedAt || m.uid === mine()?.uid);
+export function deleteLedger() {
+  if (!state.snapshot || !owner() || state.store.mode !== 'api') return;
+  const { id, title } = state.snapshot.ledger,
+    pending = activeExpenses().reduce((sum, e) => sum + outstanding(e), 0);
+  openDialog(
+    t('删除这个账本？'),
+    `<form id="ledger-delete-form"><p>${t('将永久删除「{title}」里的 {count} 笔账单，以及还款记录、附件和成员。', { title: escape(title), count: state.snapshot.expenses.length })}</p>${pending ? `<p>${t('仍有 {amount} 待结清，删除后就查不到了。', { amount: money(pending) })}</p>` : ''}<p class="form-hint">${t('建议先在账本选项里下载完整账本。只是暂时不用的话，可以改为归档。')}</p><label class="checkbox-field"><input type="checkbox" name="confirm" required> <span>${t('我知道删除后无法恢复')}</span></label>${errorSlot()}<div class="form-actions"><button class="button secondary" type="button" data-action="close-dialog">${t('取消')}</button><button class="button danger" type="submit">${t('永久删除')}</button></div></form>`,
+  );
+  $('#ledger-delete-form').addEventListener('submit', (event) =>
+    submitForm(event, async () => {
+      await apiRequest(`/api/ledgers/${encodeURIComponent(id)}/delete`, {
+        method: 'POST',
+        body: { confirm: true },
+      });
+      forgetLedger(id);
+      state.view = 'overview';
+      await finishSave(t('账本已删除。'));
+    }),
+  );
+}
 export function ledgerOptions() {
   if (!state.snapshot) return;
   const store = state.store,
@@ -292,7 +316,7 @@ export function ledgerOptions() {
     title = state.snapshot.ledger.title;
   openDialog(
     t('账本选项'),
-    `<h3>${escape(title)}</h3>${owner() && !archived() ? `<button class="button secondary" data-action="project-settings">${t('项目与账本设置')}</button>` : ''}${!demo ? `<button class="button secondary" data-action="import-ledger">${t('导入账本')}</button>` : ''}${owner() && !archived() ? `<button class="button secondary" data-action="ledger-timezone">${t('账本时区')} · ${escape(state.snapshot.ledger.timeZone || 'Asia/Shanghai')}</button>` : ''}<div class="ledger-tools"><h4>${t('导出账本')}</h4>${store.mode === 'api' ? `<p class="form-hint">${t('完整账本包含明细、分摊、还款、操作历史及当前和历史附件。')}</p><button class="button primary" data-export-format="zip">${t('下载完整账本 ZIP')}</button>` : ''}<button class="button secondary" data-export-format="csv">${t('下载账单明细 CSV')}</button><button class="button secondary" data-export-format="json">${t('下载账本数据 JSON（不含附件文件）')}</button></div>${errorSlot()}${owner() ? `<div class="ledger-tools"><h4>${t('账本状态')}</h4><button class="button secondary" data-action="${archived() ? 'restore-ledger' : 'archive-ledger'}">${archived() ? t('恢复账本') : t('归档账本')}</button></div>` : ''}<button class="text-link" data-action="archived-ledgers">${t('查看已归档账本')}</button>`,
+    `<h3>${escape(title)}</h3>${owner() && !archived() ? `<button class="button secondary" data-action="project-settings">${t('项目与账本设置')}</button>` : ''}${!demo ? `<button class="button secondary" data-action="import-ledger">${t('导入账本')}</button>` : ''}${owner() && !archived() ? `<button class="button secondary" data-action="ledger-timezone">${t('账本时区')} · ${escape(state.snapshot.ledger.timeZone || 'Asia/Shanghai')}</button>` : ''}<div class="ledger-tools"><h4>${t('导出账本')}</h4>${store.mode === 'api' ? `<p class="form-hint">${t('完整账本包含明细、分摊、还款、操作历史及当前和历史附件。')}</p><button class="button primary" data-export-format="zip">${t('下载完整账本 ZIP')}</button>` : ''}<button class="button secondary" data-export-format="csv">${t('下载账单明细 CSV')}</button><button class="button secondary" data-export-format="json">${t('下载账本数据 JSON（不含附件文件）')}</button></div>${errorSlot()}${owner() ? `<div class="ledger-tools"><h4>${t('账本状态')}</h4><button class="button secondary" data-action="${archived() ? 'restore-ledger' : 'archive-ledger'}">${archived() ? t('恢复账本') : t('归档账本')}</button>${store.mode !== 'api' ? '' : soleAccount() ? `<button class="button secondary danger-link" data-action="delete-ledger">${t('删除账本')}</button>` : `<p class="form-hint">${t('还有其他账号在用这个账本，只能归档，不能删除。')}</p>`}</div>` : ''}<button class="text-link" data-action="archived-ledgers">${t('查看已归档账本')}</button>`,
   );
   $('#dialog-content')
     .querySelectorAll('[data-export-format]')

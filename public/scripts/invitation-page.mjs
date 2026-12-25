@@ -1,7 +1,7 @@
 // Invitation page shown when the app opens with ?invite=<token>.
 import { t } from './i18n.mjs';
 import { $, escape, params, demo, state, icon, toast, errorMessage } from './app-state.mjs';
-import { loadData, errorSlot, submitForm } from './app-shell.mjs';
+import { loadData, errorSlot, submitForm, replaceUrl } from './app-shell.mjs';
 
 export async function showInvitation(token) {
   try {
@@ -22,7 +22,7 @@ export async function showInvitation(token) {
     params.delete('invite');
     const url = new URL(location.href);
     url.searchParams.delete('invite');
-    history.replaceState(null, '', url);
+    replaceUrl(url);
     await loadData(invite.ledgerId);
     toast(t('认领已批准，欢迎加入共同账本。'));
     return;

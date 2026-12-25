@@ -6,7 +6,7 @@ import { installReceiptLoader } from './api-config.mjs';
 import { registerServiceWorker } from './pwa.mjs';
 import { t, setLanguage, translatePage } from './i18n.mjs';
 import { createStore } from './ledger-store.mjs';
-import { openReceiptViewer, closeReceiptViewer } from './receipt-viewer.mjs';
+import { openReceiptViewer } from './receipt-viewer.mjs';
 import { openMembershipChange, showDepartedStatements } from './membership-view.mjs';
 import { openNetSettlement } from './net-settlement-view.mjs';
 import { tripSummary, shareTripCard } from './trip-mode.mjs';
@@ -40,6 +40,8 @@ import {
   openDialog,
   closeDialog,
   leaveEntry,
+  forgetLedger,
+  overlayHistory,
   errorSlot,
   finishSave,
   submitForm,
@@ -55,7 +57,12 @@ import {
   reverseRefundDialog,
   showHistory,
 } from './expense-dialogs.mjs';
-import { paymentDialog, batchPaymentDialog } from './settlements-page.mjs';
+import {
+  paymentDialog,
+  batchPaymentDialog,
+  renderPaidNotices,
+  reportPaidDialog,
+} from './settlements-page.mjs';
 import { newMember, editMember, showMemberDetail, invitationDialog } from './members-page.mjs';
 import { personalLedger } from './personal-page.mjs';
 import {
@@ -65,6 +72,7 @@ import {
   shareDialog,
   showArchivedLedgers,
   changeLedgerStatus,
+  deleteLedger,
   importDialog,
   timeZoneDialog,
   ledgerOptions,
@@ -132,6 +140,7 @@ document.addEventListener('click', async (event) => {
   }
   if (el.dataset.viewReceipt) {
     openReceiptViewer(el.dataset.viewReceipt, el.dataset.receiptName, el);
+    overlayHistory.opened();
     return;
   }
   if (el.dataset.memberDetail) {
@@ -169,6 +178,10 @@ document.addEventListener('click', async (event) => {
       memberName,
       escape,
     });
+    return;
+  }
+  if (el.dataset.reportPaid) {
+    reportPaidDialog(el.dataset.reportPaid);
     return;
   }
   if (el.dataset.batchFrom) {
@@ -410,7 +423,8 @@ document.addEventListener('click', async (event) => {
         `/api/ledgers/${encodeURIComponent(state.snapshot.ledger.id)}/statement-responses/${encodeURIComponent(el.dataset.closeResponse)}/close`,
         { method: 'POST', body: {} },
       );
-      renderPendingTasks();
+      if (state.view === 'settlements') await renderPaidNotices();
+      else renderPendingTasks();
     } catch (error) {
       el.disabled = false;
       toast(errorMessage(error));
@@ -498,25 +512,13 @@ document.addEventListener('click', async (event) => {
       errorSlot,
       submitForm,
       finishSave,
-      onLeft: (id) => {
-        state.ledgers = state.ledgers.filter((row) => row.id !== id);
-        if (state.snapshot?.ledger.id !== id) return;
-        closeReceiptViewer();
-        state.snapshot = null;
-        state.search = '';
-        state.filter = 'all';
-        state.expenseFilters = { memberId: '', memberRole: 'any', from: '', to: '', status: 'all' };
-        state.expenseTab = 'records';
-        const url = new URL(location.href);
-        url.searchParams.delete('ledger');
-        history.replaceState(null, '', url);
-        render();
-      },
+      onLeft: forgetLedger,
     });
   if (action === 'ledger-options') ledgerOptions();
   if (action === 'archived-ledgers') showArchivedLedgers();
   if (action === 'archive-ledger') changeLedgerStatus('archived');
   if (action === 'restore-ledger') changeLedgerStatus('active');
+  if (action === 'delete-ledger') deleteLedger();
   if (action === 'toggle-expense-filters') {
     const panel = $('#advanced-expense-filters');
     state.filtersExpanded = panel.hidden;
@@ -595,7 +597,10 @@ window.addEventListener('hashchange', () => {
     if (state.store) render();
   }
 });
-window.addEventListener('popstate', leaveEntry);
+// Back closes an open dialog first; the page changes only when nothing is open.
+window.addEventListener('popstate', () => {
+  if (!overlayHistory.popped()) leaveEntry();
+});
 $('#language-picker').addEventListener('change', (event) => setLanguage(event.target.value));
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) activeEditor?.flush();

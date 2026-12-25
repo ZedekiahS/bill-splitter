@@ -129,4 +129,6 @@ CREATE TABLE IF NOT EXISTS bs_statement_responses (
   status text NOT NULL DEFAULT 'open' CHECK (status IN ('open','done','dismissed')),
   created_at timestamptz NOT NULL DEFAULT now(), handled_at timestamptz
 );
+-- Signed-in members report a payment inside the app; those rows have no link.
+ALTER TABLE bs_statement_responses ALTER COLUMN link_id DROP NOT NULL;
 CREATE INDEX IF NOT EXISTS bs_statement_responses_open ON bs_statement_responses(ledger_id) WHERE status='open';

@@ -22,6 +22,7 @@ import {
   bumpDataGeneration,
   showSignIn,
   clearSession,
+  loadData,
   openDialog,
   formError,
   errorSlot,
@@ -56,10 +57,12 @@ export const accountSettings = createAccountSettings({
   escape,
   apiRequest: (...args) => apiRequest(...args),
   currentUser: () => state.store?.currentUser || {},
-  onProfile(user) {
+  async onProfile(user, updatedLedgers) {
     Object.assign(state.store.currentUser, { displayName: user.displayName });
     $('#account-name').textContent = user.displayName;
     $('.avatar-self').textContent = Array.from(user.displayName)[0];
+    // The name is already saved; the next sync also picks it up if this refresh fails.
+    if (updatedLedgers) await loadData().catch(() => {});
   },
   onSignedOut() {
     bumpDataGeneration();

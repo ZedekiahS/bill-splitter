@@ -5,6 +5,7 @@ import { createDialogLifecycle } from './dialog-lifecycle.mjs';
 import { clearPrivateCache } from './pwa.mjs';
 import { t } from './i18n.mjs';
 import { closeReceiptViewer } from './receipt-viewer.mjs';
+import { createOverlayHistory } from './overlay-history.mjs';
 import { bindExpenseSearch } from './expense-search.mjs';
 import { createAutoSync } from './auto-sync.mjs';
 import {
@@ -25,7 +26,7 @@ import {
 } from './app-state.mjs';
 import { overview, renderPendingTasks } from './overview-page.mjs';
 import { updateExpenseResults, expensesView, renderSavedDrafts } from './expenses-page.mjs';
-import { settlementsView } from './settlements-page.mjs';
+import { settlementsView, renderPaidNotices } from './settlements-page.mjs';
 import { membersView } from './members-page.mjs';
 import { consumptionShell, renderConsumption } from './personal-page.mjs';
 import { showInvitation } from './invitation-page.mjs';
@@ -55,7 +56,22 @@ export const dialogs = createDialogLifecycle({
     dialogRefresh = null;
   },
   wake: () => autoSync?.wake(),
+  opened: () => overlayHistory.opened(),
 });
+export const overlayHistory = createOverlayHistory({
+  overlays: [
+    { isOpen: () => $('#action-dialog').open, close: () => closeDialog() },
+    {
+      isOpen: () => Boolean(document.querySelector('#receipt-viewer')?.open),
+      close: () => closeReceiptViewer(),
+    },
+  ],
+});
+// Rewrites the address of the current history entry and keeps its dialog marker.
+export function replaceUrl(url) {
+  history.replaceState(history.state ?? null, '', url);
+  overlayHistory.replaced(url.hash);
+}
 export function showStartupError() {
   $('#main-content').innerHTML = empty(
     t('暂时无法打开账本'),
@@ -102,7 +118,7 @@ export async function loadData(preferredId, isCurrent = () => true) {
       const url = new URL(location.href);
       url.searchParams.set('ledger', id);
       url.hash = state.view;
-      history.replaceState(null, '', url);
+      replaceUrl(url);
     }
     return true;
   } finally {
@@ -207,7 +223,22 @@ async function syncChanges() {
   const url = new URL(location.href);
   if (id) url.searchParams.set('ledger', id);
   else url.searchParams.delete('ledger');
-  history.replaceState(null, '', url);
+  replaceUrl(url);
+}
+// Clears the open ledger after leaving or deleting it; other ledgers stay listed.
+export function forgetLedger(id) {
+  state.ledgers = state.ledgers.filter((row) => row.id !== id);
+  if (state.snapshot?.ledger.id !== id) return;
+  closeReceiptViewer();
+  state.snapshot = null;
+  state.search = '';
+  state.filter = 'all';
+  state.expenseFilters = { memberId: '', memberRole: 'any', from: '', to: '', status: 'all' };
+  state.expenseTab = 'records';
+  const url = new URL(location.href);
+  url.searchParams.delete('ledger');
+  replaceUrl(url);
+  render();
 }
 export function clearSession() {
   clearPrivateCache();
@@ -300,6 +331,7 @@ export function render({ consumptionData } = {}) {
       : '',
   );
   if (state.view === 'overview') renderPendingTasks();
+  if (state.view === 'settlements') renderPaidNotices();
   if (state.view === 'settlements' && !demo)
     paymentCodes.hydrate($('#main-content'), state.snapshot.ledger.id);
   if (['personal', 'project-stats'].includes(state.view)) renderConsumption(consumptionData);

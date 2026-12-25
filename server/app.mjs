@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { authService, HttpError } from './auth.mjs';
 import { DomainError } from '../public/scripts/domain-error.mjs';
 import { ledgerService } from './ledgers.mjs';
-import { accountService } from './account.mjs';
+import { accountService, removeObjects } from './account.mjs';
 import { paymentCodeService } from './payment-codes.mjs';
 import { reminderService } from './reminders.mjs';
 import { assistService } from './assist.mjs';
@@ -320,6 +320,16 @@ export async function buildApp({
     return reply.send(archive.stream);
   });
   app.get('/api/ledgers/:id', (request) => ledgers.get(request.user, request.params.id));
+  app.post('/api/ledgers/:id/delete', async (request) => {
+    const keys = await ledgers.remove(
+      request.user,
+      request.params.id,
+      request.body,
+      request.headers['idempotency-key'],
+    );
+    await removeObjects(receiptStorage, keys, request.log);
+    return { ok: true };
+  });
   app.post('/api/ledgers/:id/commands', (request) =>
     result(
       ledgers.command(

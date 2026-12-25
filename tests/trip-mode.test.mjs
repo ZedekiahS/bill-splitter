@@ -115,5 +115,6 @@ test('trip card draws onto any 2D canvas', () => {
 test('project settings accept an optional default trip currency', () => {
   assert.equal(projectData({ projectType: 'trip' }).tripCurrency, null);
   assert.equal(projectData({ projectType: 'trip', tripCurrency: 'USD' }).tripCurrency, 'USD');
-  assert.throws(() => projectData({ tripCurrency: 'JPY' }), /默认币种/);
+  assert.equal(projectData({ projectType: 'trip', tripCurrency: 'JPY' }).tripCurrency, 'JPY');
+  assert.throws(() => projectData({ tripCurrency: 'XYZ' }), /默认币种/);
 });

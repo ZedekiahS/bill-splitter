@@ -382,3 +382,57 @@ test('detailed links disclose only their member’s open rows, independently of 
   ).json();
   assert.ok(plainView.pay.every((r) => !Object.hasOwn(r, 'details')));
 });
+
+test('a signed-in debtor reports a payment, withdraws it, and the receiver confirms it', async () => {
+  await pool.query('DELETE FROM bs_auth_limits');
+  const { owner, friend, ledger, guest, roomie } = await setup();
+  const outsider = await register('Outsider');
+  const route = `/api/ledgers/${ledger}/statement-responses`;
+  await command(owner, ledger, 'addExpense', [
+    {
+      title: '电费',
+      date: '2026-12-03',
+      amountCents: 8000,
+      payerMemberId: 'owner',
+      shares: { owner: 4000, [roomie]: 4000 },
+    },
+  ]);
+  const report = { toMemberId: 'owner', amountCents: 4000, note: '微信' };
+  for (const [body, user, code] of [
+    [{ ...report, amountCents: 4001 }, friend, 400],
+    [{ ...report, amountCents: 0 }, friend, 400],
+    [{ ...report, toMemberId: guest }, friend, 400],
+    [{ ...report, note: 'x'.repeat(201) }, friend, 400],
+    [report, outsider, 403],
+  ])
+    assert.equal((await request('POST', route, body, user)).statusCode, code);
+  await good('POST', route, report, friend);
+  assert.equal((await request('POST', route, report, friend)).statusCode, 409);
+
+  let [sent] = (await good('GET', route, undefined, friend)).sent;
+  assert.deepEqual(
+    [sent.fromMemberId, sent.toMemberId, sent.amountCents, sent.note, sent.viaLink],
+    [roomie, 'owner', 4000, '微信', false],
+  );
+  assert.deepEqual((await good('GET', route, undefined, owner)).sent, []);
+  await good('POST', `${route}/${sent.id}/close`, {}, friend);
+  assert.deepEqual((await good('GET', route, undefined, owner)).responses, []);
+
+  await good('POST', route, report, friend);
+  const [notice] = (await good('GET', route, undefined, owner)).responses;
+  const { repaymentPlan } = await import('../public/scripts/settlement-plans.mjs');
+  const snapshot = await good('GET', `/api/ledgers/${ledger}`, undefined, owner);
+  const payment = {
+    fromMemberId: roomie,
+    toMemberId: 'owner',
+    amountCents: 4000,
+    date: '2026-12-05',
+    statementResponseId: notice.id,
+  };
+  payment.allocations = repaymentPlan(snapshot.expenses, payment);
+  await command(owner, ledger, 'recordPaymentBatch', [payment]);
+  assert.deepEqual((await good('GET', route, undefined, friend)).sent, []);
+  assert.equal((await request('POST', route, report, friend)).statusCode, 400);
+  await command(owner, ledger, 'setLedgerStatus', ['archived']);
+  assert.equal((await request('POST', route, report, friend)).statusCode, 409);
+});

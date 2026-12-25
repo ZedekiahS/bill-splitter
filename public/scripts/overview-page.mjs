@@ -29,6 +29,7 @@ import {
   sortedExpenses,
   sortedPayments,
 } from './app-state.mjs';
+import { paidNoticeActions } from './settlements-page.mjs';
 import { expenseRows, canManageTemplate, currentDraftScope } from './expenses-page.mjs';
 
 function myTotals() {
@@ -182,7 +183,7 @@ export async function renderPendingTasks() {
   if (!target.isConnected || scope !== currentDraftScope()) return;
   const replyRows = replies.map((r) =>
     r.kind === 'paid'
-      ? `<p class="statement-reply">${t('{from} 通过结算链接说已转给 {to} {amount}', { from: escape(memberName(r.fromMemberId)), to: escape(memberName(r.toMemberId)), amount: money(r.amountCents) })}${r.note ? ` · ${escape(r.note)}` : ''} <button class="text-link" data-response-id="${escape(r.id)}" data-response-amount="${r.amountCents}" data-batch-from="${escape(r.fromMemberId)}" data-batch-to="${escape(r.toMemberId)}">${t('记录收款')}</button> <button class="text-link" data-close-response="${escape(r.id)}">${t('忽略')}</button></p>`
+      ? `<p class="statement-reply">${t(r.viaLink ? '{from} 通过结算链接说已转给 {to} {amount}' : '{from} 说已转给 {to} {amount}', { from: escape(memberName(r.fromMemberId)), to: escape(memberName(r.toMemberId)), amount: money(r.amountCents) })}${r.note ? ` · ${escape(r.note)}` : ''} ${paidNoticeActions(r)}</p>`
       : `<p class="statement-reply">${t('{from} 通过结算链接确认了账目（共 {amount}）', { from: escape(memberName(r.fromMemberId)), amount: money(r.amountCents) })} <button class="text-link" data-close-response="${escape(r.id)}">${t('知道了')}</button></p>`,
   );
   const actions = [

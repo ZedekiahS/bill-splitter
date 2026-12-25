@@ -19,6 +19,18 @@ export function transferOwnership(state, ledgerId, user, memberId) {
   }
 }
 
+// Renames the caller's own member row. Expense history keeps the name used at the time.
+export function renameOwnMember(state, ledgerId, user, name, at) {
+  if (state.ledgers[ledgerId].status === 'archived') return false;
+  const member = Object.values(state.members[ledgerId]).find((m) => m.uid === user.uid);
+  if (!member || member.name === name) return false;
+  for (const expenseId of Object.keys(state.expenses[ledgerId] || {}))
+    ensureHistory(state, ledgerId, expenseId);
+  (member.nameHistory ||= []).push({ before: member.name, after: name, at, actorUid: user.uid });
+  member.name = name;
+  return true;
+}
+
 export function departureTemplates(templates, memberId) {
   return templates
     .filter(
