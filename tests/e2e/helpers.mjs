@@ -37,8 +37,9 @@ export async function setEmailCode(email, purpose, code) {
   }
 }
 
-export async function createLedger(page, title) {
-  await page.getByRole('button', { name: '新建账本' }).first().click();
+export async function createLedger(page, title, { fromPicker = false } = {}) {
+  if (fromPicker) await page.selectOption('#ledger-picker', '__new__');
+  else await page.getByRole('button', { name: '新建账本' }).first().click();
   await page.fill('#ledger-form [name=title]', title);
   await page.click('#ledger-form [type=submit]');
   await expect(page.locator('#ledger-picker')).toContainText(title);

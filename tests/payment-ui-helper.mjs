@@ -13,7 +13,7 @@ import { t, registerMessages } from '../public/scripts/i18n.mjs';
 import messages from '../public/scripts/app-messages.mjs';
 import { functionSource } from './app-source.mjs';
 registerMessages(messages);
-const code = functionSource('batchPaymentDialog');
+const code = [functionSource('manualReportHint'), functionSource('batchPaymentDialog')].join('\n');
 export function batchPaymentUI(store, snapshot) {
   const dom = new JSDOM('<main></main>', { url: 'http://localhost' }),
     document = dom.window.document,

@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { database, migrate } from '../server/database.mjs';
 import { buildApp } from '../server/app.mjs';
+import { repaymentPlan, settlementGroups } from '../public/scripts/settlement-plans.mjs';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('TEST_DATABASE_URL is required; use the dedicated local test database.');
@@ -273,7 +274,6 @@ test('a partial notice settles once and leaves the unpaid balance open', async (
   const route = `/api/ledgers/${ledger}/statement-responses`;
   const [notice] = (await good('GET', route, undefined, owner)).responses;
   const snapshot = await good('GET', `/api/ledgers/${ledger}`, undefined, owner);
-  const { repaymentPlan } = await import('../public/scripts/settlement-plans.mjs');
   const payload = {
     fromMemberId: guest,
     toMemberId,
@@ -425,7 +425,6 @@ test('a signed-in debtor reports a payment, withdraws it, and the receiver confi
 
   await good('POST', route, report, friend);
   const [notice] = (await good('GET', route, undefined, owner)).responses;
-  const { repaymentPlan } = await import('../public/scripts/settlement-plans.mjs');
   const snapshot = await good('GET', `/api/ledgers/${ledger}`, undefined, owner);
   const payment = {
     fromMemberId: roomie,
@@ -440,4 +439,129 @@ test('a signed-in debtor reports a payment, withdraws it, and the receiver confi
   assert.equal((await request('POST', route, report, friend)).statusCode, 400);
   await command(owner, ledger, 'setLedgerStatus', ['archived']);
   assert.equal((await request('POST', route, report, friend)).statusCode, 409);
+});
+
+test('manual batch receipt matches a signed-in report once, including a stale confirmation after refresh', async () => {
+  await pool.query('DELETE FROM bs_auth_limits');
+  const { owner, friend, ledger, roomie } = await setup();
+  const path = `/api/ledgers/${ledger}`,
+    route = path + '/statement-responses',
+    read = () => good('GET', path, undefined, owner),
+    reports = () => good('GET', route, undefined, friend);
+  for (const [date, amountCents] of [
+    ['2026-12-02', 2000],
+    ['2026-12-03', 8000],
+  ])
+    await command(owner, ledger, 'addExpense', [
+      {
+        title: '车票',
+        date,
+        payerMemberId: 'owner',
+        amountCents,
+        shares: { [roomie]: amountCents },
+      },
+    ]);
+  const report = { toMemberId: 'owner', amountCents: 3000 };
+  await good('POST', route, report, friend);
+  const [notice] = (await reports()).sent;
+  const payment = { ...report, fromMemberId: roomie, date: '2026-12-04' };
+  const plan = async () => ({
+    ...payment,
+    allocations: repaymentPlan((await read()).expenses, payment),
+  });
+  const manual = await plan();
+  assert.equal(manual.allocations.length, 2);
+  const post = (payload) =>
+    request('POST', path + '/commands', { type: 'recordPaymentBatch', args: [payload] }, owner);
+  const stale = structuredClone(manual);
+  stale.allocations[0].expectedRemaining++;
+  assert.equal((await post(stale)).statusCode, 409);
+  assert.equal((await reports()).sent[0].id, notice.id);
+  assert.equal((await post(manual)).statusCode, 200);
+  assert.deepEqual((await reports()).sent, []);
+  assert.deepEqual((await good('GET', route, undefined, owner)).responses, []);
+  assert.equal((await post({ ...(await plan()), statementResponseId: notice.id })).statusCode, 409);
+  const after = await read();
+  assert.equal(
+    after.payments.reduce((sum, row) => sum + row.amountCents, 0),
+    3000,
+  );
+  assert.equal(
+    settlementGroups(after.expenses).find((g) => g.fromMemberId === roomie).totalCents,
+    7000,
+  );
+  // A later, genuinely separate transfer of the same amount is still allowed.
+  await good('POST', route, report, friend);
+  assert.notEqual((await reports()).sent[0].id, notice.id);
+});
+
+test('a single receipt matches only its own link report, leaving other payees and amounts alone', async () => {
+  const { owner, ledger, guest, roomie, link } = await setup();
+  const path = `/api/ledgers/${ledger}`;
+  const notify = (toMemberId) =>
+    anonymous('/api/statement/respond', {
+      token: link,
+      kind: 'paid',
+      amountCents: 1000,
+      toMemberId,
+    });
+  for (const payee of [roomie, 'owner']) assert.equal((await notify(payee)).statusCode, 200);
+  const open = async () =>
+    (await good('GET', path + '/statement-responses', undefined, owner)).responses.map(
+      (r) => r.toMemberId,
+    );
+  const record = async (amountCents, expectedRemaining) => {
+    const bill = (await good('GET', path, undefined, owner)).expenses.find(
+      (e) => e.title === '晚饭',
+    );
+    await command(owner, ledger, 'recordPayment', [
+      {
+        expenseId: bill.id,
+        fromMemberId: guest,
+        toMemberId: 'owner',
+        expectedVersion: bill.version || 1,
+        expectedRemaining,
+        amountCents,
+      },
+    ]);
+  };
+  await record(500, 5000);
+  assert.equal((await open()).length, 2);
+  await record(1000, 4500);
+  assert.deepEqual(await open(), [roomie]);
+  const view = (await anonymous('/api/statement/view', { token: link })).json();
+  assert.equal(view.pay.find((r) => r.memberId === 'owner').amountCents, 3500);
+  assert.deepEqual(view.responses.map((r) => r.status).sort(), ['done', 'open']);
+});
+
+test('a reply link and a signed-in member cannot file duplicate open reports for the same pair', async () => {
+  await pool.query('DELETE FROM bs_auth_limits');
+  const { owner, friend, ledger, roomie } = await setup();
+  const path = `/api/ledgers/${ledger}`;
+  await command(owner, ledger, 'addExpense', [
+    {
+      title: '住宿',
+      date: '2026-12-03',
+      payerMemberId: 'owner',
+      amountCents: 10000,
+      shares: { [roomie]: 10000 },
+    },
+  ]);
+  const { token } = await good(
+    'POST',
+    path + '/statement-links/' + roomie,
+    { canReply: true },
+    owner,
+  );
+  const report = { toMemberId: 'owner', amountCents: 3000 };
+  const byLink = () => anonymous('/api/statement/respond', { token, kind: 'paid', ...report });
+  const route = path + '/statement-responses';
+  await good('POST', route, report, friend);
+  assert.equal((await byLink()).statusCode, 409);
+  const [notice] = (await good('GET', route, undefined, friend)).sent;
+  await good('POST', route + '/' + notice.id + '/close', {}, friend);
+  assert.equal((await byLink()).statusCode, 200);
+  assert.equal((await byLink()).statusCode, 409);
+  assert.equal((await request('POST', route, report, friend)).statusCode, 409);
+  assert.equal((await good('GET', route, undefined, owner)).responses.length, 1);
 });

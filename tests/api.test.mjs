@@ -321,6 +321,32 @@ test('the authenticated owner is authoritative and outsiders cannot see ledger d
     403,
   );
 });
+test('archiving pauses invitation previews and claims, but preserves member access and revocation', async () => {
+  const { ledger, member } = await fixture();
+  const token = await command(ledger, 'createInvite', [member], alice);
+  const path = '/api/invites/' + token;
+  const status = (value) => command(ledger, 'setLedgerStatus', [value], alice);
+  await status('archived');
+  for (const response of [
+    await request('GET', path + '/preview'),
+    await request('GET', path, undefined, bob),
+  ]) {
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.json().error.code, 'invite_archived');
+    assert.ok(!response.body.includes('Trip'));
+  }
+  assert.equal((await good('GET', path, undefined, alice)).alreadyMember, true);
+  assert.equal((await request('POST', path + '/commands', { type: 'claim' }, bob)).statusCode, 400);
+  await status('active');
+  assert.equal((await good('GET', path + '/preview')).ledgerTitle, 'Trip');
+  await good('POST', path + '/commands', { type: 'claim' }, bob);
+  await command(ledger, 'revokeInvite', [token], alice);
+  await status('archived');
+  const revoked = await request('GET', path + '/preview');
+  assert.equal(revoked.statusCode, 400);
+  assert.notEqual(revoked.json().error.code, 'invite_archived');
+});
+
 test('invitation approval binds only the claimant and preserves member identity', async () => {
   const f = await fixture(),
     token = await command(f.ledger, 'createInvite', [f.member], alice);

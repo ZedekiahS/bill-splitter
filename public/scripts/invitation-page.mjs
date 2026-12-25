@@ -23,7 +23,9 @@ export async function showSignedOutInvitation(token) {
   try {
     invite = await apiRequest(`/api/invites/${encodeURIComponent(token)}/preview`);
   } catch (error) {
-    main.innerHTML = `<section class="panel invite-page"><h1>${t('无法使用这份邀请')}</h1><p>${escape(errorMessage(error))}</p><p>${t('请向账本管理员索取新的邀请链接。')}</p><a class="button secondary" href="index.html">${t('登录账号')}</a></section>`;
+    const advice =
+      error.code === 'invite_archived' ? '' : `<p>${t('请向账本管理员索取新的邀请链接。')}</p>`;
+    main.innerHTML = `<section class="panel invite-page"><h1>${t('无法使用这份邀请')}</h1><p>${escape(errorMessage(error))}</p>${advice}<a class="button secondary" href="index.html">${t('登录账号')}</a></section>`;
     return;
   }
   const next = encodeURIComponent(location.pathname + location.search);

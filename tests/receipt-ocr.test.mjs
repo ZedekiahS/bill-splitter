@@ -90,6 +90,54 @@ test('reads printed pound and euro symbols before using the selected fallback cu
   }
 });
 
+test('recognizes whole yen and won and decimal baht without changing the value in a draft', () => {
+  for (const [lines, currency, cents] of [
+    [['Total JPY 3,000'], 'JPY', 300000],
+    [['JPY', 'TOTAL 3,000'], 'JPY', 300000],
+    [['Total', '¥3,000 JPY'], 'JPY', 300000],
+    [['Total 12000 KRW'], 'KRW', 1200000],
+    [['Total ₩12,000'], 'KRW', 1200000],
+    [['Total KRW 12000.00'], 'KRW', 1200000],
+    [['Total THB 120.00'], 'THB', 12000],
+    [['Total 120.00 THB'], 'THB', 12000],
+    [['Total ฿120.50'], 'THB', 12050],
+  ]) {
+    const receipt = read(lines);
+    const draft = toDraft(receipt, { members: [{ id: 'owner', uid: 'u' }] }, 'u', {
+      receipt: true,
+    });
+    assert.equal(draft.currency, currency);
+    assert.equal(draft.amountCents, cents);
+  }
+  assert.equal(parseReceipt(['Total ¥3,000'], 'JPY').amount, '3000.00');
+  assert.equal(parseReceipt(['Total ¥24.00'], 'CNY').currency, 'CNY');
+  for (const text of [
+    'Total USD 3000',
+    'Total JPY 30.50',
+    'Total 1,20 KRW',
+    'Order #1234',
+    'Total 12.3 THB',
+  ])
+    assert.throws(() => read([text]), { code: 'not_recognized' });
+});
+
+test('tax and paid tips on a whole-unit receipt are counted once and blank tips stay unconfirmed', () => {
+  const input = ['JPY', 'Lunch 2,000', 'Tea 500', 'Subtotal 2,500', 'Tax 250'];
+  const paid = read([...input, 'Tip 250', 'Total 3,000']);
+  assert.equal(paid.amount, '3000.00');
+  assert.deepEqual(paid.items, [
+    { title: 'Lunch', amount: '2000.00' },
+    { title: 'Tea', amount: '500.00' },
+  ]);
+  assert.deepEqual(paid.adjustments, [
+    { kind: 'tip', amount: '250.00' },
+    { kind: 'tax', amount: '250.00' },
+  ]);
+  const blank = read([...input, 'Total 2,750', 'Tip ______']);
+  assert.equal(blank.tipUnconfirmed, true);
+  assert.equal(blank.amount, '');
+});
+
 test('repairs ambiguous Windows amount prefixes only when the pixels show a pound sign', () => {
   // One square sample from the beginning of an OCR word, as sent by windows-ocr.ps1.
   const sample = (rows) =>
