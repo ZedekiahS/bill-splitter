@@ -362,15 +362,31 @@ npm test
 npm run test:api
 ```
 
-GitHub Actions runs both commands on pushes and pull requests, with a fresh
-PostgreSQL database for each job. It also runs `npm run format:check` on the
-new settlement, currency and sharing modules. Use `npm run format` to format
-those files locally. The suites cover money, drafts/conflicts, selection and localization, batch repayments,
+[GitHub Actions](.github/workflows/tests.yml) checks formatting, runs the unit
+and API tests, then runs Playwright end-to-end tests in Chromium on every push
+and pull request. Each job gets a fresh PostgreSQL database. Run
+`npm run format:check` locally to check formatting or `npm run format` to fix it.
+
+The suites cover money, drafts/conflicts, selection and localization, batch repayments,
 member lifecycle, invitations, time zones, ZIP/JSON restoration and single-use
 account recovery. API suites run sequentially against an isolated disposable
 schema; never run reset fixtures against the phone-preview data.
 Legacy emulator suites remain for historical regressions. See
 [tests/README.md](tests/README.md) for commands, coverage and limits.
+
+## Automatic deployments
+
+The hosted app deploys from `main` after CI passes on that commit. The
+[Render Blueprint](render.yaml) runs database migrations during the build.
+To verify a release, match the commit SHA in GitHub Actions with the **Live**
+deploy in Render, then check that [the health endpoint](https://bill-splitter-7si2.onrender.com/api/health)
+returns `{"ok":true}`.
+
+If CI passes but no deploy starts, look for this repository under **Git
+Deployment Credentials** in Render. Check that the service tracks `main` and
+has **Auto-Deploy** set to **After CI Checks Pass**.
+See the [Render + Neon guide](docs/deploy-render-neon.md)
+for setup instructions.
 
 ## License
 
