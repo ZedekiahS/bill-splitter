@@ -110,7 +110,7 @@ let verifying = false;
 const verifyForm = document.createElement('form');
 verifyForm.id = 'verifyEmailForm';
 verifyForm.hidden = true;
-verifyForm.innerHTML = `<label class="form-field"><span class="field-label" data-i18n="邮箱验证码">邮箱验证码</span>${codeInput()}</label><p class="form-error" role="alert" hidden></p><button class="button primary full-width" type="submit" data-i18n="验证并进入账本">验证并进入账本</button><button class="button secondary full-width" type="button" id="resendVerifyCode"></button><button class="button quiet full-width" type="button" id="skipVerify" data-i18n="以后再说">以后再说</button>`;
+verifyForm.innerHTML = `<label class="form-field"><span class="field-label" data-i18n="邮箱验证码">邮箱验证码</span>${codeInput()}</label><p class="form-error" role="alert" hidden></p><button class="button primary full-width" type="submit" data-i18n="验证并继续">验证并继续</button><button class="button secondary full-width" type="button" id="resendVerifyCode"></button><button class="button quiet full-width" type="button" id="skipVerify" data-i18n="以后再说">以后再说</button>`;
 form.parentNode.append(verifyForm);
 const verifyError = verifyForm.querySelector('.form-error'),
   resendVerify = resendButton(verifyForm.querySelector('#resendVerifyCode'));
@@ -164,18 +164,23 @@ function destination() {
   return '/app.html';
 }
 function render() {
+  document.querySelector('.login-demo').hidden = Boolean(
+    inviteToken || recovering || pendingRecovery,
+  );
   if (pendingRecovery) {
     form.hidden = true;
     toggle.hidden = true;
     recoveryToggle.hidden = true;
     recoverySaved.hidden = verifying;
+    recoverySaved.querySelector('#recoverySavedButton').dataset.i18n =
+      mailEnabled || inviteToken ? '已保存，下一步' : '已保存，进入账本';
     verifyForm.hidden = !verifying;
     recoverySaved.querySelector('input').value = pendingRecovery;
     const heading = document.querySelector('.login-form h2'),
       subtitle = document.querySelector('.login-form > p');
     heading.dataset.i18n = verifying ? '验证邮箱' : '保存恢复码';
     subtitle.dataset.i18n = verifying
-      ? '请输入发到你注册邮箱的 6 位验证码，确认以后能用它找回密码。'
+      ? '输入注册邮箱收到的 6 位验证码。没收到？请查看垃圾邮件。'
       : '恢复码只显示这一次。请保存在密码管理器或其他安全位置，不要分享给他人。';
     translatePage();
     return;
@@ -207,7 +212,7 @@ function render() {
   subtitle.textContent = t(subtitle.dataset.i18n);
   if (invite && !recovering) {
     delete subtitle.dataset.i18n;
-    subtitle.textContent = t('{inviter} 邀请你认领「{member}」，加入账本「{ledger}」。', {
+    subtitle.textContent = t('{inviter} 邀请你以「{member}」的身份加入账本「{ledger}」。', {
       inviter: invite.inviterName || t('账本管理员'),
       member: invite.memberName,
       ledger: invite.ledgerTitle,
@@ -304,8 +309,8 @@ form.addEventListener('submit', async (event) => {
 });
 document.addEventListener('languagechange', render);
 registering = new URLSearchParams(location.search).get('signup') === '1';
-render();
 const inviteToken = new URL(destination(), location.origin).searchParams.get('invite');
+render();
 if (inviteToken)
   apiRequest(`/api/invites/${encodeURIComponent(inviteToken)}/preview`).then(
     (found) => {

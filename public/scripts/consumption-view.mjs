@@ -92,6 +92,12 @@ export function mountConsumption(
     target.querySelector('#report-details')?.scrollIntoView({ block: 'start' });
     target.querySelector('#report-details h2')?.focus({ preventScroll: true });
   }
+  function rangeLabel({ from, to }) {
+    if (!personal || (from && to)) return [from, to].filter(Boolean).join(' — ');
+    if (from) return t('{date} 起', { date: from });
+    if (to) return t('截至 {date}', { date: to });
+    return t('全部时间');
+  }
   function renderBudget() {
     const region = target.querySelector('#personal-budget');
     if (!region) return;
@@ -172,6 +178,10 @@ export function mountConsumption(
       error = translateError(e);
     }
     const history = personal && config.view === 'history';
+    const dates = rangeLabel(range);
+    const total = error
+      ? `<p class="form-error" role="alert">${escape(error)}</p>`
+      : `<div class="report-total"><div><span>${t(personal || config.scope === 'mine' ? '我的实际消费' : '项目总开销')} · ${escape(currency())}</span><strong>${money(report.totalCents)}</strong></div><p>${t('{count}笔账单', { count: report.expenseCount })}${dates ? ' · ' + escape(dates) : ''}</p></div>`;
     const years = [
       ...new Set([
         today.slice(0, 4),
@@ -194,7 +204,8 @@ export function mountConsumption(
             .join('')}</div>`
         : ''
     }
-      ${personal && !history ? '<div id="personal-budget"></div>' : ''}<div class="report-filters">
+      ${personal ? total : ''}
+      <div class="report-filters">
         ${field(
           '时间范围',
           select(
@@ -244,16 +255,17 @@ export function mountConsumption(
                 ),
               )
         }
-        ${field('分类', select('category', [['', t('全部分类')], ...Object.entries(categories).map(([id, label]) => [id, t(label)])], config.category || ''))}
-        ${personal ? field('项目／账本', select('ledgerId', [['', t('全部账本')], ...projects.filter((p) => p.included && p.currency === currency()).map((p) => [p.id, p.title])], config.ledgerId || '')) : ''}
+        ${field('分类', select('category', [['', t('全部')], ...Object.entries(categories).map(([id, label]) => [id, t(label)])], config.category || ''))}
+        ${personal ? field('项目／账本', select('ledgerId', [['', t('全部')], ...projects.filter((p) => p.included && p.currency === currency()).map((p) => [p.id, p.title])], config.ledgerId || '')) : ''}
         ${config.period === 'custom' ? field('开始日期', `<input class="form-input" type="date" data-report-filter="from" value="${escape(range.from)}">`) + field('结束日期', `<input class="form-input" type="date" data-report-filter="to" value="${escape(range.to)}">`) : ''}
       </div>
       ${personal ? `<details class="report-scope" ${config.scopeOpen ? 'open' : ''}><summary>${t('纳入统计的账本')} · ${projects.filter((p) => p.included).length}/${projects.length}</summary>${projects.some((p) => p.restored) ? `<p class="form-hint">${t('恢复的副本默认不计入，避免重复累计。此选择只影响你的统计。')}</p>` : ''}<div class="scope-ledgers">${projects.map((p) => `<label class="member-check"><input type="checkbox" data-report-inclusion="${escape(p.id)}" ${p.included ? 'checked' : ''}><span>${escape(p.title)} · ${escape(p.currency)}${p.restored ? ' · ' + t('恢复的副本') : ''}${p.status === 'archived' ? ' · ' + t('已归档') : ''}</span></label>`).join('')}</div><p class="form-error" id="scope-error" role="alert" hidden></p></details>` : ''}
+      ${personal && !history ? '<div id="personal-budget"></div>' : ''}
+      ${personal ? '' : total}
       ${
         error
-          ? `<p class="form-error" role="alert">${escape(error)}</p>`
+          ? ''
           : `
-        <div class="report-total"><div><span>${t(personal || config.scope === 'mine' ? '我的实际消费' : '项目总开销')} · ${escape(currency())}</span><strong>${money(report.totalCents)}</strong></div><p>${t('{count}笔账单', { count: report.expenseCount })}${range.from || range.to ? ' · ' + escape([range.from, range.to].filter(Boolean).join(' — ')) : ''}</p></div>
         ${!history ? `${comparison ? comparisonMarkup(comparison, periods) : ''}${personal && config.period === 'year' ? `<h2 class="annual-title">${t('{year} 年消费回顾', { year: escape(config.year) })}</h2>` : ''}${charts(report)}${personal ? `<button class="button secondary report-history-link" data-history-link>${t('查看历史明细')}</button>` : ''}` : ''}
         ${history || !personal ? `<section class="panel report-details" id="report-details"><div class="section-heading"><h2 tabindex="-1">${t(history ? '历史明细' : '消费明细')}</h2><button class="text-link" data-clear-drill ${drill ? '' : 'hidden'}>${t('显示全部明细')}</button></div><div id="report-rows"></div></section>` : ''}`
       }`;

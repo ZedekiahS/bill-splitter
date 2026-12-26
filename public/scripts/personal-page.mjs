@@ -28,7 +28,7 @@ export function consumptionShell(personal) {
   return (
     heading(
       t(personal ? '我的消费' : '项目统计'),
-      personal ? t('按自己实际承担的金额，回看每一笔消费。') : escape(state.snapshot.ledger.title),
+      personal ? '' : escape(state.snapshot.ledger.title),
       personal
         ? `<button class="button secondary" data-action="personal-ledger">${t('记日常开销')}</button>`
         : `<button class="button secondary" data-view="overview">${t('返回总览')}</button>`,

@@ -119,7 +119,7 @@ export function empty(title, text, action = '') {
   return `<div class="empty-state">${icon('book')}<h3>${escape(title)}</h3><p>${escape(text)}</p>${action}</div>`;
 }
 export function heading(title, subtitle, actions = '') {
-  return `<div class="page-heading"><div class="heading-copy"><h1>${title}</h1><p>${subtitle}</p></div><div class="page-actions">${actions}</div></div>`;
+  return `<div class="page-heading"><div class="heading-copy"><h1>${title}</h1>${subtitle ? `<p>${subtitle}</p>` : ''}</div><div class="page-actions">${actions}</div></div>`;
 }
 export const newExpenseButton = () =>
   archived()

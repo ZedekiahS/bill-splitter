@@ -14,7 +14,7 @@ export async function register(page, name, email = uniqueEmail(name)) {
   await page.fill('#inputEmail', email);
   await page.fill('#inputPassword', PASSWORD);
   await page.click('#loginButton');
-  await page.getByRole('button', { name: '已保存，进入账本' }).click();
+  await page.getByRole('button', { name: '已保存，下一步' }).click();
   await page.getByRole('button', { name: '以后再说' }).click();
   await page.waitForURL(/app\.html/);
   return email;

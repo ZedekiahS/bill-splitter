@@ -169,7 +169,7 @@ export default {
   待处理: 'To do',
   '继续 {count} 份草稿': 'Continue {count} drafts',
   '确认 {count} 笔周期账单': 'Review {count} recurring bills',
-  '处理 {count} 条认领申请': 'Review {count} join requests',
+  '处理 {count} 条加入申请': 'Review {count} join requests',
   导入账本: 'Import ledger',
   '选择完整 ZIP 或 JSON 账本': 'Choose a complete ZIP or JSON ledger',
   导入为新账本: 'Import as a new ledger',
@@ -192,7 +192,7 @@ export default {
   撤销邀请: 'Revoke invitation',
   无法使用这份邀请: 'Invitation unavailable',
   '请向账本管理员索取新的邀请链接。': 'Ask the ledger owner for a new invitation link.',
-  '认领申请未通过，请联系账本管理员核对身份。':
+  '加入申请未通过，请联系账本管理员核对身份。':
     'Your request was declined. Contact the ledger owner to confirm your identity.',
   账本时区: 'Ledger time zone',
   周期账单按此时区判断到期日期: 'Recurring bills become due in this time zone',
@@ -207,7 +207,7 @@ export default {
   确认: 'Confirm',
   '成员状态已更新。': 'Member status updated.',
   '撤销邀请？': 'Revoke this invitation?',
-  '这个链接将不能再用于认领。': 'This link will no longer accept requests.',
+  '此链接将无法再用于申请加入。': 'This link will no longer accept requests.',
   '邀请已撤销。': 'Invitation revoked.',
   '拒绝这份申请？': 'Decline this request?',
   '不会将这位申请人的账号关联到成员。': 'This account will not be linked to the member.',
@@ -261,9 +261,13 @@ export default {
   另建同名成员: 'Create another with this name',
   '已选 50 人，请先取消一位再选择。': '50 people selected. Deselect someone before adding another.',
   清空选择: 'Clear selection',
+  加人: 'Add people',
+  '{count} 人 · 垫付人待收 {amount}': ({ count }) =>
+    count === 1 ? '1 person · Payer owed {amount}' : '{count} people · Payer owed {amount}',
   全选: 'Select all',
   搜索参与人: 'Search participants',
   '已选 {count} 人': '{count} selected',
+  '已选 {count} 人 · 最多 50 人': '{count} selected · 50 max',
   保存并继续记: 'Save and add another',
   核对最新账单: 'Review latest expense',
   用途: 'Description',
@@ -321,14 +325,12 @@ export default {
   试用账本: 'Try a ledger',
   返回登录: 'Back to sign in',
   '登录后，继续你的账本': 'Sign in to your ledgers',
-  '账号登录后可访问共享账本和提交成员认领。':
-    'Sign in to access shared ledgers or accept a member invitation.',
+  '收到邀请？请打开朋友发来的链接申请加入。':
+    'Received an invitation? Open your friend’s link to request access.',
   登录账号: 'Sign in',
   先试用: 'Try it first',
   '＋ 新建账本': '＋ New ledger',
   从第一本账开始: 'Start your first ledger.',
-  '把一次旅行，或每一天的小账，记在一起。':
-    'Keep trip expenses and everyday shared costs in one place.',
   还没有共享账本: 'No shared ledgers yet',
   '新建账本后，可以先用名字添加成员。': 'Create a ledger, then add people by name.',
   新建账本: 'New ledger',
@@ -369,16 +371,11 @@ export default {
   预览结算单: 'Preview statement',
   已平衡: 'Balanced',
   待付: 'Owes',
-  '每一笔，都有来处。': 'Every expense, accounted for.',
-  '查看共同开销，也看清自己承担的部分。': 'See your shared expenses and your part of each one.',
   全部: 'All',
   我垫付: 'I paid',
   我参与: 'My share',
   未结清: 'Unsettled',
   搜索账单: 'Search expenses',
-  '结清一笔，轻松一分。': 'Settle up. Move on.',
-  '还款记录保留在这里，来龙去脉都能查到。':
-    'Keep track of repayments and the expenses they settle.',
   分享结算单: 'Share statement',
   '{count}笔往来': '{count} balances',
   记录收款: 'Record payment',
@@ -393,24 +390,20 @@ export default {
     'Record a full or partial repayment to start your payment history.',
   '净余额用于核对。收款仍逐笔记录，不会自动抵扣原始账单。':
     'Balances are for reference. Record each payment separately; expenses are not automatically offset.',
-  '一起记，才能一起算清。': 'Shared costs. Shared clarity.',
-  '先用名字添加伙伴，邀请认领后再连接到本人账号。':
-    'Add people by name, then invite them to link their accounts.',
   添加成员: 'Add member',
   账本管理员: 'Ledger owner',
-  '已认领 · 可共同记账': 'Account linked · Can add expenses',
-  '临时成员 · 认领前由账本管理员代记': 'Account not linked · Owner manages expenses',
-  邀请认领: 'Invite to join',
-  待认领: 'Not yet linked',
-  认领申请: 'Join requests',
-  '{name}申请认领「{member}」': '{name} wants to link their account to {member}',
+  预览邀请: 'Preview invitation',
+  在本机预览: 'Preview here',
+  返回体验账本: 'Back to demo',
+  '仅可在此浏览器预览。要邀请朋友，请登录后新建共享账本。':
+    'This preview works only in this browser. Sign in and create a shared ledger to invite friends.',
+  '请在生成邀请的浏览器中预览，并确认邀请仍然有效。':
+    'Use the browser where the invitation was created and make sure it’s still valid.',
+  邀请加入: 'Invite to join',
+  加入申请: 'Join requests',
+  '{name} 申请以「{member}」的身份加入': '{name} wants to link their account to {member}',
   核对本人后批准: 'Verify and approve',
-  '伙伴通过邀请链接申请后，会在这里等待你的确认。':
-    'Requests from your invitation links will appear here for approval.',
-  '认领申请由账本管理员核对与批准。': 'The ledger owner reviews and approves join requests.',
   '名字相同，也不会自动合并。': 'Matching names stay separate.',
-  '临时成员的账目保持原样。本人登录、提交认领、经创建者确认后，才会连接到账号。':
-    'Existing expenses stay unchanged. An account is linked only after the person signs in, requests access, and receives owner approval.',
   关闭: 'Close',
   '正在保存…': 'Saving…',
   新建共同账本: 'Create a shared ledger',
@@ -419,16 +412,13 @@ export default {
   记账币种: 'Currency',
   '人民币 CNY': 'Chinese yuan · CNY',
   '美元 USD': 'US dollar · USD',
-  '一个账本使用一种币种，成员与账单都归在这本账里。':
-    'Each ledger uses one currency and keeps its members and expenses together.',
   取消: 'Cancel',
   创建账本: 'Create ledger',
   '账本已创建，添加一起记账的伙伴吧。': 'Ledger created. Add the people you share expenses with.',
   添加一位伙伴: 'Add a member',
   '伙伴怎么称呼？': 'What is their name?',
   输入名字或熟悉的称呼: 'Enter a name or nickname',
-  '现在就可以为这位伙伴记账，之后再邀请本人认领。':
-    'Add expenses for this person now and invite them to join later.',
+  '添加后即可分账，无需对方注册。': 'Split expenses right away. No account needed for this person.',
   '成员已添加，可以开始分摊了。': 'Member added. You can include them in shared expenses.',
   '（我）': ' (me)',
   '{name}的比例': 'Percentage for {name}',
@@ -440,14 +430,10 @@ export default {
   谁先垫付: 'Paid by',
   日期: 'Date',
   谁参与这笔消费: 'Who shares this expense?',
-  '付款人也可以参与分摊。只勾选实际消费的人，每笔最多 50 人。':
-    'Include everyone who shares the cost, including the payer if applicable. Up to 50 people per expense.',
   分摊方式: 'Split method',
   均分: 'Equally',
   按比例: 'By percentage',
   按金额: 'By amount',
-  '每行右侧显示该比例对应的金额，精确到分。':
-    'The amount for each percentage appears on the right, rounded to the cent.',
   '直接填写每个人承担的金额，合计需要与账单总额一致。':
     'Enter each person’s share. The amounts must add up to the expense total.',
   分摊预览: 'Split preview',
@@ -488,25 +474,23 @@ export default {
   '已记录本次收款，剩余金额已更新。': 'Payment recorded. The remaining balance is updated.',
   '已撤销，原记录和更正记录均已保留。': 'Reversed. The original and correction records are kept.',
   返回: 'Back',
-  '邀请{name}认领': 'Invite {name} to join',
-  '把链接发给本人。对方打开链接申请认领，再由你核对批准。':
-    'Send this link to the person. They can request to join, and you can verify and approve them.',
+  '邀请「{name}」加入': 'Invite {name} to join',
+  '只发给本人。你批准申请后，对方才能查看账目。':
+    'Only send this to the intended person. They can see expenses once you approve their request.',
   邀请链接: 'Invitation link',
-  '链接仅用于这位成员的认领申请，不会直接开放账本。':
-    'This link lets this member request access; it does not grant access automatically.',
   打开邀请: 'Open invitation',
   复制邀请链接: 'Copy invitation',
   '邀请链接已复制，请自行发给本人。': 'Invitation copied. Send it to the person you invited.',
-  '认领已批准，欢迎加入共同账本。': 'Request approved. Welcome to the shared ledger.',
-  '这是你们共同的账本。': 'Your shared ledger awaits.',
-  '你受邀认领「{member}」，加入 {ledger}。': 'You are invited to join {ledger} as {member}.',
-  先确认是你本人: 'Confirm your identity',
-  '申请认领后，账本管理员会核对你的账号。批准前，你无法查看账目。':
-    'The ledger owner will review your account after you apply. You can view expenses once approved.',
-  向创建者说明你的称呼: 'Your name for the ledger owner',
-  提交认领申请: 'Request to join',
+  '申请已获批准，欢迎加入。': 'Request approved. Welcome to the shared ledger.',
+  申请加入账本: 'Request access to the ledger',
+  '你受邀以「{member}」的身份加入账本「{ledger}」。':
+    'You are invited to join {ledger} as {member}.',
+  确认这是我: 'Confirm this is you',
+  '管理员批准后，你才能查看和记录账目。':
+    'You can view and add expenses after the owner approves your request.',
+  申请加入: 'Request to join',
   返回我的账本: 'Back to my ledgers',
-  认领申请已提交: 'Request submitted',
+  加入申请已提交: 'Request submitted',
   '请等待账本管理员确认。批准后，用同一账号打开账本即可。':
     'Wait for the ledger owner to approve your request, then open the ledger with this account.',
   '已复制。': 'Copied.',
@@ -521,13 +505,14 @@ export default {
   '结算单已复制，可以粘贴到聊天中。': 'Statement copied. You can paste it into a chat.',
   '-结算单.txt': '-statement.txt',
   '结算单已下载。': 'Statement downloaded.',
-  '登录后，可以用自己的账号加入共同账本。': 'Sign in to join shared ledgers with your account.',
+  '体验数据仅保存在此浏览器，登录后不会自动导入。':
+    'Demo data stays in this browser and won’t be imported when you sign in.',
   '已登录：{account}': 'Signed in as {account}',
   查看原有独立账单: 'View earlier individual expenses',
   退出登录: 'Sign out',
   '撤销这笔收款？': 'Reverse this payment?',
-  '将撤销 {name} 还款 {amount} 的确认，恢复相应待收金额，并保留更正记录。':
-    'This reverses the confirmed {amount} payment from {name}, restores the amount owed, and keeps a correction record.',
+  '原收款记录和更正记录都会保留。':
+    'The original payment and correction will both stay in the history.',
   确认撤销: 'Confirm reversal',
   '撤销这笔账单？': 'Reverse this expense?',
   '「{title}」将不再计入余额。已有关联还款时，需要先撤销对应收款记录。':
@@ -537,8 +522,7 @@ export default {
   '确认申请人是你邀请的本人后，再将临时成员的账目关联到这个账号。':
     'Check that the applicant is the person you invited before linking these expenses to their account.',
   确认并批准: 'Confirm and approve',
-  '认领已批准，伙伴可以用自己的账号共同记账了。':
-    'Approved. This person can now add expenses with their account.',
+  '已批准加入。': 'Request approved.',
   '账本已刷新。': 'Ledger refreshed.',
   我已转账: 'I have paid',
   确认收到: 'Confirm received',

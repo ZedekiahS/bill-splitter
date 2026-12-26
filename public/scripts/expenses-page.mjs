@@ -181,12 +181,7 @@ export function expensesView() {
         `<button class="chip ${state.expenseTab === id ? 'active' : ''}" data-expense-tab="${id}" aria-pressed="${state.expenseTab === id}">${label}</button>`,
     )
     .join('')}</div>`;
-  const top =
-    heading(
-      t('每一笔，都有来处。'),
-      t(usesSettlements() ? '查看共同开销，也看清自己承担的部分。' : '按日期查看每一笔支出。'),
-      newExpenseButton(),
-    ) + tabs;
+  const top = heading(t('账单'), '', newExpenseButton()) + tabs;
   if (state.expenseTab === 'saved-drafts')
     return (
       top +

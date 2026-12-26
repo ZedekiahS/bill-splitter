@@ -195,7 +195,7 @@ export async function renderPendingTasks() {
       ? `<button class="text-link" data-pending="drafts">${t('确认 {count} 笔周期账单', { count: due.length })}</button>`
       : '',
     claims.length
-      ? `<button class="text-link" data-view="members">${t('处理 {count} 条认领申请', { count: claims.length })}</button>`
+      ? `<button class="text-link" data-view="members">${t('处理 {count} 条加入申请', { count: claims.length })}</button>`
       : '',
   ].filter(Boolean);
   target.hidden = !actions.length;

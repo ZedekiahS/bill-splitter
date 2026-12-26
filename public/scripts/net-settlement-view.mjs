@@ -1,6 +1,6 @@
 import { registerMessages, t } from './i18n.mjs';
 import { canApproveNetSettlement, netSettlementPlan, matchesNetPlan } from './net-settlement.mjs';
-import { paymentGroups } from './settlement-plans.mjs';
+import { paymentGroups, reversalChanges } from './settlement-plans.mjs';
 import { paymentSubmission, pendingNetSettlements } from './payment-submission.mjs';
 
 registerMessages({
@@ -19,8 +19,9 @@ registerMessages({
   '双方欠款已结清。': 'Both debts have been settled.',
   '双方欠款已恢复。': 'Both debts have been restored.',
   '已撤回确认。': 'Approval withdrawn.',
-  '每笔账单将恢复到此次结算之前的待结金额。':
-    'Each expense will regain the amount cleared by this settlement.',
+  '撤销后，{from} → {to} 的待收金额由 {before} 变为 {after}。':
+    'After reversal, the amount {from} owes {to} changes from {before} to {after}.',
+  '撤销后，双方的待收金额不变。': 'Neither outstanding amount changes after reversal.',
   '仅撤回这次待处理的确认。': 'Withdraw this pending approval.',
   实际转账: 'Actual transfer',
   已撤销双向净额结算: 'Reversed net settlement',
@@ -138,6 +139,29 @@ export function netJournalMarkup(p, snapshot, uid, { memberName, money, escape }
     ${p.reversedBy ? t('已撤销') : actionable ? approvalAction(reverse, p.id, '撤销整笔净额结算', approval, snapshot, uid, escape) : ''}</div>`;
 }
 
+export function paymentReversalMarkup(payment, expenses, { memberName, money, escape }) {
+  const name = (id) => escape(memberName(id));
+  const { fromMemberId, toMemberId, date, amountCents, offsetCents } = payment;
+  const amount = payment.netSettlement
+    ? t('双方各抵扣 {offset}，实际转账 {cash}。', {
+        offset: money(offsetCents),
+        cash: money(amountCents),
+      })
+    : money(amountCents);
+  const header = `<strong>${name(fromMemberId)} ${amountCents ? '→' : '↔'} ${name(toMemberId)}</strong> · ${escape(date)} · ${amount}`;
+  // A lost response may have already resulted in a reversal in the current snapshot.
+  if (payment.reversedBy) return `${header}<br>${t('已撤销双向净额结算')}`;
+  const changes = reversalChanges(expenses, payment).map(({ from, to, before, after }) =>
+    t('撤销后，{from} → {to} 的待收金额由 {before} 变为 {after}。', {
+      from: name(from),
+      to: name(to),
+      before: money(before),
+      after: money(after),
+    }),
+  );
+  return `${header}<br>${changes.join('<br>') || t('撤销后，双方的待收金额不变。')}`;
+}
+
 export function openNetSettlement(
   command,
   subject,
@@ -161,9 +185,8 @@ export function openNetSettlement(
     const batch = paymentGroups(snapshot.payments).find((p) => p.id === subject);
     payload ??= { batchId: subject };
     label = '撤销整笔净额结算';
-    description = `<p>${t('每笔账单将恢复到此次结算之前的待结金额。')}</p>`;
     if (batch)
-      description += `<p>${t('双方各抵扣 {offset}，实际转账 {cash}。', { offset: money(batch.offsetCents), cash: money(batch.amountCents) })}</p>`;
+      description = `<p>${paymentReversalMarkup(batch, snapshot.expenses, { memberName, money, escape })}</p>`;
   } else if (command === withdraw) {
     payload ??= { approvalId: subject };
     label = '撤回我的确认';

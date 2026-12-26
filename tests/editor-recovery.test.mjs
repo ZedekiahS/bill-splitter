@@ -107,6 +107,7 @@ async function fixture(overrides = {}) {
     await tick();
   };
   const chooseGroup = async () => {
+    if ($('#entry-member-add').hidden) await click('#entry-member-toggle');
     $('#saved-group-tools').open = true;
     await tick();
     $('#participant-group-picker').value = group.id;
@@ -464,6 +465,25 @@ test('a shared expense can be saved with the split controls collapsed and the pr
   assert.equal(f.saved[0].payerMemberId, 'owner');
 });
 
+test('the compact preview follows the payer and clears invalid or joint-payer amounts', async () => {
+  const f = await fixture();
+  await f.open();
+  const summary = f.$('.entry-save-summary');
+  f.input('[name="amount"]', '100');
+  assert.equal(summary.textContent, '2 人 · 垫付人待收 ¥50.00');
+  await f.click('[name="participant"][value="owner"]');
+  assert.equal(summary.textContent, '1 人 · 垫付人待收 ¥100.00');
+  changeField(f, 'payer', f.other);
+  assert.equal(summary.textContent, '1 人 · 垫付人待收 ¥0.00');
+  await f.click('[data-joint-toggle]');
+  assert.equal(summary.textContent, '');
+  assert.doesNotMatch(f.$('#split-preview').textContent, /待收回/);
+  await f.click('[data-joint-toggle]');
+  assert.equal(summary.textContent, '1 人 · 垫付人待收 ¥0.00');
+  f.input('[name="amount"]', 'bad');
+  assert.equal(summary.textContent, '');
+});
+
 test('manual total and exact shares survive item mode, a draft reopen and switching back', async () => {
   const f = await fixture();
   let editor = await f.open();
@@ -498,12 +518,16 @@ test('unassigned item participant survives modes and draft recovery until explic
   await f.click('[data-split="items"]');
   f.input('[data-item-title]', 'Meal');
   f.input('[data-item-amount]', '100');
+  await f.click('#entry-member-toggle');
+  assert.equal(f.$('.participant-fieldset').hidden, false);
+  assert.equal(f.$('.participant-selection').hidden, true);
   f.input('[name="inlineMemberName"]', 'New guest');
   await f.click('#entry-add-member');
   await f.click('[data-split="equal"]');
   await editor.flush();
   editor = await f.open(f.draft);
   await f.click('[data-split="items"]');
+  assert.equal(f.$('#entry-member-add').hidden, false);
   assert.equal(f.$('#item-member-picker').hidden, false);
   await f.click('[type="submit"]');
   assert.equal(f.saved.length, 0);

@@ -114,7 +114,7 @@ export async function accountDialog() {
   }
   const user = state.store.currentUser;
   const account = demo
-    ? t('登录后，可以用自己的账号加入共同账本。')
+    ? t('体验数据仅保存在此浏览器，登录后不会自动导入。')
     : t('已登录：{account}', {
         account: escape(user.email || user.displayName || t('我的账号')),
       }) +
@@ -126,7 +126,7 @@ export async function accountDialog() {
     : `<div class="account-actions"><button class="button secondary" data-action="account-profile">${t('修改称呼')}</button><button class="button secondary" data-action="account-password">${t('修改密码')}</button><button class="button secondary" data-action="account-payment-codes">${t('我的收款码')}</button><button class="button secondary" data-action="account-reminders">${t('提醒设置')}</button><button class="button secondary" data-action="recovery-code">${t('设置恢复码')}</button>${user.emailVerified ? '' : `<button class="button secondary" data-action="account-verify" hidden>${t('验证邮箱')}</button>`}<button class="button secondary" data-action="account-export">${t('导出我的数据')}</button><button class="button secondary" data-action="account-signout-all">${t('退出所有设备')}</button><button class="button secondary" data-action="account-delete">${t('注销账号')}</button></div>`;
   openDialog(
     t('我的账号'),
-    `<p>${account}</p>${settings}<div class="form-actions"><button class="button secondary" data-action="departed-statements">${t('已退出账本的结算')}</button>${demo ? `<a class="button primary" href="index.html">${t('登录账号')}</a>` : `<button class="button primary" id="sign-out">${t('退出登录')}</button>`}</div>`,
+    `<p>${account}</p>${settings}<div class="form-actions">${demo ? `<a class="button primary" href="index.html">${t('登录建账')}</a>` : `<button class="button secondary" data-action="departed-statements">${t('已退出账本的结算')}</button><button class="button primary" id="sign-out">${t('退出登录')}</button>`}</div>`,
   );
   $('#sign-out')?.addEventListener('click', async (event) => {
     const button = event.currentTarget;

@@ -158,7 +158,7 @@ export function openExpenseEditor(context, options = {}) {
     .join('');
   openDialog(
     t('记一笔共同开销'),
-    `<form id="expense-form"><div class="entry-layout"><div class="entry-fields"><label class="form-field"><span class="field-label">${t('金额 ·')} ${escape(s.ledger.currency)}</span><input name="amount" id="new-amount" class="form-input amount-input" inputmode="decimal" placeholder="0.00" required autofocus></label><label class="form-field"><span class="field-label">${t('花在了哪里？')}</span><input class="form-input" name="title" maxlength="100" placeholder="${t('例如：周五一起吃火锅')}" required></label><div class="form-grid entry-basics"><label class="form-field"><span class="field-label">${t('谁先垫付')}</span><select class="form-select" name="payer">${payerOptions}</select></label><label class="form-field"><span class="field-label">${t('日期')}</span><input class="form-input" name="date" type="date" value="${localDate()}" required></label></div><fieldset class="participant-fieldset"><legend class="field-label">${t('谁参与这笔消费')}</legend><div class="participant-grid">${s.members.map((m, i) => `<label class="member-check"><input type="checkbox" name="participant" value="${escape(m.id)}" ${defaultIds.includes(m.id) ? 'checked' : ''}>${avatar(m)}<span>${escape(m.name)}</span></label>`).join('')}</div><p class="form-hint">${t('付款人也可以参与分摊。只勾选实际消费的人，每笔最多 50 人。')}</p></fieldset><div class="split-choice" role="group" aria-label="${t('分摊方式')}"><button type="button" class="chip active" data-split="equal" aria-pressed="true">${t('均分')}</button><button type="button" class="chip" data-split="percent" aria-pressed="false">${t('按比例')}</button><button type="button" class="chip" data-split="amount" aria-pressed="false">${t('按金额')}</button></div><div id="percent-fields" hidden>${percentRows}<p class="form-hint">${t('每行右侧显示该比例对应的金额，精确到分。')}</p></div><div id="amount-fields" hidden><p class="form-hint">${t('直接填写每个人承担的金额，合计需要与账单总额一致。')}</p>${amountRows}<p id="amount-summary" class="split-summary" role="status"></p></div></div><aside class="entry-preview"><h3>${t(editing && (initial.fxPosting || initial.refunds?.length) ? '原始分摊' : '分摊预览')}</h3><div id="split-preview"><p class="muted">${t('填写金额后，就能看到每人承担多少。')}</p></div></aside></div>${errorSlot()}<div class="form-actions"><button type="button" class="button secondary" data-action="close-dialog">${t('取消')}</button><button class="button primary" type="submit">${t('保存账单')}</button></div></form>`,
+    `<form id="expense-form"><div class="entry-layout"><div class="entry-fields"><label class="form-field"><span class="field-label">${t('金额 ·')} ${escape(s.ledger.currency)}</span><input name="amount" id="new-amount" class="form-input amount-input" inputmode="decimal" placeholder="0.00" required autofocus></label><label class="form-field"><span class="field-label">${t('花在了哪里？')}</span><input class="form-input" name="title" maxlength="100" placeholder="${t('例如：周五一起吃火锅')}" required></label><div class="form-grid entry-basics"><label class="form-field"><span class="field-label">${t('谁先垫付')}</span><select class="form-select" name="payer">${payerOptions}</select></label><label class="form-field"><span class="field-label">${t('日期')}</span><input class="form-input" name="date" type="date" value="${localDate()}" required></label></div><fieldset class="participant-fieldset"><legend class="field-label">${t('谁参与这笔消费')}</legend><div class="participant-selection"><div class="participant-grid">${s.members.map((m, i) => `<label class="member-check"><input type="checkbox" name="participant" value="${escape(m.id)}" ${defaultIds.includes(m.id) ? 'checked' : ''}>${avatar(m)}<span>${escape(m.name)}</span></label>`).join('')}</div></div></fieldset><div class="split-choice" role="group" aria-label="${t('分摊方式')}"><button type="button" class="chip active" data-split="equal" aria-pressed="true">${t('均分')}</button><button type="button" class="chip" data-split="percent" aria-pressed="false">${t('按比例')}</button><button type="button" class="chip" data-split="amount" aria-pressed="false">${t('按金额')}</button></div><div id="percent-fields" hidden>${percentRows}</div><div id="amount-fields" hidden><p class="form-hint">${t('直接填写每个人承担的金额，合计需要与账单总额一致。')}</p>${amountRows}<p id="amount-summary" class="split-summary" role="status"></p></div></div><aside class="entry-preview"><h3>${t(editing && (initial.fxPosting || initial.refunds?.length) ? '原始分摊' : '分摊预览')}</h3><div id="split-preview"><p class="muted">${t('填写金额后，就能看到每人承担多少。')}</p></div></aside></div>${errorSlot()}<div class="form-actions"><button type="button" class="button secondary" data-action="close-dialog">${t('取消')}</button><button class="button primary" type="submit">${t('保存账单')}</button></div></form>`,
     '',
     true,
   );
@@ -187,6 +187,8 @@ export function openExpenseEditor(context, options = {}) {
         ? t('确认本期账单')
         : t('记一笔共同开销');
   const saveButton = form.querySelector('[type="submit"]');
+  const saveSummary = document.createElement('span');
+  saveSummary.className = 'entry-save-summary';
   saveButton.textContent = editing
     ? t('保存更正')
     : templateMode
@@ -225,12 +227,18 @@ export function openExpenseEditor(context, options = {}) {
       input.value = amountText(initialShares[input.dataset.shareAmount]);
   });
   if (!recurring && !financialLocked) {
-    form
-      .querySelector('.participant-grid')
-      .insertAdjacentHTML(
-        'beforebegin',
-        `<div class="participant-tools"><span id="participant-count"></span><button type="button" class="text-link" id="participants-clear">${t('清空选择')}</button>${previousGroup.length ? `<button type="button" class="text-link" id="participants-previous">${t('上次组合')}</button>` : ''}${s.members.length <= 50 ? `<button type="button" class="text-link" id="participants-all">${t('全选')}</button>` : ''}</div>`,
-      );
+    form.querySelector('.participant-selection').insertAdjacentHTML(
+      'beforebegin',
+      `<div class="participant-tools">
+          <span id="participant-count"></span>
+          ${context.onAddMember ? `<button type="button" class="text-link" id="entry-member-toggle" aria-controls="entry-member-add" aria-expanded="false">${t('加人')}</button>` : ''}
+          <div class="participant-presets">
+            <button type="button" class="text-link" id="participants-clear">${t('清空选择')}</button>
+            ${previousGroup.length ? `<button type="button" class="text-link" id="participants-previous">${t('上次组合')}</button>` : ''}
+            ${s.members.length <= 50 ? `<button type="button" class="text-link" id="participants-all">${t('全选')}</button>` : ''}
+          </div>
+        </div>`,
+    );
     form
       .querySelector('.participant-grid')
       .insertAdjacentHTML(
@@ -415,7 +423,11 @@ export function openExpenseEditor(context, options = {}) {
     $('#units-fields').hidden = splitType !== 'units';
     $('#item-fields').hidden = !itemMode;
     form.querySelector('.participant-fieldset').hidden =
-      itemMode || (s.ledger.projectType === 'family' && !financialLocked);
+      (itemMode && !$('#entry-member-toggle')) ||
+      (s.ledger.projectType === 'family' && !financialLocked);
+    form.querySelector('.participant-selection').hidden = itemMode;
+    const presets = form.querySelector('.participant-presets');
+    if (presets) presets.hidden = itemMode;
     form.elements.amount.readOnly = itemMode || financialLocked;
     splitChoices.querySelectorAll('[data-split]').forEach((button) => {
       const active = button.dataset.split === splitType;
@@ -463,25 +475,38 @@ export function openExpenseEditor(context, options = {}) {
     saveDraft();
   });
   renderItems();
+  function showMemberEntry(open) {
+    if (open && sharingDetails) sharingDetails.open = true;
+    $('#entry-member-add').hidden = !open;
+    $('#entry-member-toggle').setAttribute('aria-expanded', String(open));
+  }
   if (context.onAddMember && !recurring && !financialLocked) {
     form
-      .querySelector('.participant-fieldset')
+      .querySelector('.participant-tools')
       .insertAdjacentHTML(
         'afterend',
-        `<details class="entry-member-add"><summary>${t('添加参与人')}</summary><p class="form-hint">${t('添加到账本，可稍后邀请本人认领。')}</p><div class="inline-member-fields"><label class="form-field"><span class="field-label">${t('伙伴怎么称呼？')}</span><input class="form-input" name="inlineMemberName" maxlength="40" autocomplete="off"></label><button type="button" class="button secondary" id="entry-add-member">${t('添加并选择')}</button><button type="button" class="text-link" id="entry-members-done">${t('完成添加')}</button></div><p id="entry-member-feedback" class="form-hint" role="status" hidden></p><div id="entry-member-matches" class="member-matches"></div><div id="item-member-picker" class="item-member-picker" hidden></div><p class="form-error" id="entry-member-error" role="alert" hidden></p></details>`,
+        `<div class="entry-member-add" id="entry-member-add" hidden><p class="form-hint">${t('新成员会同时加入账本。')}</p><div class="inline-member-fields"><label class="form-field"><span class="field-label">${t('伙伴怎么称呼？')}</span><input class="form-input" name="inlineMemberName" maxlength="40" autocomplete="off"></label><button type="button" class="button secondary" id="entry-add-member">${t('添加并选择')}</button><button type="button" class="text-link" id="entry-members-done">${t('完成添加')}</button></div><p id="entry-member-feedback" class="form-hint" role="status" hidden></p><div id="entry-member-matches" class="member-matches"></div><div id="item-member-picker" class="item-member-picker" hidden></div><p class="form-error" id="entry-member-error" role="alert" hidden></p></div>`,
       );
     const input = form.elements.inlineMemberName,
+      toggle = $('#entry-member-toggle'),
       button = $('#entry-add-member'),
       error = $('#entry-member-error');
-    $('#entry-members-done').addEventListener('click', () => {
+    function closeMemberEntry() {
       if (assignmentPending()) {
         error.textContent = t('请先选择参与条目，或选择暂不分摊。');
         error.hidden = false;
+        $('#item-member-picker input')?.focus();
         return;
       }
-      form.querySelector('.entry-member-add').open = false;
-      form.querySelector('.entry-member-add summary').focus();
+      showMemberEntry(false);
+      toggle.focus();
+    }
+    toggle.addEventListener('click', () => {
+      if (!$('#entry-member-add').hidden) return closeMemberEntry();
+      showMemberEntry(true);
+      input.focus();
     });
+    $('#entry-members-done').addEventListener('click', closeMemberEntry);
     const matches = $('#entry-member-matches');
     function showMatches() {
       const query = input.value.trim().toLocaleLowerCase(),
@@ -607,11 +632,7 @@ export function openExpenseEditor(context, options = {}) {
         input.focus();
         return;
       }
-      const selected =
-        splitType === 'items'
-          ? new Set(readItemDrafts().flatMap((row) => row.memberIds)).size
-          : form.querySelectorAll('[name="participant"]:checked').length;
-      if (selected >= 50) {
+      if (selectedMembers().length >= 50) {
         error.textContent = t('已选 50 人，请先取消一位再选择。');
         error.hidden = false;
         return;
@@ -619,6 +640,8 @@ export function openExpenseEditor(context, options = {}) {
       addingMember = true;
       button.disabled = true;
       input.disabled = true;
+      toggle.disabled = true;
+      $('#entry-members-done').disabled = true;
       saveButton.disabled = true;
       button.textContent = t('正在添加…');
       try {
@@ -660,6 +683,8 @@ export function openExpenseEditor(context, options = {}) {
         if (form.isConnected) {
           button.disabled = false;
           input.disabled = false;
+          toggle.disabled = false;
+          $('#entry-members-done').disabled = false;
           saveButton.disabled = readingReceipts;
           button.textContent = t(splitType === 'items' ? '添加参与人' : '添加并选择');
         }
@@ -789,6 +814,7 @@ export function openExpenseEditor(context, options = {}) {
         payer?.focus();
       }
       summarize();
+      preview();
     });
     panel.addEventListener('input', summarize);
     form.elements.amount.addEventListener('input', () => jointMode && summarize());
@@ -982,14 +1008,25 @@ export function openExpenseEditor(context, options = {}) {
         : t('先填写账单总额，再分配每个人的金额。');
     }
   }
+  function selectedMembers() {
+    return splitType === 'items'
+      ? [...new Set(readItemDrafts().flatMap((row) => row.memberIds))]
+      : [...form.querySelectorAll('[name="participant"]:checked')].map((input) => input.value);
+  }
   function preview() {
     updateSharing();
     const chosen = [...form.querySelectorAll('[name="participant"]:checked')].map(
       (input) => input.value,
     );
     memberTools?.updateCurrent();
-    if ($('#participant-count'))
-      $('#participant-count').textContent = t('已选 {count} 人', { count: chosen.length });
+    if ($('#participant-count')) {
+      const count = splitType === 'items' ? selectedMembers().length : chosen.length;
+      $('#participant-count').textContent = t(
+        s.members.length >= 50 ? '已选 {count} 人 · 最多 50 人' : '已选 {count} 人',
+        { count },
+      );
+    }
+    saveSummary.textContent = '';
     const fxActive = fxEditor?.active();
     form.elements.amount.readOnly = Boolean(fxActive || splitType === 'items' || financialLocked);
     if (fxActive || splitType === 'items') {
@@ -1060,7 +1097,24 @@ export function openExpenseEditor(context, options = {}) {
       const { amount, shares, ids } = calculate(),
         payer = form.elements.payer.value,
         total = Object.values(shares).reduce((a, b) => a + b, 0),
-        self = (shares[payer] || 0) + (amount - total);
+        self = (shares[payer] || 0) + (amount - total),
+        repaid = editing
+          ? Object.values(initial.repaid || {}).reduce((sum, value) => sum + value, 0)
+          : 0,
+        remaining = money(Math.max(0, amount - self - repaid));
+      if (
+        !editing &&
+        !recurring &&
+        !templateMode &&
+        !jointMode &&
+        payer &&
+        s.ledger.projectType !== 'family' &&
+        s.members.length > 1
+      )
+        saveSummary.textContent = t('{count} 人 · 垫付人待收 {amount}', {
+          count: ids.length,
+          amount: remaining,
+        });
       if (splitType === 'percent')
         form.querySelectorAll('[data-percent-result]').forEach((e) => {
           if (Object.hasOwn(shares, e.dataset.percentResult))
@@ -1074,7 +1128,7 @@ export function openExpenseEditor(context, options = {}) {
         )
         .join(
           '',
-        )}</div>${amount - total ? `<p class="form-hint">${t('未分配 {amount}，由垫付人承担。', { amount: money(amount - total) })}</p>` : ''}<div class="preview-total"><span>${t('总额')}</span><strong>${money(amount)}</strong></div>${editing && (initial.fxPosting || initial.refunds?.length) ? '' : `<p class="form-hint">${t('垫付人自付 {self}，待收回 {remaining}。', { self: money(self), remaining: money(Math.max(0, amount - self - (editing ? Object.values(initial.repaid || {}).reduce((sum, value) => sum + value, 0) : 0))) })}</p>`}`;
+        )}</div>${amount - total ? `<p class="form-hint">${t('未分配 {amount}，由垫付人承担。', { amount: money(amount - total) })}</p>` : ''}<div class="preview-total"><span>${t('总额')}</span><strong>${money(amount)}</strong></div>${(editing && (initial.fxPosting || initial.refunds?.length)) || jointMode ? '' : `<p class="form-hint">${t('垫付人自付 {self}，待收回 {remaining}。', { self: money(self), remaining })}</p>`}`;
     } catch (error) {
       const blankItems =
         splitType === 'items' &&
@@ -1184,6 +1238,7 @@ export function openExpenseEditor(context, options = {}) {
     .insertAdjacentHTML('afterend', '<p data-pending-expense role="status" hidden></p>');
   function showAttempt() {
     const locked = Boolean(attempt);
+    saveSummary.hidden = locked;
     const message = form.querySelector('[data-pending-expense]');
     message.hidden = !locked;
     message.textContent = locked
@@ -1203,16 +1258,12 @@ export function openExpenseEditor(context, options = {}) {
   function prepareSubmission(data, continueEntry) {
     if (addingMember) throw new Error('成员正在添加，请稍候再保存。');
     if (assignmentPending()) {
-      form.querySelector('.entry-member-add').open = true;
+      showMemberEntry(true);
       $('#item-member-picker input')?.focus();
       throw new Error('请先选择参与条目，或选择暂不分摊。');
     }
     if (readingReceipts) throw new Error('收据正在处理，请稍候再保存。');
-    if (memberTools && !memberTools.readyToSave()) {
-      if (sharingDetails) sharingDetails.open = true;
-      if (more) more.open = true;
-      return null;
-    }
+    if (memberTools && !memberTools.readyToSave()) return null;
     const { amount, shares, ids, items = [], adjustments, shareUnits } = calculate();
     const payload = {
       title: data.get('title').trim(),
@@ -1365,8 +1416,7 @@ export function openExpenseEditor(context, options = {}) {
     });
   }
   updateMode();
-  if (assignmentMember && form.querySelector('.entry-member-add'))
-    form.querySelector('.entry-member-add').open = true;
+  if (assignmentMember) showMemberEntry(true);
   if (financialLocked)
     form
       .querySelectorAll(
@@ -1378,27 +1428,24 @@ export function openExpenseEditor(context, options = {}) {
   if (receiptCurrency && !recovered) form.querySelector('.receipt-review h3').focus();
   else if (splitType === 'items' && !recovered) form.elements.title.focus();
   if (context.onAddMembers && !recurring && !financialLocked) {
-    const selected = () =>
-      splitType === 'items'
-        ? [...new Set(readItemDrafts().flatMap((row) => row.memberIds))]
-        : [...form.querySelectorAll('[name="participant"]:checked')].map((input) => input.value);
     let disabledBefore = [];
     function validateSelection(ids, replace, indexes) {
       if (assignmentPending()) throw new Error('请先选择参与条目，或选择暂不分摊。');
-      if (new Set(replace ? ids : [...selected(), ...ids]).size > 50)
+      if (new Set(replace ? ids : [...selectedMembers(), ...ids]).size > 50)
         throw new Error('已选 50 人，请先取消一位再选择。');
       if (splitType === 'items' && (!indexes?.length || indexes.some((i) => !readItemDrafts()[i])))
         throw new Error('请至少选择一个消费条目。');
     }
     memberTools = mountParticipantTools({
-      host: form.querySelector('.entry-member-add'),
+      host: $('#entry-member-error'),
+      reveal: () => showMemberEntry(true),
       escape,
       members: s.members,
       user,
       owner: isOwner,
       recovered: recovered?.participantTools,
       items: () => (splitType === 'items' ? readItemDrafts() : null),
-      selected,
+      selected: selectedMembers,
       validateSelection,
       busy: () => addingMember || readingReceipts,
       setBusy(value) {
@@ -1445,19 +1492,6 @@ export function openExpenseEditor(context, options = {}) {
       },
     });
   }
-  if (more) {
-    const addMember = form.querySelector('.entry-member-add');
-    if (addMember) more.before(addMember);
-    const shortcuts = form.querySelector('.participant-shortcuts'),
-      tools = recovered?.participantTools;
-    if (shortcuts) more.append(shortcuts);
-    if (
-      tools?.batchNames?.trim() ||
-      tools?.groupName?.trim() ||
-      Object.keys(tools?.groupEdits || {}).length
-    )
-      more.open = true;
-  }
   // Only a self-only personal ledger starts with the sharing controls collapsed.
   // Custom-share drafts and multi-member ledgers keep those controls visible.
   function selfOnly() {
@@ -1502,8 +1536,6 @@ export function openExpenseEditor(context, options = {}) {
     dateRow.prepend(form.elements.category.closest('label'));
     for (const selector of [
       '.participant-fieldset',
-      '.entry-member-add',
-      '.participant-shortcuts',
       '.split-choice',
       '#percent-fields',
       '#amount-fields',
@@ -1513,13 +1545,7 @@ export function openExpenseEditor(context, options = {}) {
       const node = form.querySelector(selector);
       if (node) sharingFields.append(node);
     }
-    sharingDetails.open =
-      !simpleSharing() ||
-      Boolean(
-        recovered?.participantTools?.batchNames?.trim() ||
-        recovered?.participantTools?.groupName?.trim() ||
-        Object.keys(recovered?.participantTools?.groupEdits || {}).length,
-      );
+    sharingDetails.open = !simpleSharing() || Boolean($('#entry-member-add:not([hidden])'));
     sharingDetails.addEventListener('toggle', updateSharing);
     updateSharing();
   }
@@ -1527,8 +1553,6 @@ export function openExpenseEditor(context, options = {}) {
   if (s.ledger.projectType === 'family' && !financialLocked) {
     for (const selector of [
       '.participant-fieldset',
-      '.entry-member-add',
-      '.participant-shortcuts',
       '.entry-split-method',
       '.split-choice',
       '.entry-preview',
@@ -1589,9 +1613,10 @@ export function openExpenseEditor(context, options = {}) {
       .querySelector('.form-actions')
       .insertAdjacentHTML(
         'beforebegin',
-        '<p id="draft-save-status" class="form-hint" role="status"></p>',
+        '<div class="entry-save-info form-hint"><p id="draft-save-status" role="status"></p></div>',
       );
     const status = $('#draft-save-status');
+    status.after(saveSummary);
     if (recovered) status.textContent = t('已恢复草稿');
     const rawOptions = { ...options, initial: { ...initial, history: undefined } };
     writer = draftWriter(draft.store, draft.record || { key: draft.key }, (state, error) => {

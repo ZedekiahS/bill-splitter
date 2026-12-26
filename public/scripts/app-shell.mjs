@@ -85,14 +85,16 @@ export function showSignIn() {
   $('.avatar-self').textContent = '?';
   // Nothing in the top bar works before signing in, apart from the language.
   $('.scope-control').hidden = true;
-  document.querySelector('[data-action="ledger-options"]')?.setAttribute('hidden', '');
+  $('.sidebar-ledgers').hidden = true;
+  $('.sidebar-foot').hidden = true;
+  for (const button of document.querySelectorAll('.topbar-actions button')) button.hidden = true;
   if (params.has('invite') && !demo) {
     void showSignedOutInvitation(params.get('invite'));
     return;
   }
   $('#main-content').innerHTML = empty(
     t('登录后，继续你的账本'),
-    t('账号登录后可访问共享账本和提交成员认领。'),
+    t('收到邀请？请打开朋友发来的链接申请加入。'),
     `<a class="button primary" href="index.html?next=${encodeURIComponent(location.pathname + location.search)}">${t('登录账号')}</a><a class="button secondary" href="app.html?demo=1">${t('先试用')}</a>`,
   );
 }
@@ -313,12 +315,15 @@ export function render({ consumptionData } = {}) {
         `<button class="ledger-nav-item ${state.view !== 'personal' && l.id === state.snapshot?.ledger.id ? 'active' : ''}" data-ledger="${escape(l.id)}"><span class="ledger-dot"></span><span>${escape(l.title)}</span></button>`,
     )
     .join('');
-  $('#ledger-nav').insertAdjacentHTML(
-    'beforeend',
-    `<button class="text-link archived-ledgers-link" data-action="archived-ledgers">${t('已归档账本')}${archivedLedgers.length ? ` (${archivedLedgers.length})` : ''}</button>`,
-  );
-  document.querySelector('.scope-control').hidden = state.view === 'personal';
-  document.querySelector('[data-action="ledger-options"]').hidden = state.view === 'personal';
+  if (archivedLedgers.length)
+    $('#ledger-nav').insertAdjacentHTML(
+      'beforeend',
+      `<button class="text-link archived-ledgers-link" data-action="archived-ledgers">${t('已归档账本')} (${archivedLedgers.length})</button>`,
+    );
+  $('.sidebar-ledgers').hidden = false;
+  const hideLedger = state.view === 'personal' || !state.snapshot;
+  $('.scope-control').hidden = hideLedger;
+  $('[data-action="ledger-options"]').hidden = hideLedger;
   if (state.view === 'personal' && !state.snapshot) {
     $('#main-content').innerHTML = consumptionShell(true);
     renderConsumption(consumptionData);
@@ -326,7 +331,7 @@ export function render({ consumptionData } = {}) {
   }
   if (!state.snapshot) {
     $('#main-content').innerHTML =
-      heading(t('从第一本账开始'), t('把一次旅行，或每一天的小账，记在一起。')) +
+      heading(t('从第一本账开始')) +
       empty(
         t('还没有共享账本'),
         t('新建账本后，可以先用名字添加成员。'),

@@ -1,5 +1,6 @@
 // Members page: adding and editing members, member details and invitations.
 import { publicUrl } from './api-config.mjs';
+import { transferTargets } from './membership-view.mjs';
 import { t } from './i18n.mjs';
 import { memberBalances, refundedTotal } from './ledger-core.mjs';
 import { settlementGroups } from './settlement-plans.mjs';
@@ -44,38 +45,58 @@ export function membersView() {
           i.id === c.inviteToken && i.status === 'open' && Date.parse(i.expiresAt) > Date.now(),
       ),
   );
-  const membershipAction = owner()
-    ? archived()
+  const uid = state.store.currentUser.uid;
+  const canTransfer =
+    owner() && !archived() && !demo && transferTargets(state.snapshot, uid).length > 0;
+  const membershipAction = canTransfer
+    ? `<button class="button secondary" data-action="transfer-ownership">${t('移交账本管理员')}</button>`
+    : owner() || demo
       ? ''
-      : `<button class="button secondary" data-action="transfer-ownership">${t('移交账本管理员')}</button>`
-    : `<button class="button secondary" data-action="leave-ledger">${t('退出账本')}</button>`;
+      : `<button class="button secondary" data-action="leave-ledger">${t('退出账本')}</button>`;
+  const actions = archived()
+    ? membershipAction
+    : `<button class="button secondary" data-action="new-member">${icon('plus')}${t('添加成员')}</button>${membershipAction}${newExpenseButton()}`;
+  const rows = state.snapshot.members
+    .map((m) => {
+      const status = m.departedAt
+        ? t('已退出')
+        : m.status === 'inactive'
+          ? t('已停用')
+          : m.uid === state.snapshot.ledger.ownerUid
+            ? t('账本管理员')
+            : m.uid
+              ? t('已加入')
+              : t('临时成员');
+      const temporary = !m.departedAt && !m.uid && !archived();
+      const canEdit = temporary && (owner() || m.createdByUid === uid);
+      const canInvite = temporary && owner() && m.status !== 'inactive';
+      return `<div class="member-row spacious">${avatar(m.id)}
+      <div class="member-info"><strong>${escape(m.name)}${m.uid === uid ? ` <span class="me-label">${t('我')}</span>` : ''}</strong><small>${status}</small></div>
+      <button class="text-link" data-member-detail="${escape(m.id)}">${t('查看往来')}</button>
+      ${canEdit ? `<button class="text-link" data-edit-member="${escape(m.id)}">${t('编辑')}</button>` : ''}
+      ${canInvite ? `<button class="button secondary small-button" data-invite-member="${escape(m.id)}">${t(demo ? '预览邀请' : '邀请加入')}</button>` : ''}</div>`;
+    })
+    .join('');
+  const list = `<section class="panel">${rows}</section>`;
+  const title = heading(t('成员'), '', actions);
+  if (!owner() || archived() || !claims.length) return title + list;
+  const requests = claims
+    .map((c) => {
+      const invite = state.snapshot.invites.find((i) => i.id === c.inviteToken);
+      return `<div class="claim-row"><p>${t('{name} 申请以「{member}」的身份加入', { name: `<strong>${escape(c.displayName)}</strong>`, member: escape(invite?.memberName || t('成员')) })}</p>
+      <button class="button primary full-width" data-approve="${escape(c.inviteToken)}" data-uid="${escape(c.uid)}">${t('核对本人后批准')}</button>
+      <button class="text-link" data-reject-claim="${escape(c.inviteToken)}" data-uid="${escape(c.uid)}">${t('拒绝申请')}</button></div>`;
+    })
+    .join('');
   return (
-    heading(
-      t('一起记，才能一起算清。'),
-      t('先用名字添加伙伴，邀请认领后再连接到本人账号。'),
-      membershipAction +
-        (!archived()
-          ? `<button class="button secondary" data-action="new-member">${icon('plus')}${t('添加成员')}</button>${newExpenseButton()}`
-          : ''),
-    ) +
-    `<div class="overview-grid"><section class="panel">${state.snapshot.members.map((m) => `<div class="member-row spacious">${avatar(m.id)}<div class="member-info"><strong>${escape(m.name)}${m.uid === state.store.currentUser.uid ? ` <span class="me-label">${t('我')}</span>` : ''}</strong><small>${m.departedAt ? t('已退出') : m.status === 'inactive' ? t('已停用') : m.uid === state.snapshot.ledger.ownerUid ? t('账本管理员') : m.uid ? t('已认领 · 可共同记账') : t('临时成员 · 认领前由账本管理员代记')}</small></div><button class="text-link" data-member-detail="${escape(m.id)}">${t('查看往来')}</button>${!m.departedAt && !m.uid && !archived() && (owner() || m.createdByUid === state.store.currentUser.uid) ? `<button class="text-link" data-edit-member="${escape(m.id)}">${t('编辑')}</button>` : ''}${m.departedAt ? '' : m.uid ? `<span class="badge success">${t('已加入')}</span>` : owner() && !archived() && m.status !== 'inactive' ? `<button class="button secondary small-button" data-invite-member="${escape(m.id)}">${t('邀请认领')}</button>` : `<span class="badge neutral">${t('待认领')}</span>`}</div>`).join('')}</section><aside class="side-column"><section class="panel"><div class="section-heading"><h2>${t('认领申请')}</h2><span class="count-label">${claims.length}</span></div>${
-      owner()
-        ? claims.length
-          ? claims
-              .map((c) => {
-                const invite = state.snapshot.invites.find((i) => i.id === c.inviteToken);
-                return `<div class="claim-row"><p>${t('{name}申请认领「{member}」', { name: `<strong>${escape(c.displayName)}</strong>`, member: escape(invite?.memberName || t('成员')) })}</p><button class="button primary full-width" data-approve="${escape(c.inviteToken)}" data-uid="${escape(c.uid)}">${t('核对本人后批准')}</button><button class="text-link" data-reject-claim="${escape(c.inviteToken)}" data-uid="${escape(c.uid)}">${t('拒绝申请')}</button></div>`;
-              })
-              .join('')
-          : `<p class="muted">${t('伙伴通过邀请链接申请后，会在这里等待你的确认。')}</p>`
-        : `<p class="muted">${t('认领申请由账本管理员核对与批准。')}</p>`
-    }</section></aside></div>`
+    title +
+    `<div class="overview-grid members-grid">${list}<aside class="side-column"><section class="panel"><div class="section-heading"><h2>${t('加入申请')}</h2><span class="count-label">${claims.length}</span></div>${requests}</section></aside></div>`
   );
 }
 export function newMember() {
   openDialog(
     t('添加一位伙伴'),
-    `<form id="member-form"><label class="form-field"><span class="field-label">${t('伙伴怎么称呼？')}</span><input class="form-input" name="name" maxlength="40" placeholder="${t('输入名字或熟悉的称呼')}" required autofocus></label><p class="form-hint">${t('现在就可以为这位伙伴记账，之后再邀请本人认领。')}</p><p id="member-duplicate" class="form-hint" hidden>${t('已有同名成员；如果是同一个人，无需重复添加。')}</p>${errorSlot()}<div class="form-actions"><button type="button" class="button secondary" data-action="close-dialog">${t('完成')}</button><button class="button primary" type="submit">${t('添加成员')}</button></div></form>`,
+    `<form id="member-form"><label class="form-field"><span class="field-label">${t('伙伴怎么称呼？')}</span><input class="form-input" name="name" maxlength="40" placeholder="${t('输入名字或熟悉的称呼')}" required autofocus></label><p class="form-hint">${t('添加后即可分账，无需对方注册。')}</p><p id="member-duplicate" class="form-hint" hidden>${t('已有同名成员；如果是同一个人，无需重复添加。')}</p>${errorSlot()}<div class="form-actions"><button type="button" class="button secondary" data-action="close-dialog">${t('完成')}</button><button class="button primary" type="submit">${t('添加成员')}</button></div></form>`,
   );
   $('#member-form input[name="name"]').addEventListener('input', (event) => {
     $('#member-duplicate').hidden = !state.snapshot.members.some(
@@ -165,13 +186,25 @@ export async function invitationDialog(memberId) {
     url.search = '';
     if (demo) url.searchParams.set('demo', '1');
     url.searchParams.set('invite', token);
-    openDialog(
-      t('邀请{name}认领', { name: escape(memberName(memberId)) }),
-      `<p>${t('把链接发给本人。对方打开链接申请认领，再由你核对批准。')}</p><label class="form-field"><span class="field-label">${t('邀请链接')}</span><input class="form-input" id="invite-url" value="${escape(url.href)}" readonly></label><p class="form-hint">${t('链接仅用于这位成员的认领申请，不会直接开放账本。')}</p>${errorSlot()}<div class="form-actions"><a class="button secondary" href="${escape(url.href)}" target="_blank" rel="noopener">${t('打开邀请')}</a><button class="text-link" data-revoke-invite="${escape(token)}">${t('撤销邀请')}</button><button class="button primary" id="copy-invite">${t('复制邀请链接')}</button></div>`,
-    );
-    $('#copy-invite').addEventListener('click', () =>
-      copyText(url.href, t('邀请链接已复制，请自行发给本人。')),
-    );
+    const revoke = `<button class="text-link" data-revoke-invite="${escape(token)}">${t('撤销邀请')}</button>`;
+    if (demo) {
+      openDialog(
+        t('预览邀请'),
+        `<p>${t('仅可在此浏览器预览。要邀请朋友，请登录后新建共享账本。')}</p>${errorSlot()}
+        <div class="form-actions">${revoke}<a class="button secondary" href="index.html">${t('登录建账')}</a><button class="button primary" id="preview-invite">${t('在本机预览')}</button></div>`,
+      );
+      $('#preview-invite').addEventListener('click', () =>
+        window.open(url.href, '_blank', 'noopener'),
+      );
+    } else {
+      openDialog(
+        t('邀请「{name}」加入', { name: escape(memberName(memberId)) }),
+        `<p>${t('只发给本人。你批准申请后，对方才能查看账目。')}</p><label class="form-field"><span class="field-label">${t('邀请链接')}</span><input class="form-input" id="invite-url" value="${escape(url.href)}" readonly></label>${errorSlot()}<div class="form-actions"><a class="button secondary" href="${escape(url.href)}" target="_blank" rel="noopener">${t('打开邀请')}</a>${revoke}<button class="button primary" id="copy-invite">${t('复制邀请链接')}</button></div>`,
+      );
+      $('#copy-invite').addEventListener('click', () =>
+        copyText(url.href, t('邀请链接已复制，请自行发给本人。')),
+      );
+    }
     await refreshSnapshotOnly();
   } catch (e) {
     toast(errorMessage(e));

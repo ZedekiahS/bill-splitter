@@ -1,5 +1,5 @@
 import { fail } from './domain-error.mjs';
-import { assertCents, expenseDebts } from './ledger-core.mjs';
+import { applyPayment, assertCents, expenseDebts } from './ledger-core.mjs';
 
 function sum(values) {
   const result = values.reduce((n, value) => n + BigInt(value), 0n);
@@ -24,6 +24,34 @@ export function settlementGroups(expenses) {
     ),
   }));
 }
+
+// A later refund can turn an outstanding receipt into a debt in the other direction.
+// Replay the journal entries on copies, then compare the same totals the page displays.
+export function reversalChanges(expenses, { entries, fromMemberId, toMemberId }) {
+  const projected = new Map(expenses.map((e) => [e.id, e]));
+  for (const entry of entries) {
+    const e = projected.get(entry.expenseId);
+    const copy = { ...e, repaid: { ...e.repaid }, returned: { ...e.returned } };
+    applyPayment(copy, entry, -1);
+    projected.set(e.id, copy);
+  }
+  const current = settlementGroups(expenses),
+    reversed = settlementGroups(projected.values());
+  const total = (groups, from, to) =>
+    groups.find((g) => g.fromMemberId === from && g.toMemberId === to)?.totalCents ?? 0;
+  return [
+    [fromMemberId, toMemberId],
+    [toMemberId, fromMemberId],
+  ]
+    .map(([from, to]) => ({
+      from,
+      to,
+      before: total(current, from, to),
+      after: total(reversed, from, to),
+    }))
+    .filter(({ before, after }) => before !== after);
+}
+
 export function repaymentPlan(expenses, { fromMemberId, toMemberId, amountCents }) {
   assertCents(amountCents);
   const group = settlementGroups(expenses).find(

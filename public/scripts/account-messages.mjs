@@ -4,15 +4,15 @@ export default {
   '至少 10 个字符。': 'At least 10 characters.',
   显示密码: 'Show password',
   隐藏密码: 'Hide password',
-  '{inviter} 邀请你认领「{member}」，加入账本「{ledger}」。':
+  '{inviter} 邀请你以「{member}」的身份加入账本「{ledger}」。':
     '{inviter} invited you to join the ledger “{ledger}” as {member}.',
   更多: 'More',
   '正在读取邀请…': 'Loading invitation…',
   邀请你一起记账: 'You’re invited to share a ledger',
   先注册或登录: 'Sign up or sign in first',
-  '进来后提交认领，{name} 确认是你本人，就能一起看账和记账。':
+  '登录后提交申请，{name} 批准后即可一起记账。':
     'Then ask to join. Once {name} confirms it’s you, you can view and add expenses together.',
-  注册并加入: 'Sign up and join',
+  注册后申请加入: 'Sign up to request access',
   '已有账号，登录': 'I have an account, sign in',
   '请先结清已退出成员的往来，再注销账号。':
     'Settle outstanding amounts with former members before deleting your account.',
@@ -73,12 +73,12 @@ export default {
   发送验证码: 'Email me a code',
   重新发送验证码: 'Send another code',
   '{seconds} 秒后可重新发送': 'Send again in {seconds}s',
-  验证并进入账本: 'Verify and open my ledger',
+  验证并继续: 'Verify and continue',
   以后再说: 'Not now',
   改用恢复码: 'Use a recovery code instead',
   改用邮箱验证码: 'Use an email code instead',
-  '请输入发到你注册邮箱的 6 位验证码，确认以后能用它找回密码。':
-    'Enter the 6-digit code sent to your email, so you know you can use it to reset your password later.',
+  '输入注册邮箱收到的 6 位验证码。没收到？请查看垃圾邮件。':
+    'Enter the 6-digit code sent to your email. Check your spam folder if it hasn’t arrived.',
   '用注册邮箱收取验证码，并设置新密码。':
     'Get a code at the email you registered with and choose a new password.',
   '如果这个邮箱已注册，验证码会在几分钟内送达，10 分钟内有效。没收到请查看垃圾邮件。':
@@ -93,6 +93,7 @@ export default {
     'Too many codes were requested for this email today. Try again tomorrow.',
   '邮件没有发送成功，请稍后重试。': 'The email could not be sent. Please try again later.',
   '邮箱已验证。': 'Your email is verified.',
+  '已保存，下一步': 'Saved, continue',
   '已保存，进入账本': 'Saved, open my ledger',
   设置恢复码: 'Set up a recovery code',
   '忘记密码时，可用恢复码找回账号。生成新码会使旧码失效。':
@@ -288,11 +289,11 @@ export default {
   忽略: 'Dismiss',
   知道了: 'OK',
   '这条回复已处理或不存在。': 'This reply was already handled or does not exist.',
-  '默认外币（选填，适合出境旅行）': 'Default foreign currency (optional, for trips abroad)',
+  默认外币: 'Default foreign currency',
   不使用: 'None',
   结束旅行并结算: 'End trip and settle up',
-  '结束后仍可补记账单和还款。接下来会打开结算页，按最少转账次数给出建议。':
-    'You can still add expenses and repayments afterwards. Next, the settle-up page suggests the fewest transfers.',
+  '结束后仍可补记账单和还款。接下来将打开结算页，查看待结清的往来。':
+    'You can still add expenses and repayments afterwards. Next, review outstanding balances on the settlement page.',
   结束旅行: 'End trip',
   '旅行已结束，来看看怎么结算吧。': 'Trip ended. Here is how to settle up.',
   '旅行小结图片已保存。': 'Trip summary image saved.',

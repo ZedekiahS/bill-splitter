@@ -155,6 +155,30 @@ test('demo budgets are account private and removal retains a version to reject s
     (e) => e.status === 409,
   );
 });
+test('personal totals precede controls and follow the report dates independently of the budget', () => {
+  const { $ } = fixture();
+  const filter = (name, value) => {
+    const field = $(`[data-report-filter="${name}"]`);
+    field.value = value;
+    field.onchange();
+  };
+  assert.ok($('.report-total ~ .report-filters'));
+  assert.ok($('.report-total ~ #personal-budget'));
+  assert.equal($('.report-total strong').textContent, '¥1300.00');
+  assert.equal($('.report-total p').textContent, '1笔账单 · 2026-11-01 — 2026-11-10');
+  filter('period', 'all');
+  assert.equal($('.report-total p').textContent, '2笔账单 · 全部时间');
+  filter('period', 'custom');
+  filter('to', '2026-10-31');
+  assert.equal($('.report-total p').textContent, '1笔账单 · 截至 2026-10-31');
+  assert.equal($('.report-total strong').textContent, '¥900.00');
+  assert.equal($('.budget-spent strong').textContent, '¥1300.00');
+  filter('from', '2026-11-01');
+  assert.equal($('.report-total'), null);
+  assert.match($('[role="alert"]:not([hidden])').textContent, /结束日期/);
+  filter('to', '');
+  assert.equal($('.report-total p').textContent, '1笔账单 · 2026-11-01 起');
+});
 test('budget spending drilldown clears category/project filters and shows exactly its month', async () => {
   const f = fixture();
   f.config.category = 'shopping';
