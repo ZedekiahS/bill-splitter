@@ -8,10 +8,17 @@ in English and Chinese.
 
 ![Bill Splitter showing a shared household's expenses, repayments and balances](docs/images/ledger-overview.png)
 
-The demo opens a sample ledger without an account. Try **Settle up** to see
-how two people can clear mutual debts with one transfer. Changes stay in your
-browser. To share a real ledger across devices, sign in and invite a friend.
+**Try the demo** without an account. Open **Settle up** to see how two people
+can clear mutual debts with one transfer. Demo changes stay in your browser.
 The free hosted app can take about a minute to wake up.
+
+**Share a ledger across devices.** [Register](https://bill-splitter-7si2.onrender.com/),
+create a ledger and invite your friends. Each person signs in with their own account.
+
+On the hosted app, you can verify your email at signup. To reset your password,
+choose **Forgot password?** on the sign-in page. Each email contains a six-digit
+code valid for 10 minutes. Check your spam or junk folder if it doesn't arrive.
+Keep your recovery code as a backup.
 
 ## What you can do
 
@@ -66,9 +73,13 @@ launcher verifies the commit at startup and checks the listener's process
 arguments before reusing it. The public `GET /api/health` checks database readiness.
 
 Open [Bill Splitter](http://127.0.0.1:2801/index.html) and register with a name,
-email and password. Save your recovery code when you register. Before opening
-registration to the public, configure email and test that verification and password
-reset codes arrive. See the [deployment and backup instructions](docs/self-hosting.md).
+email and password. Save your recovery code when you register.
+
+**Self-hosting.** Without email delivery, a saved recovery code is the only
+way to reset a forgotten password. Before opening registration to the public,
+configure SMTP and test both email verification and password reset. See the
+[Brevo setup for Render](docs/deploy-render-neon.md) or the
+[deployment and backup instructions](docs/self-hosting.md).
 
 The optional [local experience](http://127.0.0.1:2801/app.html?demo=1) is independent
 of registered accounts. `node scripts/preview.mjs` is retained only for frontend
