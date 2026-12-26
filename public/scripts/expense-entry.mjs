@@ -313,7 +313,7 @@ export function openExpenseEditor(context, options = {}) {
     const review = document.createElement('section');
     review.className = 'receipt-review';
     const total = initial.receiptTotalCents ? amountText(initial.receiptTotalCents) : t('待核对');
-    review.innerHTML = `<h3>${t('小票识别结果')}<strong>${escape(initial.receiptCurrency)} ${escape(total)}</strong></h3>`;
+    review.innerHTML = `<h3 tabindex="-1">${t('小票识别结果')}<strong>${escape(initial.receiptCurrency)} ${escape(total)}</strong></h3>`;
     // Keep a single list so preview, removal and draft recovery share the same attachments.
     review.append($('#receipt-list'), $('#receipt-status'));
     fields.prepend(review);
@@ -1374,7 +1374,9 @@ export function openExpenseEditor(context, options = {}) {
       )
       .forEach((input) => (input.disabled = true));
   preview();
-  if (splitType === 'items' && !recovered) form.elements.title.focus();
+  // On phones, focusing the title scrolls the scanned total out of view.
+  if (receiptCurrency && !recovered) form.querySelector('.receipt-review h3').focus();
+  else if (splitType === 'items' && !recovered) form.elements.title.focus();
   if (context.onAddMembers && !recurring && !financialLocked) {
     const selected = () =>
       splitType === 'items'

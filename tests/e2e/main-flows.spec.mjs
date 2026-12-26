@@ -267,6 +267,8 @@ test('a recognized foreign receipt uses the exchange rate before saving', async 
         'base64',
       ),
     });
+    // Sending a photo for the mocked server recognition now requires explicit consent.
+    await page.selectOption('#smart-entry-form [name=receiptSource]', 'server');
     await page.click('#smart-entry-form [type=submit]');
     const form = page.locator('#expense-form');
     await expect(form.locator('[name=fxCurrency]')).toHaveValue('USD');
@@ -557,6 +559,8 @@ for (const family of [false, true])
         await page
           .locator('#smart-entry-form [name=photo]')
           .setInputFiles({ name: 'dinner.png', mimeType: 'image/png', buffer: QR_PNG });
+        await page.selectOption('#smart-entry-form [name=receiptSource]', 'server');
+        await page.check('#smart-entry-form [name=attachReceipt]');
         await page.click('#smart-entry-form [type=submit]');
         const form = page.locator('#expense-form');
         const review = form.locator('.receipt-review');

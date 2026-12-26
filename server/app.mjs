@@ -13,6 +13,7 @@ import { exportStream } from './ledger-export.mjs';
 import { importUploads } from './import-uploads.mjs';
 import { exchangeRateService } from './exchange-rates.mjs';
 import { registerStatementLinks } from './statement-links.mjs';
+import { registerOcrAssets } from './ocr-assets.mjs';
 import { randomUUID } from 'node:crypto';
 import zlib from 'node:zlib';
 import {
@@ -383,7 +384,10 @@ export async function buildApp({
         (!/\.html$/i.test(path) || ['/app.html', '/index.html', '/statement.html'].includes(path))
       );
     },
-    setHeaders: (reply) => reply.header('Cache-Control', 'no-cache'),
+    setHeaders: (reply) => {
+      if (!reply.hasHeader('Cache-Control')) reply.header('Cache-Control', 'no-cache');
+    },
   });
+  registerOcrAssets(app);
   return app;
 }

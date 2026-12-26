@@ -59,11 +59,13 @@ Remove-Item Env:BS_DB
    再输入 Brevo 发到这个邮箱的 6 位数字完成确认。
 3. 打开 <https://app.brevo.com/settings/keys/smtp>，在 **SMTP** 页生成一个 SMTP key，并记下页面上的登录名（Login）。
    要用 SMTP key，不能用 API key。
-4. 在 Render 服务的 **Environment** 新增下面四项，保存并重新部署。服务器地址和端口已写在 `render.yaml` 里。
+4. 在 Render 服务的 **Environment** 核对下面六项，只补缺少的值，保存并重新部署。旧服务可能尚未同步 `render.yaml` 的服务器地址和端口。
 
    | 名称             | 值                                  |
    | ---------------- | ----------------------------------- |
    | `MAIL_TRANSPORT` | `smtp`                              |
+   | `SMTP_HOST`      | `smtp-relay.brevo.com`              |
+   | `SMTP_PORT`      | `2525`                              |
    | `SMTP_USER`      | Brevo SMTP 页上的登录名             |
    | `SMTP_PASS`      | 刚生成的 SMTP key                   |
    | `MAIL_FROM`      | `Bill Splitter <第 2 步确认的邮箱>` |
@@ -88,7 +90,8 @@ SMTP key 相当于密码，只填到 Render，不要发给任何人，也不要�
 - **休眠**：15 分钟没人访问就休眠，下次打开约等 1 分钟。休眠期间不会发送提醒。
 - **数据库**：容量 1 GB，每月 100 CU-hours。按最小规格 0.25 CU 算，约可运行 400 小时，没人使用时自动暂停。
 - **邮件**：Render 免费版封锁 25、465、587 端口，所以邮件走 Brevo 的 2525 端口。Brevo 免费版每天最多 300 封。
-- **小票识别**：Windows 识别器不能在 Render 上运行。没有配置 `ANTHROPIC_API_KEY` 时，小票只能作为附件上传。
+- **小票识别**：进入「智能记账」选择照片。默认由浏览器在本机识别，首次使用时从本站加载 [Tesseract.js](https://github.com/naptha/tesseract.js) 和所选语言模型，无需密钥。中文票面选「中英文」，票面只有 $ 或 ¥ 时请核对币种。保存前核对实付和小费，手写小费建议手动填写。
+- **照片与隐私**：默认识别不会上传照片。保存后，识别出的账单字段会同步到账本。勾选「附上照片」才会将照片作为附件保存并对账本成员可见。若单独配置了服务器识别，主动切换到该方式会在识别时发送照片，即使最后没有保存。识别失败时不会自动切换。
 - **绑定自己的域名后**：在 **Environment** 新增 `PUBLIC_ORIGINS`，值为 `https://你的域名,https://原来的地址.onrender.com`，否则新域名无法登录。
 
 ## 部署失败时

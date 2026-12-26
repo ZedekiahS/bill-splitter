@@ -17,8 +17,11 @@ The free hosted app can take about a minute to wake up.
 
 - **Share a ledger.** Add someone before they sign up, then approve their
   claim so they can see past expenses and add new ones.
-- **Split the full receipt.** Attach a photo, include tax, tips and discounts,
-  and split by item, equal shares, units, percentages or exact amounts.
+- **Split the full receipt.** Scan a printed receipt in **Smart entry**. The
+  browser downloads the OCR engine and language files from this site. The photo
+  stays on your device unless you choose server recognition or attach the image.
+  Check the total and tip before saving. Split by item, equal shares, units,
+  percentages or exact amounts.
   Bill Splitter works in integer cents so the shares add up to the total.
 - **Track foreign purchases.** Keep the original currency and exchange rate,
   then adjust each share when the final charge posts.
