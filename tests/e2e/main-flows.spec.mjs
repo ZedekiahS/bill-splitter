@@ -54,6 +54,19 @@ test('an invited friend claims a member, is approved and the owner records repay
   const link = await owner.locator('#invite-url').inputValue();
   await owner.click('dialog[open] [data-action="close-dialog"]');
 
+  // A paused invitation must explain the archive before asking a visitor to sign up.
+  await owner.click('[data-action="ledger-options"]');
+  await owner.click('dialog[open] [data-action="archive-ledger"]');
+  await owner.click('#confirm-form [type=submit]');
+  await expect(owner.locator('.ledger-archive-status')).toBeVisible();
+  await friend.goto(link);
+  await expect(friend.locator('#main-content')).toContainText('账本已归档');
+  await expect(friend.getByRole('link', { name: '注册并加入' })).toHaveCount(0);
+  await expect(friend.locator('#main-content')).not.toContainText('索取新的邀请链接');
+  await owner.click('.ledger-archive-status [data-action="restore-ledger"]');
+  await owner.click('#confirm-form [type=submit]');
+  await expect(owner.locator('.ledger-archive-status')).toHaveCount(0);
+
   // The link says who sent it before asking for an account.
   await friend.goto(link);
   await expect(friend.getByText('Owner 邀请你认领「Friend」，加入账本「旅行」。')).toBeVisible();
@@ -348,6 +361,27 @@ test('a member without an account reports a payment through the statement link',
   await guest.reload();
   await guest.getByText('查看待结明细').click();
   await expect(guest.locator('.statement-list details li')).toContainText('待结 ¥20.00');
+
+  // Record the next transfer manually while its confirmation is still available.
+  await guest.getByRole('button', { name: '我已转账' }).click();
+  await guest.locator('.statement-pay-form input').first().fill('5.00');
+  await guest.getByRole('button', { name: '告诉对方我已转账' }).click();
+  await expect(guest.getByText('已告诉对方。')).toBeVisible();
+  await owner.goto('/app.html#settlements');
+  await expect(owner.locator('[data-response-id]')).toBeVisible();
+  await owner.locator('.settlement-row [data-batch-from]').click();
+  await owner.fill('#batch-payment-form [name=amount]', '5');
+  await owner.click('#batch-payment-form [type=submit]');
+  await expect(owner.locator('.settlement-amount')).toHaveText('¥15.00');
+  await owner.reload();
+  await expect(owner.locator('.settlement-amount')).toHaveText('¥15.00');
+  await expect(owner.locator('[data-response-id]')).toHaveCount(0);
+  await owner.goto('/app.html#overview');
+  await expect(owner.locator('.balance-strip .balance-amount').first()).toHaveText('¥15.00');
+  await expect(owner.locator('#pending-tasks [data-response-id]')).toHaveCount(0);
+  await guest.reload();
+  await guest.getByText('查看待结明细').click();
+  await expect(guest.locator('.statement-list details li')).toContainText('待结 ¥15.00');
 });
 
 test('a trip ledger shows trip mode, defaults to the trip currency and ends into settle-up', async ({
@@ -431,7 +465,10 @@ test('a Splitwise CSV export imports as a new ledger', async ({ page }) => {
   await expect(page.locator('.expense-row')).toContainText('Dinner');
 });
 
-test('a family ledger records spending and income against monthly budgets', async ({ page }) => {
+test('a family ledger records spending and income against monthly budgets @mobile', async ({
+  page,
+  isMobile,
+}) => {
   await register(page, 'Parent');
   await page.getByRole('button', { name: '新建账本' }).first().click();
   await page.fill('#ledger-form [name=title]', '我家');
@@ -441,8 +478,11 @@ test('a family ledger records spending and income against monthly budgets', asyn
   await addMember(page, '小美');
   await page.goto('/app.html#overview');
   // Nothing is owed between members here, so there is no settle-up page.
-  await expect(page.locator('#primary-nav [data-view=expenses]')).toBeVisible();
-  await expect(page.locator('#primary-nav [data-view=settlements]')).toHaveCount(0);
+  const nav = page.locator(isMobile ? '#mobile-nav' : '#primary-nav');
+  await expect(nav.locator('[data-view=expenses]')).toBeVisible();
+  await expect(
+    page.locator('#primary-nav [data-view=settlements], #mobile-nav [data-view=settlements]'),
+  ).toHaveCount(0);
   await page.getByRole('button', { name: '设置预算' }).click();
   await page.locator('#budget-form [name=food]').fill('1000');
   await page.locator('#budget-form').getByRole('button', { name: '保存预算' }).click();
@@ -643,10 +683,24 @@ test('a yen bill starts from the original amount @mobile', async ({ page }) => {
   await expect(page.locator('dialog[open]')).toContainText('JPY 3000 (JPY)');
 });
 
-test('the owner deletes a ledger nobody else uses after confirming', async ({ page }) => {
+test('the owner deletes a ledger nobody else uses after confirming @mobile', async ({
+  page,
+  isMobile,
+}) => {
   await register(page, 'Cleaner');
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
   await createLedger(page, '留下');
-  await createLedger(page, '试试看');
+  const kept = await page.inputValue('#ledger-picker');
+  await createLedger(page, '试试看', { fromPicker: isMobile });
+  const removed = await page.inputValue('#ledger-picker');
+  await addExpense(page, { amount: '123.45', title: '离线测试午餐' });
+  await page.goto('/app.html#personal');
+  await expect(page.locator('#consumption-report')).toContainText('¥123.45');
+  const offlineCopy = (url) => page.evaluate(async (url) => Boolean(await caches.match(url)), url);
+  await expect.poll(() => offlineCopy('/api/personal-consumption')).toBe(true);
+  await expect.poll(() => offlineCopy('/api/ledgers/' + removed)).toBe(true);
+  await page.goto('/app.html?ledger=' + removed + '#overview');
+  await expect(page.locator('#ledger-picker')).toHaveValue(removed);
   await page.click('[data-action="ledger-options"]');
   await page.click('[data-action="delete-ledger"]');
   await page.click('#ledger-delete-form [type=submit]');
@@ -656,4 +710,12 @@ test('the owner deletes a ledger nobody else uses after confirming', async ({ pa
   await expect(page.getByText('账本已删除。')).toBeVisible();
   await expect(page.locator('#ledger-picker')).not.toContainText('试试看');
   await expect(page.locator('#ledger-picker')).toContainText('留下');
+  expect(await offlineCopy('/api/ledgers/' + removed)).toBe(false);
+  expect(await offlineCopy('/api/personal-consumption')).toBe(false);
+  expect(await offlineCopy('/api/ledgers/' + kept)).toBe(true);
+  await page.context().setOffline(true);
+  await page.locator('[data-view=personal]:visible').first().click();
+  await expect(page.locator('#consumption-report')).not.toHaveAttribute('aria-busy', 'true');
+  await expect(page.locator('#main-content')).not.toContainText('¥123.45');
+  await expect(page.locator('#main-content')).not.toContainText('试试看');
 });

@@ -555,6 +555,10 @@ export default {
   '没有需要付给这位成员的款项。': 'Nothing is owed to this person.',
   '备注不能超过 200 个字。': 'The note can be at most 200 characters.',
   '已告诉对方，等待确认收款。': 'Sent. Waiting for them to confirm.',
+  '有多条同金额的转账申报，请在结算页逐条核对。':
+    'Multiple reports have this amount. Review each one on the settlement page.',
+  '付款人、收款人和金额都相同的待确认申报会一并确认。':
+    'This also confirms a pending report with the same payer, recipient and amount.',
   '已告诉对方你转了 {amount}，等待对方确认收款。':
     'You told them you paid {amount}. Waiting for them to confirm.',
   '{name} 说已转来 {amount}。': '{name} says they sent you {amount}.',
@@ -565,6 +569,8 @@ export default {
   '折合 {currency}（自动计算）': 'In {currency} (calculated)',
   '日元和韩元没有小数，请填写整数金额。': 'JPY and KRW have no decimals. Enter a whole number.',
   删除账本: 'Delete ledger',
+  '账本已归档，管理员恢复后才能加入。':
+    'This ledger is archived. You can join once the owner restores it.',
   '删除这个账本？': 'Delete this ledger?',
   '将永久删除「{title}」里的 {count} 笔账单，以及还款记录、附件和成员。':
     'This permanently deletes the {count} expenses in “{title}”, with its payments, attachments and members.',

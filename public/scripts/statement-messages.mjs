@@ -58,6 +58,7 @@ export default {
     'The amount must be more than 0 and no more than what is owed.',
   '没有需要付给这位成员的款项。': 'Nothing is owed to this person.',
   '备注不能超过 200 个字。': 'The note can be at most 200 characters.',
+  '已经告诉过对方了，请等待确认。': 'A payment was already reported. Please wait for confirmation.',
   '尝试次数过多，请稍后再试。': 'Too many attempts. Please try again later.',
   '网络连接失败，请检查网络后重试。': 'Network error. Check your connection and try again.',
 };

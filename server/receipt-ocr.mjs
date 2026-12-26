@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HttpError } from './auth.mjs';
+import { expenseCurrencies } from '../public/scripts/exchange-rate.mjs';
+import { wholeCurrencies } from '../public/scripts/ledger-core.mjs';
 
 const worker = fileURLToPath(new URL('./windows-ocr.ps1', import.meta.url));
 let running = 0;
@@ -63,16 +65,30 @@ export function receiptLines(words) {
       .join(' '),
   );
 }
-const moneyAtEnd =
-  /(?:^|\s|[:$€£¥])([-−]?\d{1,9}(?:,\d{3})*\s*\.\s*\d{2})\s*(?:USD|CAD|AUD|SGD|HKD|CNY|EUR|GBP)?\s*$/i;
-const moneyOnly =
-  /^(?:(?:USD|CAD|AUD|SGD|HKD|CNY|EUR|GBP)\s*)?[$€£¥]?\s*[-−]?\d[\d, ]*\.\s*\d{2}(?:\s*[A-Z]{3})?$/i;
-const endValue = (line) => {
-  const match = moneyAtEnd.exec(line);
-  if (!match) return null;
-  const cents = Number(match[1].replace(/[,\s.]/g, '').replace('−', '-'));
-  return Number.isSafeInteger(cents) && cents >= 0 && cents <= 99999999999 ? cents : null;
-};
+const codes = expenseCurrencies.join('|');
+const isoCurrency = new RegExp('\\b(' + codes + ')\\b', 'i');
+function receiptMoney(lines, fallback) {
+  const text = lines.join(' ');
+  const isoCode = text.match(isoCurrency)?.[1]?.toUpperCase();
+  const symbol = text.match(/([£€₩฿])\s*\d/)?.[1];
+  // ¥ alone cannot distinguish yuan from yen. Keep the selected currency in that case.
+  const currency =
+    isoCode ?? { '£': 'GBP', '€': 'EUR', '₩': 'KRW', '฿': 'THB' }[symbol] ?? fallback;
+  const whole = wholeCurrencies.has(currency);
+  const fraction = whole ? String.raw`(?:\s*\.\s*00)?` : String.raw`\s*\.\s*\d{2}`;
+  const marker = `(?:${codes})`;
+  const price = String.raw`(?:${marker}\s*)?[$€£¥₩฿]?\s*([-−]?\d{1,9}(?:,\d{3})*${fraction})\s*${marker}?\s*$`;
+  const moneyOnly = new RegExp('^' + price, 'i');
+  const moneyAtEnd = new RegExp('(?:^|\\s|:|(?=[$€£¥₩฿]))' + price, 'i');
+  function endValue(line) {
+    const match = moneyAtEnd.exec(line);
+    if (!match) return null;
+    const amount = match[1].replace(/[,\s]/g, '').replace('−', '-');
+    const cents = amount.includes('.') ? Number(amount.replace('.', '')) : Number(amount) * 100;
+    return Number.isSafeInteger(cents) && cents >= 0 && cents <= 99999999999 ? cents : null;
+  }
+  return { currency, moneyAtEnd, moneyOnly, endValue };
+}
 const decimal = (cents) => (cents / 100).toFixed(2);
 const labels = [
   ['paid', /^(?:total )?(?:amount )?(?:paid|charged)\b/i],
@@ -90,6 +106,7 @@ const labels = [
 ];
 
 export function parseReceipt(lines, fallbackCurrency) {
+  const { currency, moneyAtEnd, moneyOnly, endValue } = receiptMoney(lines, fallbackCurrency);
   const fields = { paid: [], total: [], base: [], subtotal: [], tax: [], tip: [] };
   const purchases = [];
   let tipLine = -1,
@@ -194,12 +211,6 @@ export function parseReceipt(lines, fallbackCurrency) {
         ? purchases.map(({ title, amount }) => ({ title, amount }))
         : [{ title: '消费小计', amount: decimal(itemBase) }];
   }
-  const text = lines.join(' ');
-  const isoCode = text
-    .match(/\b(USD|CAD|CNY|EUR|GBP|AUD|HKD|SGD|CHF|JPY|KRW|THB)\b/i)?.[1]
-    ?.toUpperCase();
-  const symbol = text.match(/([£€])\s*\d/)?.[1];
-  const currency = isoCode ?? { '£': 'GBP', '€': 'EUR' }[symbol] ?? fallbackCurrency;
   return {
     title: '小票消费',
     currency,

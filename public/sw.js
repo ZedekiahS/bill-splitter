@@ -138,11 +138,33 @@ self.addEventListener('message', (event) => {
   if (event.data?.type === 'clear-private') event.waitUntil(caches.delete(PRIVATE));
 });
 
+// A read started before deletion must not repopulate the offline snapshot afterwards.
+let ledgerGeneration = 0;
+async function deleteLedger(request, ledgerPath) {
+  const response = await fetch(request);
+  if (!response.ok) return response;
+  ledgerGeneration++;
+  try {
+    const cache = await caches.open(PRIVATE);
+    await Promise.all(
+      [ledgerPath, '/api/ledgers', '/api/personal-consumption'].map((path) =>
+        cache.delete(path, { ignoreSearch: true }),
+      ),
+    );
+  } catch (error) {
+    // The server already committed the deletion. Never turn it into a retried write.
+    console.warn('Could not remove the deleted ledger from offline storage.', error.name);
+  }
+  return response;
+}
+
 async function networkFirst(request, cacheName, offlineHeader) {
+  const generation = ledgerGeneration;
   const cache = await caches.open(cacheName);
   try {
     const response = await fetch(request);
-    if (response.ok) await cache.put(request, response.clone());
+    if (response.ok && (cacheName !== PRIVATE || generation === ledgerGeneration))
+      await cache.put(request, response.clone());
     return response;
   } catch (error) {
     const cached = await cache.match(request, { ignoreSearch: cacheName === SHELL });
@@ -157,7 +179,13 @@ async function networkFirst(request, cacheName, offlineHeader) {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin) return;
+  const deletion = /^\/api\/ledgers\/[0-9a-f-]{36}\/delete$/.test(url.pathname);
+  if (request.method === 'POST' && deletion) {
+    event.respondWith(deleteLedger(request, url.pathname.slice(0, -'/delete'.length)));
+    return;
+  }
+  if (request.method !== 'GET') return;
   if (url.pathname.startsWith('/api/')) {
     if (READABLE_API.some((pattern) => pattern.test(url.pathname)))
       event.respondWith(networkFirst(request, PRIVATE, true));

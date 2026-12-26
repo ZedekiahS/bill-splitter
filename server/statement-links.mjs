@@ -186,6 +186,14 @@ export function registerStatementLinks(app, pool) {
         );
       } else if (body.kind === 'paid') {
         ({ toMemberId, amountCents } = reportedPayment(row.groups, row.member_id, body));
+        // A signed-in member and their reply link share the same outstanding report.
+        const pending = await client.query(
+          `SELECT 1 FROM bs_statement_responses
+           WHERE ledger_id=$1 AND member_id=$2 AND to_member_id=$3 AND kind='paid' AND status='open'
+           LIMIT 1`,
+          [row.ledger_id, row.member_id, toMemberId],
+        );
+        if (pending.rowCount) throw new HttpError(409, '已经告诉过对方了，请等待确认。');
       } else throw new HttpError(400, '请求内容无效，请刷新后重试。');
       await client.query(
         `INSERT INTO bs_statement_responses(id,ledger_id,member_id,link_id,kind,to_member_id,amount_cents,note)

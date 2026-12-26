@@ -226,6 +226,10 @@ function requireInvite(invite) {
   if (!invite || invite.status !== 'open' || expiryMillis(invite.expiresAt) <= Date.now())
     throw fail('邀请已失效、过期或被认领。');
 }
+function requireJoinableLedger(ledger) {
+  if (ledger.status === 'archived')
+    throw fail('账本已归档，管理员恢复后才能加入。', 400, 'invite_archived');
+}
 function inviterName(state, invite) {
   const members = Object.values(state.members[invite.ledgerId] || {});
   return members.find((member) => member.uid === invite.ownerUid)?.name || '';
@@ -1263,8 +1267,10 @@ export function createStateStore({ read, mutate, user }) {
       const state = read(),
         invite = state.invites[token];
       requireInvite(invite);
+      const ledger = state.ledgers[invite.ledgerId];
+      requireJoinableLedger(ledger);
       return {
-        ledgerTitle: state.ledgers[invite.ledgerId].title,
+        ledgerTitle: ledger.title,
         memberName: invite.memberName,
         inviterName: inviterName(state, invite),
       };
@@ -1274,18 +1280,21 @@ export function createStateStore({ read, mutate, user }) {
         state = read(),
         invite = state.invites[token];
       readableInvite(invite, user);
+      const ledger = state.ledgers[invite.ledgerId],
+        alreadyMember = ledger.memberUids.includes(user.uid);
+      if (!alreadyMember) requireJoinableLedger(ledger);
       return {
         ...withId(token, invite),
         inviterName: inviterName(state, invite),
         claimStatus: state.claims[token]?.[user.uid]?.status || null,
-        alreadyMember: state.ledgers[invite.ledgerId].memberUids.includes(user.uid),
+        alreadyMember,
       };
     },
     async claimInvite(token, { displayName } = {}) {
       return mutate((state, user, createdAt) => {
         const invite = state.invites[token];
         requireInvite(invite);
-        requireActive(state.ledgers[invite.ledgerId]);
+        requireJoinableLedger(state.ledgers[invite.ledgerId]);
         if (state.ledgers[invite.ledgerId].memberUids.includes(user.uid))
           throw fail('你已经是该账本成员。');
         if (!state.claims[token][user.uid])

@@ -499,24 +499,28 @@ export function ledgerService(pool, { receiptStorage = null } = {}) {
         throw new HttpError(400, '请求内容无效，请刷新后重试。');
       return write(user, key, ledgerId, body, async (client) => {
         const state = await load(client, ledgerId, user, { lock: true });
-        const payment = body.type === 'recordPaymentBatch' && body.args[0];
-        if (payment?.statementResponseId !== undefined) {
+        const result = await engine(state, user)[body.type](ledgerId, ...body.args);
+        if (body.type === 'recordPaymentBatch' || body.type === 'recordPayment') {
+          // Both reporting routes and receipts lock this ledger. Match the whole transfer
+          // once, even when it was allocated to several expenses or entered manually.
+          const payment = body.args[0],
+            to = payment.toMemberId || state.expenses[ledgerId][payment.expenseId].payerMemberId,
+            report =
+              payment.statementResponseId === undefined ? null : id(payment.statementResponseId);
           const receipt = await client.query(
             `UPDATE bs_statement_responses SET status='done',handled_at=now()
-             WHERE ledger_id=$1 AND id=$2 AND kind='paid' AND status='open'
-               AND member_id=$3 AND to_member_id=$4 AND amount_cents=$5`,
-            [
-              ledgerId,
-              id(payment.statementResponseId),
-              payment.fromMemberId,
-              payment.toMemberId,
-              payment.amountCents,
-            ],
+             WHERE ledger_id=$1 AND kind='paid' AND status='open'
+               AND member_id=$2 AND to_member_id=$3 AND amount_cents=$4
+               AND ($5::uuid IS NULL OR id=$5)`,
+            [ledgerId, payment.fromMemberId, to, payment.amountCents, report],
           );
-          if (!receipt.rowCount)
+          if (report && !receipt.rowCount)
             throw new HttpError(409, '转账申报已处理或金额不符，请刷新后核对。');
+          // Legacy links could submit several identical notices. Roll back rather
+          // than guessing which of them corresponds to a manual receipt.
+          if (receipt.rowCount > 1)
+            throw new HttpError(409, '有多条同金额的转账申报，请在结算页逐条核对。');
         }
-        const result = await engine(state, user)[body.type](ledgerId, ...body.args);
         if (body.type === 'leaveLedger')
           await client.query('DELETE FROM bs_statement_links WHERE ledger_id=$1 AND member_id=$2', [
             ledgerId,
