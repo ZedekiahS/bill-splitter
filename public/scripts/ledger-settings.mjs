@@ -1,6 +1,6 @@
 // Ledger-level dialogs: create, project settings, sharing and statements,
 // archive and restore, import and time zone.
-import { openLedgerCreation } from './ledger-creation.mjs';
+import { bindProjectOptions, openLedgerCreation } from './ledger-creation.mjs';
 import { projectTypes } from './expense-analytics.mjs';
 import { apiRequest, apiFetch, uploadBackup } from './api-store.mjs';
 import { t, getLanguage } from './i18n.mjs';
@@ -52,13 +52,13 @@ function projectFields(ledger = {}) {
     )
     .join(
       '',
-    )}</select></label><div class="form-grid"><label class="form-field"><span class="field-label">${t('活动开始（选填）')}</span><input class="form-input" type="date" name="startDate" value="${escape(ledger.startDate || '')}"></label><label class="form-field"><span class="field-label">${t('活动结束（选填）')}</span><input class="form-input" type="date" name="endDate" value="${escape(ledger.endDate || '')}"></label></div><label class="form-field"><span class="field-label">${t('默认外币（选填，适合出境旅行）')}</span><select class="form-select" name="tripCurrency"><option value="">${t('不使用')}</option>${expenseCurrencies
-    .filter((code) => code !== ledger.currency)
+    )}</select></label><details class="project-options"><summary>${t('活动日期与默认外币（选填）')}</summary><div class="form-grid"><label class="form-field"><span class="field-label">${t('活动开始')}</span><input class="form-input" type="date" name="startDate" value="${escape(ledger.startDate || '')}"></label><label class="form-field"><span class="field-label">${t('活动结束')}</span><input class="form-input" type="date" name="endDate" value="${escape(ledger.endDate || '')}"></label></div><label class="form-field"><span class="field-label">${t('默认外币')}</span><select class="form-select" name="tripCurrency"><option value="">${t('不使用')}</option>${expenseCurrencies
+    .filter((code) => code !== ledger.currency || code === ledger.tripCurrency)
     .map(
       (code) =>
         `<option value="${code}" ${code === ledger.tripCurrency ? 'selected' : ''}>${code}</option>`,
     )
-    .join('')}</select></label>`;
+    .join('')}</select></label></details>`;
 }
 export function projectSettings() {
   const ledger = state.snapshot.ledger;
@@ -66,6 +66,7 @@ export function projectSettings() {
     t('项目与账本设置'),
     `<form id="project-form"><label class="form-field"><span class="field-label">${t('账本名称')}</span><input class="form-input" name="title" required maxlength="120" value="${escape(ledger.title)}"></label>${projectFields(ledger)}<label class="form-field"><span class="field-label">${t('活动状态')}</span><select class="form-select" name="activityStatus"><option value="ongoing">${t('进行中')}</option><option value="ended" ${ledger.activityStatus === 'ended' ? 'selected' : ''}>${t('已结束')}</option></select></label><p class="form-hint">${t('活动结束后仍可补账和还款；全部处理好后再归档。')}</p>${errorSlot()}<div class="form-actions"><button class="button primary" type="submit">${t('保存')}</button></div></form>`,
   );
+  bindProjectOptions($('#project-form'));
   $('#project-form').addEventListener('submit', (event) =>
     submitForm(event, async (data) => {
       await state.store.updateProject(ledger.id, {
@@ -80,7 +81,7 @@ export function endTrip() {
   const ledger = state.snapshot.ledger;
   openDialog(
     t('结束旅行并结算'),
-    `<form id="trip-end-form"><p>${t('结束后仍可补记账单和还款。接下来会打开结算页，按最少转账次数给出建议。')}</p>${errorSlot()}<div class="form-actions"><button type="button" class="button secondary" data-action="close-dialog">${t('取消')}</button><button class="button primary" type="submit">${t('结束旅行')}</button></div></form>`,
+    `<form id="trip-end-form"><p>${t('结束后仍可补记账单和还款。接下来将打开结算页，查看待结清的往来。')}</p>${errorSlot()}<div class="form-actions"><button type="button" class="button secondary" data-action="close-dialog">${t('取消')}</button><button class="button primary" type="submit">${t('结束旅行')}</button></div></form>`,
   );
   $('#trip-end-form').addEventListener('submit', (event) =>
     submitForm(event, async () => {

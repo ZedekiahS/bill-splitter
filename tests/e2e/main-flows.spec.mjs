@@ -46,12 +46,21 @@ test('an invited friend claims a member, is approved and the owner records repay
   ).newPage();
   await register(owner, 'Owner');
   await createLedger(owner, '旅行');
+  const transfer = owner.locator('[data-action="transfer-ownership"]');
+  await expect(owner.locator('.member-row')).toHaveCount(1);
+  await expect(transfer).toHaveCount(0);
+  await expect(owner.locator('#demo-notice')).toBeHidden();
   await addMember(owner, 'Friend');
+  await expect(transfer).toHaveCount(0);
+  await expect(owner.locator('.members-grid .side-column')).toHaveCount(0);
   await addExpense(owner, { amount: '80', title: '车票' });
 
   await owner.goto('/app.html#members');
   await owner.locator('[data-invite-member]').first().click();
   const link = await owner.locator('#invite-url').inputValue();
+  await expect(owner.locator('#copy-invite')).toBeVisible();
+  await expect(owner.locator('#preview-invite')).toHaveCount(0);
+  expect(new URL(link).searchParams.has('demo')).toBe(false);
   await owner.click('dialog[open] [data-action="close-dialog"]');
 
   // A paused invitation must explain the archive before asking a visitor to sign up.
@@ -61,7 +70,7 @@ test('an invited friend claims a member, is approved and the owner records repay
   await expect(owner.locator('.ledger-archive-status')).toBeVisible();
   await friend.goto(link);
   await expect(friend.locator('#main-content')).toContainText('账本已归档');
-  await expect(friend.getByRole('link', { name: '注册并加入' })).toHaveCount(0);
+  await expect(friend.getByRole('link', { name: '注册后申请加入' })).toHaveCount(0);
   await expect(friend.locator('#main-content')).not.toContainText('索取新的邀请链接');
   await owner.click('.ledger-archive-status [data-action="restore-ledger"]');
   await owner.click('#confirm-form [type=submit]');
@@ -69,10 +78,13 @@ test('an invited friend claims a member, is approved and the owner records repay
 
   // The link says who sent it before asking for an account.
   await friend.goto(link);
-  await expect(friend.getByText('Owner 邀请你认领「Friend」，加入账本「旅行」。')).toBeVisible();
-  await friend.getByRole('link', { name: '注册并加入' }).click();
-  await expect(friend.getByText('Owner 邀请你认领「Friend」，加入账本「旅行」。')).toBeVisible();
+  await expect(friend.getByText('Owner 邀请你以「Friend」的身份加入账本「旅行」。')).toBeVisible();
+  await expect(friend.locator('.topbar-actions button:visible')).toHaveCount(0);
+  await expect(friend.locator('#language-picker')).toBeVisible();
+  await friend.getByRole('link', { name: '注册后申请加入' }).click();
+  await expect(friend.getByText('Owner 邀请你以「Friend」的身份加入账本「旅行」。')).toBeVisible();
   await expect(friend.getByText('至少 10 个字符。')).toBeVisible();
+  await expect(friend.locator('.login-demo')).toBeHidden();
   await friend.fill('[name=displayName]', 'Friend');
   await friend.fill('#inputEmail', uniqueEmail('Friend'));
   await friend.fill('#inputPassword', PASSWORD);
@@ -83,19 +95,34 @@ test('an invited friend claims a member, is approved and the owner records repay
   await expect(friend.locator('#copy-status')).toHaveText('恢复码已复制。');
   const copied = await friend.evaluate(() => navigator.clipboard.readText());
   await expect(friend.getByRole('textbox', { name: '恢复码' })).toHaveValue(copied);
-  await friend.getByRole('button', { name: '已保存，进入账本' }).click();
+  await friend.getByRole('button', { name: '已保存，下一步' }).click();
   await friend.getByRole('button', { name: '以后再说' }).click();
-  await friend.locator('#claim-form [type=submit]').click();
-  await expect(friend.getByText('认领申请已提交')).toBeVisible();
+  await expect(friend.getByText('确认这是我')).toBeVisible();
+  await expect(friend.locator('#ledger-picker')).toBeHidden();
+  await expect(friend.locator('[data-action="ledger-options"]')).toBeHidden();
+  await expect(friend.locator('[data-action="refresh"]')).toBeVisible();
+  await friend.getByRole('button', { name: '申请加入', exact: true }).click();
+  await expect(friend.getByText('加入申请已提交')).toBeVisible();
+  await expect(friend.locator('#claim-form')).toHaveCount(0);
+  await expect(friend.getByText('车票')).toHaveCount(0);
 
   await owner.goto('/app.html#members');
   await owner.reload();
+  await expect(owner.getByRole('heading', { name: '加入申请' })).toBeVisible();
+  await expect(transfer).toHaveCount(0);
   await owner.getByRole('button', { name: '核对本人后批准' }).click();
   await owner.getByRole('button', { name: '确认并批准' }).click();
   await expect(owner.getByText('核对本人后批准')).toHaveCount(0);
+  await expect(owner.locator('.members-grid .side-column')).toHaveCount(0);
+  await expect(transfer).toBeVisible();
+  await transfer.click();
+  await expect(owner.locator('[name=newOwner] option')).toHaveText(['请选择成员', 'Friend']);
+  await owner.click('dialog[open] [data-action="close-dialog"]');
 
   await friend.goto('/app.html');
   await expect(friend.locator('#ledger-picker')).toContainText('旅行');
+  await expect(friend.locator('#ledger-picker')).toBeVisible();
+  await expect(friend.locator('[data-action="ledger-options"]')).toBeVisible();
   await expect(friend.getByText('车票').first()).toBeVisible();
   await expect(friend.getByText('转账后，由收款人或账本管理员确认到账。')).toBeVisible();
 
@@ -178,7 +205,7 @@ test('email codes verify a new account and later reset its password @mobile', as
   await page.fill('#inputEmail', email);
   await page.fill('#inputPassword', PASSWORD);
   await page.click('#loginButton');
-  await page.getByRole('button', { name: '已保存，进入账本' }).click();
+  await page.getByRole('button', { name: '已保存，下一步' }).click();
   await expect(page.locator('#resendVerifyCode')).toContainText('秒后可重新发送');
   await setEmailCode(email, 'verify', '123456');
   await page.fill('#verifyEmailForm [name=code]', '654321');
@@ -392,7 +419,9 @@ test('a trip ledger shows trip mode, defaults to the trip currency and ends into
   await register(page, 'Traveler');
   await page.getByRole('button', { name: '新建账本' }).first().click();
   await page.fill('#ledger-form [name=title]', 'Tokyo 5 days');
+  await expect(page.locator('#ledger-form .project-options')).toHaveJSProperty('open', false);
   await page.selectOption('#ledger-form [name=projectType]', 'trip');
+  await expect(page.locator('#ledger-form .project-options')).toHaveJSProperty('open', true);
   await page.selectOption('#ledger-form [name=tripCurrency]', 'USD');
   await page.click('#ledger-form [type=submit]');
   await expect(page.locator('#ledger-picker')).toContainText('Tokyo 5 days');

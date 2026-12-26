@@ -115,17 +115,16 @@ export function suggestedTransfers(groups) {
 }
 
 registerMessages({
-  建议转账: 'Suggested transfers',
-  '按所有成员的净额计算，仅用于核对，不会登记还款。':
-    'Based on all members’ net balances. This preview does not record repayments.',
+  净额测算: 'Net balance estimate',
+  '仅供核对，按全组净额计算。': 'For reference only, based on everyone’s net balances.',
+  '仅供核对。跨成员抵扣后，部分金额无法直接登记，请以待结清或双向净额结算为准。':
+    'For reference only. Some amounts include debts between other members and cannot be recorded in full. Use Outstanding or Settle mutual debts to record payments.',
   无法按此金额登记: 'Cannot record this transfer in full',
-  '标出的转账超出这两人之间的直接欠款。需要在账本里结清时，请按下方“待结清”的对象和金额转账。':
-    'The marked transfers exceed the direct debt between those members. To settle the bills in the ledger, follow the names and amounts under Outstanding below.',
   '所有成员的净额均为零。': 'All members have a zero net balance.',
   '最少 {count} 笔转账': ({ count }) =>
     count === 1 ? 'Minimum: 1 transfer' : 'Minimum: {count} transfers',
-  '建议 {count} 笔转账，可能还有更少笔数的方案。':
-    'Suggested plan: {count} transfers. A shorter plan may exist.',
+  '测算为 {count} 笔转账，可能还有更少笔数的方案。':
+    'Estimated transfers: {count}. A shorter plan may exist.',
 });
 
 export function suggestedTransfersMarkup(groups, { memberName, money, escape }) {
@@ -133,7 +132,7 @@ export function suggestedTransfersMarkup(groups, { memberName, money, escape }) 
   const { transfers, minimumProven } = suggestedTransfers(groups);
   const count = transfers.length;
   const summary = count
-    ? t(minimumProven ? '最少 {count} 笔转账' : '建议 {count} 笔转账，可能还有更少笔数的方案。', {
+    ? t(minimumProven ? '最少 {count} 笔转账' : '测算为 {count} 笔转账，可能还有更少笔数的方案。', {
         count,
       })
     : t('所有成员的净额均为零。');
@@ -151,9 +150,7 @@ export function suggestedTransfersMarkup(groups, { memberName, money, escape }) 
     return `<li>${escape(memberName(fromMemberId))} → ${escape(memberName(toMemberId))} · ${escape(money(amountCents))}${warning}</li>`;
   });
   const guidance = needsDirectPayments
-    ? t(
-        '标出的转账超出这两人之间的直接欠款。需要在账本里结清时，请按下方“待结清”的对象和金额转账。',
-      )
-    : t('按所有成员的净额计算，仅用于核对，不会登记还款。');
-  return `<section class="panel"><h2>${t('建议转账')}</h2><p>${summary}</p>${rows.length ? `<ul>${rows.join('')}</ul>` : ''}<p class="muted">${guidance}</p></section>`;
+    ? t('仅供核对。跨成员抵扣后，部分金额无法直接登记，请以待结清或双向净额结算为准。')
+    : t('仅供核对，按全组净额计算。');
+  return `<details class="net-estimate"><summary><strong>${t('净额测算')}</strong> · ${guidance}</summary><p>${summary}</p>${rows.length ? `<ul>${rows.join('')}</ul>` : ''}</details>`;
 }

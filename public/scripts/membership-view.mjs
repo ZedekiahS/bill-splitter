@@ -2,6 +2,17 @@ import { formatMoney } from './ledger-core.mjs';
 import { departureTemplates } from './ledger-membership.mjs';
 import { getLanguage, t, translateError } from './i18n.mjs';
 
+export function transferTargets(snapshot, uid) {
+  return snapshot.members.filter(
+    (m) =>
+      m.uid &&
+      m.uid !== uid &&
+      !m.departedAt &&
+      m.status !== 'inactive' &&
+      snapshot.ledger.memberUids.includes(m.uid),
+  );
+}
+
 export function openMembershipChange({
   store,
   snapshot,
@@ -14,9 +25,7 @@ export function openMembershipChange({
   onLeft,
 }) {
   const ledgerId = snapshot.ledger.id;
-  const targets = snapshot.members.filter(
-    (m) => m.uid && m.uid !== store.currentUser.uid && m.status !== 'inactive',
-  );
+  const targets = transferTargets(snapshot, store.currentUser.uid);
   const title = t(transfer ? '移交账本管理员' : '退出账本');
   const text = transfer
     ? t('接任者可以审批邀请、管理成员和确认结算。移交后，你仍是普通成员。')

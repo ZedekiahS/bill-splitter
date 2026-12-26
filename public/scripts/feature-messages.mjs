@@ -87,8 +87,7 @@ export default {
   '模板以账本币种保存金额。记账时可按当日汇率填写外币。':
     'Templates store the ledger amount. An expense created from a template can use the rate for its purchase date.',
   添加参与人: 'Add participant',
-  '添加到账本，可稍后邀请本人认领。':
-    'Add to this ledger. You can invite them to claim their identity later.',
+  '新成员会同时加入账本。': 'New participants are also added to the ledger.',
   添加并选择: 'Add and select',
   '请填写伙伴的称呼。': 'Enter a name for this person.',
   '正在添加…': 'Adding…',
@@ -97,7 +96,6 @@ export default {
   已归档账本: 'Archived ledgers',
   '、': ', ',
   我付的: 'Paid by me',
-  '按日期查看每一笔支出。': 'Every expense, by date.',
   外币: 'currency',
   已归档: 'Archived',
   '已归档 · 只读': 'Archived · Read only',

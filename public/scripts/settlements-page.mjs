@@ -6,7 +6,11 @@ import { t } from './i18n.mjs';
 import { parseMoney, remainingBetween } from './ledger-core.mjs';
 import { settlementGroups, repaymentPlan, paymentGroups } from './settlement-plans.mjs';
 import { suggestedTransfersMarkup } from './suggested-transfers.mjs';
-import { netOffersMarkup, netJournalMarkup } from './net-settlement-view.mjs';
+import {
+  netOffersMarkup,
+  netJournalMarkup,
+  paymentReversalMarkup,
+} from './net-settlement-view.mjs';
 import {
   $,
   escape,
@@ -32,6 +36,7 @@ import {
 import {
   dialogRefresh,
   setDialogRefresh,
+  confirmAction,
   openDialog,
   errorSlot,
   finishSave,
@@ -59,8 +64,8 @@ export function settlementsView() {
     .join('');
   return (
     heading(
-      t('结清一笔，轻松一分。'),
-      t('还款记录保留在这里，来龙去脉都能查到。'),
+      t('结算'),
+      '',
       `<button class="button secondary" data-action="my-statement">${icon('share')}${t('我的结算单')}</button><button class="button secondary" data-action="share">${t('分享结算单')}</button>${newExpenseButton()}`,
     ) +
     pendingMarkup +
@@ -74,8 +79,8 @@ export function settlementsView() {
       )
       .join('')}</div>` +
     netOffersMarkup(groups, state.snapshot, state.store, { memberName, money, escape }) +
-    (all ? suggestedTransfersMarkup(ledgerGroups, { memberName, money, escape }) : '') +
     `<div class="overview-grid"><div class="main-column"><section class="panel"><div class="section-heading"><h2>${t('待结清')}</h2><span class="count-label">${t('{count}笔往来', { count: groups.length })}</span></div>${groups.length ? groups.map((group, index) => `${!all && (index === 0 || (groups[index - 1].fromMemberId === myId) !== (group.fromMemberId === myId)) ? `<h3>${t(group.fromMemberId === myId ? '我要付给谁' : '谁需要付给我')}</h3>` : ''}<div class="settlement-group"><div class="settlement-row">${avatar(group.fromMemberId)}<div class="member-info"><strong>${escape(memberName(group.fromMemberId))} → ${escape(memberName(group.toMemberId))}</strong><small>${t('{count}笔账单', { count: group.expenses.length })}</small></div><strong class="settlement-amount">${money(group.totalCents)}</strong>${!demo && group.fromMemberId === myId ? paymentCodeSlot(escape(group.toMemberId), escape(money(group.totalCents))) : ''}${canReceive(group.expenses[0], group.toMemberId) ? `<button class="button secondary small-button" data-batch-from="${escape(group.fromMemberId)}" data-batch-to="${escape(group.toMemberId)}">${t('记录收款')}</button>` : group.fromMemberId === myId && canReport() ? `<button class="button secondary small-button" data-report-paid="${escape(group.toMemberId)}">${t('我已转账')}</button>` : `<span class="badge neutral">${t('待收款人确认')}</span>`}</div><div data-notice-from="${escape(group.fromMemberId)}" data-notice-to="${escape(group.toMemberId)}" hidden></div><details><summary>${t('查看明细')}</summary>${group.expenses.map((e) => `<div class="settlement-line"><button class="text-link" data-expense="${escape(e.id)}">${escape(e.title)}</button><span>${escape(dateText(e.date))}</span><strong>${money(e.remainingCents)}</strong></div>`).join('')}</details></div>`).join('') : empty(t(all ? '这个账本已经结清' : '没有未结清的往来。'), all ? t('每一笔共同开销都已对上。') : '')}</section>
+    ${all ? suggestedTransfersMarkup(ledgerGroups, { memberName, money, escape }) : ''}
     <section class="panel-quiet"><div class="section-heading"><h2>${t('还款流水')}</h2><span class="count-label">${t('{count}条记录', { count: payments.length })}</span></div>${
       payments.length
         ? payments
@@ -159,6 +164,23 @@ function manualReportHint() {
     ? `<p class="form-hint">${t('付款人、收款人和金额都相同的待确认申报会一并确认。')}</p>`
     : '';
 }
+export function reversePaymentDialog(paymentId) {
+  const { snapshot, store } = state;
+  const payment = paymentGroups(snapshot.payments).find((p) => p.id === paymentId);
+  if (!payment || payment.netSettlement || payment.reversedBy || payment.type !== 'payment') return;
+  const batch = payment.batchId;
+  const summary = paymentReversalMarkup(payment, snapshot.expenses, { memberName, money, escape });
+  confirmAction(
+    t(batch ? '撤销整笔还款？' : '撤销这笔收款？'),
+    `${summary}<br><span class="muted">${t(batch ? '这次转账对应的所有抵扣会一起撤销，原记录仍会保留。' : '原收款记录和更正记录都会保留。')}</span>`,
+    t('确认撤销'),
+    () =>
+      batch
+        ? store.reversePaymentBatch(snapshot.ledger.id, batch)
+        : store.reversePayment(snapshot.ledger.id, payment.id),
+  );
+}
+
 export function paymentDialog(expenseId, fromId, toId) {
   const e = state.snapshot.expenses.find((e) => e.id === expenseId);
   if (!e) return;

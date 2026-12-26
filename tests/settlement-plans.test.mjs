@@ -4,11 +4,12 @@ import {
   settlementGroups,
   repaymentPlan,
   paymentGroups,
+  reversalChanges,
 } from '../public/scripts/settlement-plans.mjs';
 import { filterExpenses } from '../public/scripts/expense-search.mjs';
 import { netSettlementPlan } from '../public/scripts/net-settlement.mjs';
 import { createStateStore } from '../public/scripts/ledger-domain.mjs';
-import { memberBalances } from '../public/scripts/ledger-core.mjs';
+import { applyPayment, memberBalances } from '../public/scripts/ledger-core.mjs';
 import { ledgerExport } from '../public/scripts/ledger-export.mjs';
 import { restoreState } from '../server/ledger-import.mjs';
 import {
@@ -239,6 +240,24 @@ test('repayment applies oldest first without netting opposite debts', () => {
     5001,
   );
 });
+test('reversal previews use the full direct balance and leave both directions unchanged', () => {
+  for (const amountCents of [1, 5001, 9000]) {
+    const expenses = structuredClone(entries);
+    const payment = { fromMemberId: 'b', toMemberId: 'a', amountCents };
+    const rows = repaymentPlan(expenses, payment).map((row) => ({ ...payment, ...row }));
+    for (const row of rows)
+      applyPayment(
+        expenses.find((e) => e.id === row.expenseId),
+        row,
+      );
+    const before = structuredClone(expenses);
+    assert.deepEqual(reversalChanges(expenses, { ...payment, entries: rows }), [
+      { from: 'b', to: 'a', before: 9000 - amountCents, after: 9000 },
+    ]);
+    assert.deepEqual(expenses, before);
+  }
+});
+
 test('filters combine note, inclusive dates, member role and status', () => {
   assert.deepEqual(
     filterExpenses(entries, {
@@ -366,7 +385,16 @@ test('suggested transfers flag only rows that cannot be recorded for the propose
       ['en', 'Cannot record this transfer in full'],
     ]) {
       setLanguage(lang);
-      const rows = suggestedTransfersMarkup(chain, options).match(/<li>.*?<\/li>/gs);
+      const markup = suggestedTransfersMarkup(chain, options);
+      const summary = markup.match(
+        /^<details class="net-estimate"><summary>(.*?)<\/summary>/s,
+      )?.[1];
+      assert.match(
+        summary,
+        lang === 'en' ? /For reference only.*cannot be recorded/ : /仅供核对.*无法直接登记/,
+      );
+      assert.doesNotMatch(summary, /A → C|10000/);
+      const rows = markup.match(/<li>.*?<\/li>/gs);
       assert.ok(rows.find((row) => row.includes('A → C')).includes(warning));
       assert.ok(!rows.find((row) => row.includes('D → E')).includes(warning));
       const partial = [debt('A', 'B', 100), debt('B', 'C', 100), debt('A', 'C', 10)];

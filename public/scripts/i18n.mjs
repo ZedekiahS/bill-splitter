@@ -25,7 +25,8 @@ const messages = Object.assign(Object.create(null), {
   选择账本: 'Choose a ledger',
   刷新账本: 'Refresh ledger',
   '正在打开你的账本…': 'Opening your ledger…',
-  '把账记清，把时间留给生活。': 'Less time on bills. More time for life.',
+  '体验账本 · 仅保存在此浏览器': 'Demo · Saved in this browser only',
+  登录建账: 'Sign in',
   '暂时没有访问权限。请确认已加入账本，再刷新重试。':
     'You do not have access yet. Make sure you have joined the ledger, then refresh.',
   '没有保存成功，请重试。': 'Could not save. Please try again.',

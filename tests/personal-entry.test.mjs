@@ -86,6 +86,9 @@ async function fixture(language = 'zh-CN') {
   const errors = [];
   const context = vm.createContext({
     ...imports,
+    // Imported helpers run outside the VM. Bind history to the same window as the app.
+    createOverlayHistory: (options) =>
+      imports.createOverlayHistory({ ...options, browser: () => w }),
     translateError: (error) => {
       errors.push(error.stack);
       return imports.translateError(error);
@@ -358,9 +361,11 @@ for (const language of ['zh-CN', 'en'])
     f.$('.entry-sharing').open = true;
     await tick();
     assert.equal(f.$('.entry-preview').hidden, false);
-    f.$('.entry-member-add').open = true;
+    await f.click('#entry-member-toggle');
+    assert.equal(f.w.document.activeElement, f.$('[name="inlineMemberName"]'));
     f.input('[name="inlineMemberName"]', 'Alice');
     await f.click('#entry-add-member');
+    await f.wait(() => !f.$('#entry-members-done').disabled);
     assert.equal(f.$('.entry-sharing').open, true);
     assert.equal(f.$('.entry-preview').hidden, false);
     assert.equal(f.$('[name="amount"]').value, '100');
@@ -370,6 +375,9 @@ for (const language of ['zh-CN', 'en'])
       language === 'en' ? 'Add a shared expense' : '记一笔共同开销',
     );
     assert.equal(f.w.document.querySelectorAll('[name="participant"]:checked').length, 2);
+    await f.click('#entry-members-done');
+    assert.equal(f.w.document.activeElement, f.$('#entry-member-toggle'));
+    assert.equal(f.$('#entry-member-add').hidden, true);
     await f.click('[data-split="percent"]');
     f.input('[data-percent="owner"]', '60');
     const other = [...f.w.document.querySelectorAll('[data-percent]')].find(
@@ -424,6 +432,57 @@ test('shared-ledger creation retains project fields and member setup', async () 
   await f.run('newExpense()');
   assert.equal(f.$('.entry-sharing'), null);
   assert.equal(f.$('.entry-preview').hidden, false);
+});
+
+test('optional project fields follow the ledger type and retain dates and currency when collapsed', async () => {
+  const f = await fixture('en');
+  f.run('newLedger()');
+  const options = f.$('.project-options');
+  const type = f.$('[name="projectType"]');
+  const choose = (value) => {
+    type.value = value;
+    type.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+  };
+  assert.equal(options.open, false);
+  assert.equal(
+    options.querySelector('summary').textContent,
+    'Dates and foreign currency (optional)',
+  );
+  for (const id of ['family', 'personal', 'general']) {
+    choose('trip');
+    assert.equal(options.open, true);
+    choose(id);
+    assert.equal(options.open, false);
+  }
+  f.input('#ledger-form [name="title"]', 'Road trip');
+  choose('trip');
+  f.input('[name="startDate"]', '2026-11-11');
+  f.input('[name="endDate"]', '2026-11-13');
+  f.input('[name="tripCurrency"]', 'JPY');
+  choose('general');
+  assert.equal(options.open, true);
+  await f.click('.project-options summary');
+  assert.equal(options.open, false);
+  await f.click('#ledger-form [type="submit"]');
+  await f.wait(() => !f.$('#action-dialog').open);
+  f.run('projectSettings()');
+  assert.equal(f.$('.project-options').open, true);
+  assert.equal(f.$('[name="projectType"]').value, 'general');
+  assert.equal(f.$('[name="startDate"]').value, '2026-11-11');
+  assert.equal(f.$('[name="endDate"]').value, '2026-11-13');
+  assert.equal(f.$('[name="tripCurrency"]').value, 'JPY');
+});
+
+test('editing an existing default currency preserves it even when it matches the ledger currency', async () => {
+  const f = await fixture();
+  const id = await f.store.createLedger({ title: '活动', currency: 'USD', tripCurrency: 'USD' });
+  await f.run('loadData()');
+  f.run('projectSettings()');
+  assert.equal(f.$('.project-options').open, true);
+  assert.equal(f.$('[name="tripCurrency"]').value, 'USD');
+  await f.click('#project-form [type="submit"]');
+  await f.wait(() => !f.$('#action-dialog').open);
+  assert.equal((await f.store.loadLedger(id)).ledger.tripCurrency, 'USD');
 });
 
 test('single-person custom percentage draft stays expanded and preserves explicit allocation', async () => {
@@ -502,6 +561,7 @@ test('unfinished participant tools remain visible when a self-only draft is rest
   await f.click('#ledger-form [type="submit"]');
   await f.wait(() => f.$('#expense-form'));
   f.$('.entry-sharing').open = true;
+  await f.click('#entry-member-toggle');
   f.$('#batch-member-tools').open = true;
   f.input('#batch-member-names', 'Alice, Bob');
   f.input('[name="amount"]', '60');
@@ -510,10 +570,15 @@ test('unfinished participant tools remain visible when a self-only draft is rest
   f.run('closeDialog()');
   await f.run('personalLedger()');
   assert.equal(f.$('.entry-sharing').open, true);
+  assert.equal(f.$('#entry-member-add').hidden, false);
+  assert.equal(f.$('#batch-member-tools').open, true);
   assert.equal(f.$('#batch-member-names').value, 'Alice, Bob');
+  await f.click('#entry-members-done');
   await f.click('#expense-form .primary[type="submit"]');
   assert.equal(f.$('.entry-sharing').open, true);
+  assert.equal(f.$('#entry-member-add').hidden, false);
   assert.equal(f.$('#participant-tools-error').hidden, false);
+  assert.equal(f.w.document.activeElement, f.$('[data-member-tool="preview-batch"]'));
   const id = (await f.store.listLedgers())[0].id;
   assert.equal((await f.store.loadLedger(id)).expenses.length, 0);
 });

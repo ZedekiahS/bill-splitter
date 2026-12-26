@@ -10,7 +10,11 @@ import {
 } from '../public/scripts/ledger-core.mjs';
 import { refundCapacity, allocateRefund } from '../public/scripts/expense-refunds.mjs';
 import { consumptionRows } from '../public/scripts/expense-analytics.mjs';
-import { repaymentPlan } from '../public/scripts/settlement-plans.mjs';
+import {
+  paymentGroups,
+  repaymentPlan,
+  reversalChanges,
+} from '../public/scripts/settlement-plans.mjs';
 import { ledgerExport } from '../public/scripts/ledger-export.mjs';
 import { restoreState, readImport } from '../server/ledger-import.mjs';
 import { exportStream } from '../server/ledger-export.mjs';
@@ -415,6 +419,24 @@ test('refund validation rejects excess, stale, unauthorized and reversed writes 
   await f.a.setLedgerStatus(f.ledger, 'archived');
   await assert.rejects(f.refund(100), /归档/);
 });
+test('a payment reversal after a refund shows both changes, including a fully refunded bill', async () => {
+  for (const amount of [10000, 30000]) {
+    const f = await fixture();
+    const payment = await f.pay(f.bid, 'owner', 30000);
+    await f.refund(amount, { [f.bid]: amount });
+    const { expenses, payments } = await f.snapshot();
+    const [group] = paymentGroups(payments);
+    const changes = reversalChanges(expenses, group);
+    assert.deepEqual(changes, [
+      ...(amount === 30000 ? [] : [{ from: f.bid, to: 'owner', before: 0, after: 20000 }]),
+      { from: 'owner', to: f.bid, before: amount, after: 0 },
+    ]);
+    await f.a.reversePayment(f.ledger, payment);
+    for (const change of changes)
+      assert.equal(remainingBetween(await f.expense(), change.from, change.to), change.after);
+  }
+});
+
 test('refund reversal preserves actual transfers and restores the correct direction', async () => {
   const f = await fixture();
   await f.pay(f.bid, 'owner', 30000);
@@ -427,6 +449,12 @@ test('refund reversal preserves actual transfers and restores the correct direct
     reason: '录错退款',
   });
   assert.equal(remainingBetween(await f.expense(), f.bid, 'owner'), 10000);
+  const { expenses, payments } = await f.snapshot();
+  const returned = paymentGroups(payments).find((p) => p.id === pid);
+  assert.deepEqual(reversalChanges(expenses, returned), [
+    { from: f.bid, to: 'owner', before: 10000, after: 0 },
+  ]);
+  assert.equal(remainingBetween(expenses[0], f.bid, 'owner'), 10000);
   await f.b.reversePayment(f.ledger, pid);
   assert.equal(remainingBetween(await f.expense(), f.bid, 'owner'), 0);
   assert.equal((await f.expense()).history.at(-2).type, 'refund-reversed');

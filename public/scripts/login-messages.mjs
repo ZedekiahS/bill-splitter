@@ -10,7 +10,7 @@ export const loginMessages = {
   '记录共同开销，看清每个人的份额，慢慢结清。':
     'Track shared expenses, see each person’s share, and settle up.',
   '先试着记一笔 →': 'Try adding an expense →',
-  '无需注册，先试试一起记账。': 'Try sharing expenses. No sign-up needed.',
+  '无需注册，体验数据仅保存在此浏览器。': 'No sign-up needed. Demo data stays in this browser.',
   欢迎回来: 'Welcome back',
   '登录后，继续你们共同的账本。': 'Sign in to pick up where you left off.',
   邮箱: 'Email',

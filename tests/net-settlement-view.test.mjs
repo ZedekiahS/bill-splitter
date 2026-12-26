@@ -10,6 +10,7 @@ import {
   openNetSettlement,
 } from '../public/scripts/net-settlement-view.mjs';
 import { netSettlementPlan } from '../public/scripts/net-settlement.mjs';
+import { applyPayment } from '../public/scripts/ledger-core.mjs';
 import { paymentGroups, settlementGroups } from '../public/scripts/settlement-plans.mjs';
 import { getLanguage, setLanguage, t as translate } from '../public/scripts/i18n.mjs';
 
@@ -264,6 +265,11 @@ test('reversal journal permissions follow net recipient or both parties, and con
     });
   const group = journal(netSettlementPlan(s.expenses, 'a', 'b'));
   s.payments = group.entries;
+  for (const entry of group.entries)
+    applyPayment(
+      s.expenses.find((e) => e.id === entry.expenseId),
+      entry,
+    );
   assert.match(netJournalMarkup(group, s, 'bob', labels), /Reverse net settlement/);
   assert.doesNotMatch(netJournalMarkup(group, s, 'alice', labels), /data-net-command/);
   assert.doesNotMatch(
@@ -277,7 +283,10 @@ test('reversal journal permissions follow net recipient or both parties, and con
   assert.match(netJournalMarkup(equal, s, 'alice', labels), /Withdraw my approval/);
   assert.match(netJournalMarkup(equal, s, 'bob', labels), /Reverse net settlement/);
   f.open('reverseNetSettlement', 'batch');
+  assert.match(f.doc.body.textContent, /Alice → Bob · 2026-11-09/);
   assert.match(f.doc.body.textContent, /Actual transfer: \$20.00/);
+  assert.match(f.doc.body.textContent, /Alice owes Bob changes from \$0\.00 to \$30\.00/);
+  assert.match(f.doc.body.textContent, /Bob owes Alice changes from \$0\.00 to \$10\.00/);
   await f.submit();
   assert.deepEqual(calls[0].slice(0, 3), [
     s.ledger.id,
@@ -285,6 +294,41 @@ test('reversal journal permissions follow net recipient or both parties, and con
     [{ batchId: 'batch' }],
   ]);
   assert.equal(f.notifications.at(-1), 'Both debts have been restored.');
+});
+
+test('checking a lost reversal response does not project a second reversal', async (t) => {
+  const s = snapshot(1000);
+  const group = journal(netSettlementPlan(s.expenses, 'a', 'b'));
+  s.payments = group.entries;
+  for (const entry of group.entries)
+    applyPayment(
+      s.expenses.find((e) => e.id === entry.expenseId),
+      entry,
+    );
+  const calls = [];
+  const f = fixture(t, s, 'owner', async (...args) => {
+    calls.push(structuredClone(args));
+    if (calls.length === 1) throw new Error('connection closed');
+    return { status: 'completed', id: 'reversed' };
+  });
+  f.open('reverseNetSettlement', 'batch');
+  assert.match(f.doc.body.textContent, /Alice ↔ Bob · 2026-11-09/);
+  assert.match(f.doc.body.textContent, /Bob owes Alice changes from \$0\.00 to \$10\.00/);
+  await f.submit();
+  for (const entry of s.payments) {
+    applyPayment(
+      s.expenses.find((e) => e.id === entry.expenseId),
+      entry,
+      -1,
+    );
+    entry.reversedBy = 'reversed';
+  }
+  f.open('reverseNetSettlement', 'batch');
+  assert.match(f.doc.body.textContent, /Reversed net settlement/);
+  assert.doesNotMatch(f.doc.body.textContent, /changes from/);
+  assert.equal(f.doc.querySelector('form button').textContent, 'Check previous operation');
+  await f.submit();
+  assert.deepEqual(calls[1], calls[0]);
 });
 
 test('a lost response remains reachable without outstanding debts and replays the same original key and amounts', async (t) => {

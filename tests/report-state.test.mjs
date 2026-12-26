@@ -187,7 +187,7 @@ async function fixture(today = '2026-11-09') {
     apiFetch: (...args) => fetch(...args),
     Date: ReportDate,
     createDialogLifecycle,
-    createOverlayHistory,
+    createOverlayHistory: (options) => createOverlayHistory({ ...options, browser: () => w }),
     refundMessages,
     expenseDebts,
     remainingBetween,

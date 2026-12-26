@@ -60,6 +60,7 @@ import {
 import {
   paymentDialog,
   batchPaymentDialog,
+  reversePaymentDialog,
   renderPaidNotices,
   reportPaidDialog,
 } from './settlements-page.mjs';
@@ -91,6 +92,7 @@ async function start() {
   installReceiptLoader();
   registerServiceWorker();
   $('.brand').href = demo ? 'app.html?demo=1' : 'app.html';
+  if (demo) $('#demo-notice').hidden = false;
   const accountButton = document.createElement('button');
   accountButton.className = 'icon-button';
   accountButton.dataset.action = 'account';
@@ -118,6 +120,9 @@ async function start() {
     $('#account-name').textContent = state.store.currentUser.displayName || t('我的账号');
     $('.avatar-self').textContent = Array.from(state.store.currentUser.displayName || t('我'))[0];
     if (params.has('invite')) {
+      $('.scope-control').hidden = true;
+      $('.sidebar-ledgers').hidden = true;
+      ledgerButton.hidden = true;
       await showInvitation(params.get('invite'));
       return;
     }
@@ -211,7 +216,7 @@ document.addEventListener('click', async (event) => {
   if (el.dataset.revokeInvite) {
     confirmAction(
       t('撤销邀请？'),
-      t('这个链接将不能再用于认领。'),
+      t('此链接将无法再用于申请加入。'),
       t('确认'),
       () => state.store.revokeInvite(state.snapshot.ledger.id, el.dataset.revokeInvite),
       t('邀请已撤销。'),
@@ -229,14 +234,8 @@ document.addEventListener('click', async (event) => {
     );
     return;
   }
-  if (el.dataset.reverseBatch) {
-    const id = state.snapshot.ledger.id;
-    confirmAction(
-      t('撤销整笔还款？'),
-      t('这次转账对应的所有抵扣会一起撤销，原记录仍会保留。'),
-      t('确认撤销'),
-      () => state.store.reversePaymentBatch(id, el.dataset.reverseBatch),
-    );
+  if (el.dataset.reverseBatch || el.dataset.reversePayment) {
+    reversePaymentDialog(el.dataset.reverseBatch || el.dataset.reversePayment);
     return;
   }
   if (el.dataset.editMember) {
@@ -403,19 +402,6 @@ document.addEventListener('click', async (event) => {
     }
     return;
   }
-  if (el.dataset.reversePayment) {
-    const p = state.snapshot.payments.find((p) => p.id === el.dataset.reversePayment);
-    confirmAction(
-      t('撤销这笔收款？'),
-      t('将撤销 {name} 还款 {amount} 的确认，恢复相应待收金额，并保留更正记录。', {
-        name: escape(memberName(p.fromMemberId)),
-        amount: money(p.amountCents),
-      }),
-      t('确认撤销'),
-      () => state.store.reversePayment(state.snapshot.ledger.id, p.id),
-    );
-    return;
-  }
   if (el.dataset.closeResponse) {
     el.disabled = true;
     try {
@@ -464,7 +450,7 @@ document.addEventListener('click', async (event) => {
       async () => {
         await state.store.approveClaim(el.dataset.approve, el.dataset.uid);
       },
-      t('认领已批准，伙伴可以用自己的账号共同记账了。'),
+      t('已批准加入。'),
     );
     return;
   }
@@ -650,7 +636,11 @@ document.addEventListener('languagechange', () => {
   if (state.store) {
     $('#account-name').textContent = state.store.currentUser.displayName || t('我的账号');
     $('.avatar-self').textContent = Array.from(state.store.currentUser.displayName || t('我'))[0];
-    if (params.has('invite') && !state.inviteAccepted && state.invitation) {
+    if (params.has('invite') && !state.inviteAccepted) {
+      if (!state.invitation) {
+        void showInvitation(params.get('invite'));
+        return;
+      }
       renderInvitation(params.get('invite'));
       if (claimName !== undefined && $('#claim-form input[name="name"]'))
         $('#claim-form input[name="name"]').value = claimName;

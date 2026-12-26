@@ -50,6 +50,7 @@ export function mountParticipantTools(c) {
     status.hidden = !message;
   };
   const fail = (problem) => {
+    c.reveal();
     error.textContent = translateError(problem);
     error.hidden = false;
   };
@@ -375,7 +376,17 @@ export function mountParticipantTools(c) {
       }
     });
   });
+  if (batch.value.trim()) {
+    c.reveal();
+    $('#batch-member-tools').open = true;
+  }
+  if ($('#participant-group-name').value.trim()) {
+    c.reveal();
+    $('#saved-group-tools').open = true;
+    $('#new-participant-group').open = true;
+  }
   if (c.recovered?.selectedGroup || Object.keys(edits).length) {
+    c.reveal();
     $('#saved-group-tools').open = true;
     run(() => loadGroups(c.recovered?.selectedGroup || Object.keys(edits)[0]));
   }
