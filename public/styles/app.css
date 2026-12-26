@@ -2638,6 +2638,37 @@ dialog.wide-dialog {
   justify-self: start;
   white-space: normal;
 }
+#smart-entry-form .scan-fields {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+#smart-entry-form .form-grid {
+  grid-template-columns: minmax(0, 1.4fr) minmax(92px, 1fr);
+  gap: 12px;
+  align-items: end;
+}
+#smart-entry-form .form-field {
+  margin-bottom: 12px;
+}
+#smart-entry-form .checkbox-field {
+  margin-top: 0;
+  font-size: 14px;
+}
+#smart-entry-form .checkbox-field input {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--primary);
+}
+#smart-entry-form [data-privacy] {
+  color: var(--primary-ink);
+}
+#smart-entry-form [role='status'] {
+  color: var(--primary-ink);
+  font-variant-numeric: tabular-nums;
+}
 #smart-entry-form [name='photo'] {
   max-width: 100%;
   width: 100%;

@@ -201,9 +201,37 @@ export default {
   '例如：昨晚火锅 368 我付的 四个人平分':
     'For example: hotpot last night 368, I paid, split four ways',
   或者拍一张小票: 'Or take a photo of the receipt',
-  '小票由服务器上的 Windows OCR 在本机识别，保存后作为收据附在账单上。':
-    'The server reads the photo locally with Windows OCR and attaches it when you save.',
-  '小票币种（票面未注明时使用）': 'Receipt currency (when not printed)',
+  识别方式: 'Read with',
+  本机识别: 'This device',
+  '服务器识别 · Windows OCR': 'Server · Windows OCR',
+  '云端识别 · AI': 'Cloud · AI',
+  小票语言: 'Receipt language',
+  英文: 'English',
+  中英文: 'Chinese + English',
+  小票币种: 'Receipt currency',
+  小票消费: 'Receipt',
+  消费小计: 'Subtotal',
+  将照片附在本机账单上: 'Attach the photo to this local bill.',
+  '附上照片，保存账单后成员可见': 'Attach the photo and share it with members when you save.',
+  '在本机识别，不上传照片。首次使用会从本站下载识别模型。':
+    'The photo stays on this device. On first use, the browser downloads a model from this site.',
+  '照片在本机识别，保存账单时会上传附件。':
+    'This device reads the photo. Saving the bill uploads the attachment.',
+  '照片会上传到账本服务器，由 Windows OCR 识别。':
+    'The photo will be uploaded to the Bill Splitter server for Windows OCR.',
+  '照片会通过账本服务器发送给 AI 服务识别。':
+    'The Bill Splitter server will send the photo to an external AI service.',
+  '正在加载识别模型…': 'Loading the model…',
+  '正在识别…': 'Reading…',
+  '识别进度 {progress}%': 'Progress {progress}%',
+  取消识别: 'Cancel scan',
+  '请输入描述或选择一张小票照片。': 'Describe the bill or select a receipt photo.',
+  '此浏览器不支持本机识别，请更换浏览器或手动填写。':
+    'This browser cannot read receipts on this device. Try another browser or enter the bill manually.',
+  '无法加载本机识别资源，请检查网络后重试。':
+    'Could not load the receipt reader. Check your connection and try again.',
+  '小票识别超时，请裁剪金额区域后重试。':
+    'The scan timed out. Crop the photo to the amounts and try again.',
   '请选择有效的小票币种。': 'Select a valid receipt currency.',
   '未能读出小票金额，请裁正并拍清金额区域。':
     'Could not read the amount. Crop and straighten the photo and make sure the amounts are clear.',
@@ -213,12 +241,8 @@ export default {
     'Local OCR is unavailable. Check that Windows English OCR is installed.',
   '本机 OCR 未返回识别结果。': 'Local OCR returned no result.',
   '本机正在识别其他小票，请稍后重试。': 'Local OCR is busy. Please try again shortly.',
-  '小票图片会发送给 AI 服务识别，识别后也会作为收据附在账单上。':
-    'The photo is sent to an AI service to read it, and is attached to the bill as its receipt.',
   '识别结果会先填进记账表单，请核对金额、付款人和分摊成员后再保存。':
     'The result fills in the expense form. Check the amount, payer and people sharing before saving.',
-  '会按关键词识别金额、日期、付款人和人数，结果先填进记账表单，请核对后再保存。':
-    'Amount, date, payer and headcount are picked out by keywords and filled into the expense form. Check them before saving.',
   识别并填写: 'Read and fill in',
   '提到 {count} 个人，请在表单里勾选实际参与的成员。':
     '{count} people were mentioned. Tick the members who took part in the form.',
