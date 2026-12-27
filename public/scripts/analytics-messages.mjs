@@ -68,6 +68,7 @@ export default {
   我先付了: 'I paid upfront',
   时间范围: 'Date range',
   全部时间: 'All time',
+  查看全部时间: 'Show all dates',
   '{date} 起': 'From {date}',
   '截至 {date}': 'Through {date}',
   本月: 'This month',

@@ -14,6 +14,20 @@ import { applyPayment } from '../public/scripts/ledger-core.mjs';
 import { paymentGroups, settlementGroups } from '../public/scripts/settlement-plans.mjs';
 import { getLanguage, setLanguage, t as translate } from '../public/scripts/i18n.mjs';
 
+test('only owners confirming a cash transfer for another recipient see a delegated settlement', (t) => {
+  const s = snapshot();
+  s.ledger.ownerUid = 'alice';
+  const f = fixture(t, s, 'alice', async () => {});
+  assert.match(f.offer(), /Settle for payee/);
+  f.open('recordNetSettlement', pair);
+  assert.match(f.doc.body.textContent, /Check that Bob received \$20\.00/);
+  assert.equal(f.doc.querySelector('form button').textContent, 'Settle for payee');
+  s.expenses[0].amountCents = s.expenses[0].shares.a = 1000;
+  f.open('recordNetSettlement', pair);
+  assert.doesNotMatch(f.doc.body.textContent, /Check that Bob received/);
+  assert.equal(f.doc.querySelector('form button').textContent, 'Approve offset');
+});
+
 const pair = JSON.stringify(['a', 'b']);
 const labels = {
   memberName: (id) => ({ a: 'Alice', b: 'Bob', x: 'Owner' })[id],

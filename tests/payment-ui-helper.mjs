@@ -13,7 +13,9 @@ import { t, registerMessages } from '../public/scripts/i18n.mjs';
 import messages from '../public/scripts/app-messages.mjs';
 import { functionSource } from './app-source.mjs';
 registerMessages(messages);
-const code = [functionSource('manualReportHint'), functionSource('batchPaymentDialog')].join('\n');
+const code = ['manualReportHint', 'receiptAction', 'receiptLabels', 'batchPaymentDialog']
+  .map(functionSource)
+  .join('\n');
 export function batchPaymentUI(store, snapshot) {
   const dom = new JSDOM('<main></main>', { url: 'http://localhost' }),
     document = dom.window.document,

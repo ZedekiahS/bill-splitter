@@ -2468,6 +2468,9 @@ dialog.wide-dialog {
 .plan-section {
   margin-bottom: 30px;
 }
+.plan-section .section-heading {
+  flex-wrap: wrap;
+}
 .plan-section > .form-hint {
   margin-bottom: 15px;
 }
@@ -3273,6 +3276,9 @@ dialog.wide-dialog {
 .ledger-tools h4,
 .ledger-tools p {
   margin: 0;
+}
+.ledger-tools .button {
+  white-space: normal;
 }
 #saved-drafts .plan-info {
   overflow-wrap: anywhere;

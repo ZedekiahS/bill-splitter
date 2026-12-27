@@ -34,6 +34,11 @@ export default {
   分摊设置与参与人: 'Sharing and participants',
   '例如：早餐、地铁或日用品': 'For example: breakfast, transit or groceries',
 
+  代确认收款: 'Confirm for payee',
+  对方实收金额: 'Amount the payee received',
+  确认对方已收到: 'Confirm they received it',
+  '请先与 {name} 核实到账。代为确认后会直接抵扣欠款，不会发起转账。':
+    'Check with {name} first. Confirming on their behalf reduces the debt without transferring money.',
   核实上次收款: 'Check previous payment',
   上次收款结果待核实: 'Previous payment awaiting confirmation',
   '这个组合已删除，请核对后继续。': 'This group was deleted. Review its status to continue.',
@@ -340,6 +345,8 @@ export default {
   部分已还: 'Partly paid',
   待结清: 'Outstanding',
   这里还没有账单: 'No expenses yet',
+  '记下家庭支出，按月查看收支。': 'Record household expenses to track spending by month.',
+  '记下日常开销，在「我的消费」查看汇总。': 'Add daily expenses to see your totals in My spending.',
   '记下第一笔共同开销，分摊结果会清楚列出来。':
     'Add a shared expense to see what each person owes.',
   待收: 'To receive',

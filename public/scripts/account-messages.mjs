@@ -155,9 +155,9 @@ export default {
   删除: 'Delete',
   收款码图片: 'Payment code image',
   '备注（可选）': 'Note (optional)',
-  '例如：支付宝账号 138****0000': 'For example: Alipay account 138****0000',
-  '在微信或支付宝里打开“收款码”，截图后上传。图片只给同账本的成员看。':
-    'Open "Receive money" in WeChat or Alipay, take a screenshot and upload it. Only members of ledgers you share can see it.',
+  旅行收款: 'Trip expenses',
+  '请上传你的收款码截图。只有同一账本的成员能看到这张图片。':
+    'Upload a screenshot of your payment code. Only members of ledgers you share can see it.',
   '请上传 PNG、JPG 或 WebP 格式的收款码图片。':
     'Upload the payment code as a PNG, JPG or WebP image.',
   '收款码图片不能超过 1 MB，请截图后裁剪再上传。':

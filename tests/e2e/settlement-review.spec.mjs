@@ -1,6 +1,35 @@
 import { test, expect } from '@playwright/test';
 import { addExpense, addMember, createLedger, register } from './helpers.mjs';
 
+test('owners distinguish confirming for another payee from their own receipts @mobile', async ({
+  page,
+}) => {
+  await page.goto('/app.html?demo=1#settlements');
+  const outgoing = page.locator('.settlement-group').filter({ hasText: 'Zed → 小林' });
+  const incoming = page.locator('.settlement-group').filter({ hasText: '小林 → Zed' });
+  await expect(incoming.locator('[data-batch-from]')).toHaveText('记录收款');
+  await expect(outgoing.locator('[data-batch-from]')).toHaveText('代确认收款');
+  await outgoing.locator('[data-batch-from]').click();
+  const dialog = page.locator('dialog[open]');
+  await expect(dialog.locator('h2')).toHaveText('代确认收款');
+  await expect(dialog).toContainText('请先与 小林 核实到账');
+  await expect(dialog).toContainText('直接抵扣欠款');
+  await expect(dialog.locator('[type=submit]')).toHaveText('确认对方已收到');
+  await dialog.locator('.dialog-close').click();
+  await outgoing.locator('summary').click();
+  await outgoing.locator('[data-expense]').click();
+  const debt = dialog.locator('.member-row').filter({ hasText: 'Zed → 小林' });
+  await debt.getByRole('button', { name: '代确认收款' }).click();
+  await expect(dialog.locator('#payment-form')).toContainText('对方实收金额');
+  await expect(dialog).toContainText('请先与 小林 核实到账');
+  await dialog.locator('#payment-form [name=amount]').fill('1.00');
+  await dialog.getByRole('button', { name: '确认对方已收到' }).click();
+  await expect(outgoing.locator('.settlement-amount')).toHaveText('¥30.63');
+  await incoming.locator('[data-batch-from]').click();
+  await expect(dialog.locator('[type=submit]')).toHaveText('确认已收到');
+  await expect(dialog).not.toContainText('代为确认');
+});
+
 test('a three-person estimate is separate from recordable balances @mobile', async ({ page }) => {
   await register(page, 'Alice');
   await createLedger(page, '旅行');
@@ -27,6 +56,9 @@ test('a three-person estimate is separate from recordable balances @mobile', asy
       '¥50.00',
     );
   }
+  await expect(
+    page.locator('.settlement-row').filter({ hasText: 'Carol → Bob' }).locator('[data-batch-from]'),
+  ).toHaveText('代确认收款');
   const summary = estimate.locator('summary');
   await expect(summary).toContainText('净额测算');
   await expect(summary).toContainText('仅供核对');

@@ -266,7 +266,7 @@ export function mountConsumption(
         error
           ? ''
           : `
-        ${!history ? `${comparison ? comparisonMarkup(comparison, periods) : ''}${personal && config.period === 'year' ? `<h2 class="annual-title">${t('{year} 年消费回顾', { year: escape(config.year) })}</h2>` : ''}${charts(report)}${personal ? `<button class="button secondary report-history-link" data-history-link>${t('查看历史明细')}</button>` : ''}` : ''}
+        ${!history ? overviewMarkup(report, comparison, periods) : ''}
         ${history || !personal ? `<section class="panel report-details" id="report-details"><div class="section-heading"><h2 tabindex="-1">${t(history ? '历史明细' : '消费明细')}</h2><button class="text-link" data-clear-drill ${drill ? '' : 'hidden'}>${t('显示全部明细')}</button></div><div id="report-rows"></div></section>` : ''}`
       }`;
     if (personal && !history) renderBudget();
@@ -289,6 +289,12 @@ export function mountConsumption(
     target.querySelector('[data-history-link]')?.addEventListener('click', () => {
       resetDrill();
       showDetails();
+    });
+    target.querySelector('[data-all-time]')?.addEventListener('click', () => {
+      config.period = 'all';
+      resetDrill();
+      render();
+      target.querySelector('[data-report-filter="period"]').focus();
     });
     target.querySelectorAll('input[data-report-filter]').forEach(
       (input) =>
@@ -418,6 +424,32 @@ export function mountConsumption(
     target
       .querySelectorAll('[data-report-row]')
       .forEach((el) => (el.onclick = () => onOpen(visible[Number(el.dataset.reportRow)])));
+  }
+  function overviewMarkup(report, comparison, periods) {
+    if (!personal) return report.expenseCount ? charts(report) : '';
+    const summary =
+      comparison && (report.expenseCount || comparison.previous.expenseCount)
+        ? comparisonMarkup(comparison, periods)
+        : '';
+    const title =
+      config.period === 'year'
+        ? `<h2 class="annual-title">${t('{year} 年消费回顾', { year: escape(config.year) })}</h2>`
+        : '';
+    if (!report.expenseCount)
+      return (
+        summary +
+        title +
+        empty() +
+        (report.hasOtherDates
+          ? `<button class="button secondary" data-all-time>${t('查看全部时间')}</button>`
+          : '')
+      );
+    return (
+      summary +
+      title +
+      charts(report) +
+      `<button class="button secondary report-history-link" data-history-link>${t('查看历史明细')}</button>`
+    );
   }
   function comparisonMarkup(result, periods) {
     const change =

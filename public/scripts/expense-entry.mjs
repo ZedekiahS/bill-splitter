@@ -729,6 +729,11 @@ export function openExpenseEditor(context, options = {}) {
       'beforeend',
       `<label class="amount-field" data-amount-member="${id}"><span>${label}</span><span class="split-input-unit"><input class="form-input" inputmode="decimal" data-share-amount="${id}" placeholder="0.00" aria-label="${t('{name}承担金额', { name: label })}"><span>${escape(s.ledger.currency)}</span></span></label>`,
     );
+    const jointToggle = form.querySelector('[data-joint-toggle]');
+    if (jointToggle && m.status !== 'inactive') {
+      $('#joint-summary').insertAdjacentHTML('beforebegin', jointPayerRow(m));
+      jointToggle.hidden = form.querySelectorAll('[data-joint-amount]').length < 2;
+    }
     if (owner())
       form.elements.payer.insertAdjacentHTML(
         'beforeend',
@@ -778,15 +783,19 @@ export function openExpenseEditor(context, options = {}) {
   $('#receipt-files')?.addEventListener('change', (event) => addReceipts([...event.target.files]));
   // Joint payers: several members paid parts of this bill (new bills only).
   let jointMode = false;
-  if (!editing && !templateMode && !recurring) {
+  function jointPayerRow(m) {
+    return `<label class="amount-field"><span>${escape(m.name)}</span><span class="split-input-unit"><input class="form-input" inputmode="decimal" placeholder="0.00" data-joint-amount="${escape(m.id)}" aria-label="${escape(t('{name}付了多少', { name: m.name }))}"><span>${escape(s.ledger.currency)}</span></span></label>`;
+  }
+  if (!editing && !templateMode && !recurring && s.ledger.projectType !== 'family') {
     form.elements.payer
       .closest('.form-grid')
       .insertAdjacentHTML(
         'afterend',
-        `<button type="button" class="text-link joint-toggle" data-joint-toggle aria-expanded="false">${t('多人一起付款')}</button><div class="joint-payers" id="joint-payers" hidden><p class="form-hint">${t('填写每个人实际付了多少，合计等于总额。每个人的份额会按付款比例拆到各付款人名下。')}</p>${activeMembers.map((m) => `<label class="amount-field"><span>${escape(m.name)}</span><span class="split-input-unit"><input class="form-input" inputmode="decimal" placeholder="0.00" data-joint-amount="${escape(m.id)}" aria-label="${escape(t('{name}付了多少', { name: m.name }))}"><span>${escape(s.ledger.currency)}</span></span></label>`).join('')}<p class="split-summary" id="joint-summary" role="status"></p></div>`,
+        `<button type="button" class="text-link joint-toggle" data-joint-toggle aria-expanded="false">${t('多人一起付款')}</button><div class="joint-payers" id="joint-payers" hidden><p class="form-hint">${t('填写每个人实际付了多少，合计等于总额。每个人的份额会按付款比例拆到各付款人名下。')}</p>${activeMembers.map(jointPayerRow).join('')}<p class="split-summary" id="joint-summary" role="status"></p></div>`,
       );
     const toggle = form.querySelector('[data-joint-toggle]'),
       panel = $('#joint-payers');
+    toggle.hidden = activeMembers.length < 2;
     const jointAmounts = () => {
       const result = {};
       for (const input of panel.querySelectorAll('[data-joint-amount]'))
@@ -1556,7 +1565,6 @@ export function openExpenseEditor(context, options = {}) {
       '.entry-split-method',
       '.split-choice',
       '.entry-preview',
-      '[data-joint-toggle]',
     ])
       form.querySelectorAll(selector).forEach((node) => (node.hidden = true));
     form.elements.payer.closest('label').querySelector('.field-label').textContent = t('谁付的');

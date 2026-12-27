@@ -117,14 +117,20 @@ export function summarizeConsumption(
   if (to) validateDate(to);
   if (from && to && from > to) throw fail('结束日期不能早于开始日期。');
   if (!currency) throw fail('请选择记账币种。');
-  const filtered = rows.filter(
-    (r) =>
-      r.currency === currency &&
-      (!from || r.date >= from) &&
-      (!to || r.date <= to) &&
-      (!category || r.category === category) &&
-      (!ledgerId || r.ledgerId === ledgerId),
-  );
+  let hasOtherDates = false;
+  const filtered = rows.filter((r) => {
+    if (
+      r.currency !== currency ||
+      (category && r.category !== category) ||
+      (ledgerId && r.ledgerId !== ledgerId)
+    )
+      return false;
+    if ((from && r.date < from) || (to && r.date > to)) {
+      hasOtherDates = true;
+      return false;
+    }
+    return true;
+  });
   const group = (key) => {
     const map = new Map();
     for (const row of filtered) {
@@ -135,6 +141,7 @@ export function summarizeConsumption(
   };
   return {
     rows: filtered,
+    hasOtherDates,
     totalCents: checkedSum(filtered.map((r) => r.amountCents)),
     expenseCount: new Set(filtered.map((r) => JSON.stringify([r.ledgerId, r.expenseId]))).size,
     trend: group((r) => r.date.slice(0, grain === 'year' ? 4 : grain === 'month' ? 7 : 10)).sort(
