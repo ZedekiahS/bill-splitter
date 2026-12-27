@@ -42,14 +42,18 @@ export function statusFor(e, settles = usesSettlements()) {
   return `<span class="badge neutral">${t('待结清')}</span>`;
 }
 export function expenseRows(list) {
+  const family = state.snapshot.ledger.projectType === 'family',
+    settles = usesSettlements();
   if (!list.length)
     return empty(
       t('这里还没有账单'),
-      t('记下第一笔共同开销，分摊结果会清楚列出来。'),
+      family
+        ? t('记下家庭支出，按月查看收支。')
+        : settles
+          ? t('记下第一笔共同开销，分摊结果会清楚列出来。')
+          : t('记下日常开销，在「我的消费」查看汇总。'),
       newExpenseButton(),
     );
-  const family = state.snapshot.ledger.projectType === 'family',
-    settles = usesSettlements();
   return `<div class="expense-list">${list
     .map((e) => {
       const id = mine()?.id;

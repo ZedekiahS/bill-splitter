@@ -294,6 +294,40 @@ for (const storageAllowed of [true, false])
     assert.equal(f.$('[name="verifyExpense"]').hidden, true);
   });
 
+for (const language of ['zh-CN', 'en']) {
+  test(`empty expenses explain the current ledger on both overview and expenses: ${language}`, async () => {
+    const f = await fixture(language);
+    const shared = language === 'en' ? /each person owes/ : /分摊结果/;
+    for (const [projectType, expected] of [
+      ['family', language === 'en' ? /household expenses/ : /家庭支出/],
+      ['personal', language === 'en' ? /My spending/ : /我的消费/],
+      ['general', shared],
+    ]) {
+      const id = await f.store.createLedger({ title: projectType, projectType, currency: 'CNY' });
+      for (const view of ['overview', 'expenses']) {
+        await f.run(`state.view='${view}';loadData(${JSON.stringify(id)})`);
+        const hint = f.$('#main-content .empty-state p').textContent;
+        assert.match(hint, expected);
+        if (projectType !== 'general') assert.doesNotMatch(hint, shared);
+      }
+    }
+  });
+
+  test(`payment code notes do not suggest a different provider or an account number: ${language}`, async () => {
+    const f = await fixture(language);
+    f.context.apiRequest = async () => ({ codes: [] });
+    for (const kind of ['wechat', 'alipay', 'other']) {
+      await f.run('paymentCodes.manage()');
+      await f.click(`[data-payment-code-edit="${kind}"]`);
+      const note = f.$('#payment-code-form [name="note"]');
+      assert.equal(note.placeholder, language === 'en' ? 'Trip expenses' : '旅行收款');
+      assert.equal(note.required, false);
+      assert.doesNotMatch(f.$('#payment-code-form').textContent, /支付宝|Alipay/);
+      f.run('closeDialog()');
+    }
+  });
+}
+
 for (const language of ['zh-CN', 'en'])
   test(`first personal entry creates then records directly, restores drafts after language switch: ${language}`, async () => {
     const f = await fixture(language);
@@ -358,6 +392,7 @@ for (const language of ['zh-CN', 'en'])
     f.input('[name="amount"]', '100');
     f.input('[name="title"]', '午餐 Lunch');
     f.input('[name="date"]', '2026-11-10');
+    assert.equal(f.$('[data-joint-toggle]').hidden, true);
     f.$('.entry-sharing').open = true;
     await tick();
     assert.equal(f.$('.entry-preview').hidden, false);
@@ -378,6 +413,12 @@ for (const language of ['zh-CN', 'en'])
     await f.click('#entry-members-done');
     assert.equal(f.w.document.activeElement, f.$('#entry-member-toggle'));
     assert.equal(f.$('#entry-member-add').hidden, true);
+    assert.equal(f.$('[data-joint-toggle]').hidden, false);
+    await f.click('[data-joint-toggle]');
+    assert.equal(f.$('#joint-payers').hidden, false);
+    assert.equal(f.w.document.querySelectorAll('[data-joint-amount]').length, 2);
+    assert.match(f.$('#joint-payers').textContent, /Alice/);
+    await f.click('[data-joint-toggle]');
     await f.click('[data-split="percent"]');
     f.input('[data-percent="owner"]', '60');
     const other = [...f.w.document.querySelectorAll('[data-percent]')].find(

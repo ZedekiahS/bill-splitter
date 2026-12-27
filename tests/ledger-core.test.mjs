@@ -482,6 +482,39 @@ test('settlement text identifies the ledger, participants and recorded-payment l
   assert.match(text, /未.*转账|不.*转账|不.*付款|不.*支付|请.*核对|请.*确认/);
 });
 
+test('the demo receipt is confirmed after the original bill, including in existing demos', async () => {
+  const storage = memoryStorage();
+  const demo = () => createStore({ mode: 'demo', storage });
+  const id = 'demo-roommates';
+  const check = async () => {
+    const { expenses, payments } = await demo().loadLedger(id);
+    const bill = expenses.find((e) => e.id === 'e0');
+    assert.deepEqual(
+      bill.history.map((event) => event.type),
+      ['created', 'payment'],
+    );
+    assert.ok(bill.createdAt < payments[0].createdAt);
+    assert.equal(bill.history[1].at, payments[0].createdAt);
+    assert.equal(payments[0].amountCents, 4000);
+    assert.equal(payments[0].date, '2026-09-16');
+  };
+  await check();
+  const other = await demo().createLedger({ title: '旅行', currency: 'CNY', ownerName: 'Zed' });
+  const key = storage.key(0);
+  const saved = JSON.parse(storage.getItem(key));
+  saved.payments[id].p0.createdAt = '2026-09-16T12:00:00.000Z';
+  const original = JSON.stringify(saved);
+  storage.setItem(key, original);
+  await check();
+  assert.equal((await demo().loadLedger(other)).ledger.title, '旅行');
+  assert.equal(storage.getItem(key), original);
+  const bill = (await demo().loadLedger(id)).expenses.find((e) => e.id === 'e0');
+  bill.history[1].at = saved.payments[id].p0.createdAt;
+  saved.expenses[id].e0.history = bill.history.reverse();
+  storage.setItem(key, JSON.stringify(saved));
+  await check();
+});
+
 test('demo storage persists a newly created ledger and temporary member across store instances', async () => {
   const f = await fixture();
   const reloaded = makeStore(f.storage);

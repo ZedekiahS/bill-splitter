@@ -31,6 +31,7 @@ import {
   owner,
   archived,
   canReceive,
+  receiptAction,
   usesSettlements,
   localDate,
   ledgerDate,
@@ -288,7 +289,7 @@ export function showExpense(id) {
   const debts = expenseDebts(e)
     .map(
       (d) =>
-        `<div class="member-row"><div class="member-info"><strong>${escape(memberName(d.fromMemberId))} → ${escape(memberName(d.toMemberId))}</strong><small>${t(d.fromMemberId === e.payerMemberId ? (e.fxPosting ? '多付返还' : '退款返还') : '待付')}</small></div><strong>${money(d.amountCents)}</strong>${!pending.some((p) => p.payload.fromMemberId === d.fromMemberId && p.payload.toMemberId === d.toMemberId) && canReceive(e, d.toMemberId) ? `<button class="button secondary small-button" data-payment="${escape(e.id)}" data-member="${escape(d.fromMemberId)}" ${d.fromMemberId === e.payerMemberId ? `data-to="${escape(d.toMemberId)}"` : ''}>${t('记录收款')}</button>` : ''}</div>`,
+        `<div class="member-row"><div class="member-info"><strong>${escape(memberName(d.fromMemberId))} → ${escape(memberName(d.toMemberId))}</strong><small>${t(d.fromMemberId === e.payerMemberId ? (e.fxPosting ? '多付返还' : '退款返还') : '待付')}</small></div><strong>${money(d.amountCents)}</strong>${!pending.some((p) => p.payload.fromMemberId === d.fromMemberId && p.payload.toMemberId === d.toMemberId) && canReceive(e, d.toMemberId) ? `<button class="button secondary small-button" data-payment="${escape(e.id)}" data-member="${escape(d.fromMemberId)}" ${d.fromMemberId === e.payerMemberId ? `data-to="${escape(d.toMemberId)}"` : ''}>${receiptAction(d.toMemberId)}</button>` : ''}</div>`,
     )
     .join('');
   const refunds = (e.refunds || [])

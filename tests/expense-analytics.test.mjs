@@ -445,6 +445,58 @@ test('history switch preserves filters and pagination, opens exact bills and sur
   assert.equal(root.querySelectorAll('[data-report-row]').length, 1);
   dom.window.close();
 });
+test('an empty month shows one message and can widen just the date filter', () => {
+  const dom = new JSDOM('<main></main>');
+  const root = dom.window.document.querySelector('main');
+  const config = { category: 'food', ledgerId: 'a' };
+  const data = {
+    projects: [{ id: 'a', title: 'Trip', currency: 'CNY', included: true }],
+    rows: [reportRow('2026-09-03', 1520), reportRow('2026-11-02', 300, { category: 'other' })],
+  };
+  mountConsumption(root, { data, config, personal: true, today: '2026-11-09' });
+  assert.equal(root.querySelectorAll('.report-empty').length, 1);
+  assert.ok(root.querySelector('#personal-budget'));
+  assert.equal(root.querySelector('.report-comparison, .report-grid, .report-projects'), null);
+  root.querySelector('[data-all-time]').click();
+  assert.equal(config.period, 'all');
+  assert.equal(config.ledgerId, 'a');
+  assert.equal(config.category, 'food');
+  assert.match(root.querySelector('.report-total strong').textContent, /15\.20/);
+  assert.ok(root.querySelector('.report-grid'));
+  assert.equal(root.querySelector('.report-empty, [data-all-time]'), null);
+  dom.window.close();
+});
+
+test('empty reports respect prior spending, excluded ledgers and currencies', () => {
+  const dom = new JSDOM('<main></main>');
+  const root = dom.window.document.querySelector('main');
+  const data = {
+    projects: [
+      { id: 'a', title: 'Trip', currency: 'CNY', included: true },
+      { id: 'copy', title: 'Copy', currency: 'CNY', included: false },
+    ],
+    rows: [reportRow('2026-10-03', 1520), reportRow('2026-09-05', 500, { ledgerId: 'copy' })],
+  };
+  const mount = () =>
+    mountConsumption(root, { data, config: {}, personal: true, today: '2026-11-09' });
+  mount();
+  assert.match(root.querySelector('[data-compare-period="previous"]').textContent, /15\.20/);
+  assert.equal(root.querySelectorAll('.report-empty').length, 1);
+  data.rows[0].currency = 'USD';
+  mount();
+  assert.equal(root.querySelector('[data-all-time], .report-comparison'), null);
+  assert.equal(root.querySelectorAll('.report-empty').length, 1);
+  mountConsumption(root, {
+    data: { ...data, rows: [] },
+    config: {},
+    personal: false,
+    today: '2026-11-09',
+  });
+  assert.equal(root.querySelectorAll('.report-empty').length, 1);
+  assert.ok(root.querySelector('#report-rows .report-empty'));
+  dom.window.close();
+});
+
 test('monthly comparison drill opens previous dates; annual chart includes empty months and translates', () => {
   registerMessages(analyticsMessages);
   setLanguage('en');

@@ -21,6 +21,8 @@ import {
   requireUser,
 } from './ledger-domain.mjs';
 const DEMO_KEY = 'bill-splitter-ledger-demo-v1';
+// The sample payment was made on the 16th and recorded after the bills on the 18th.
+const DEMO_PAYMENT_RECORDED = '2026-09-18T12:05:00.000Z';
 const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -115,7 +117,7 @@ function seed() {
         reversesId: null,
         reversedBy: null,
         createdByUid: 'demo-zed',
-        createdAt: '2026-09-16T12:00:00.000Z',
+        createdAt: DEMO_PAYMENT_RECORDED,
       };
     }
   }
@@ -143,6 +145,17 @@ export function createStore({
     if (!storage.getItem(DEMO_KEY)) storage.setItem(DEMO_KEY, JSON.stringify(seed()));
     const read = () => {
       const state = JSON.parse(storage.getItem(DEMO_KEY));
+      // Only correct the original demo fixture. Keep user edits and other ledgers intact.
+      const sample = state.payments?.['demo-roommates']?.p0;
+      if (sample?.expenseId === 'e0' && sample.createdAt === '2026-09-16T12:00:00.000Z') {
+        sample.createdAt = DEMO_PAYMENT_RECORDED;
+        const history = state.expenses['demo-roommates'].e0.history;
+        const event = history?.find((item) => item.id === 'payment-p0');
+        if (event) {
+          event.at = DEMO_PAYMENT_RECORDED;
+          history.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+        }
+      }
       state.templates ||= {};
       state.occurrences ||= {};
       return state;

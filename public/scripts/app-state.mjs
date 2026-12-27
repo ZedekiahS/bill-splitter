@@ -80,6 +80,9 @@ export const owner = () => state.snapshot?.ledger.ownerUid === state.store.curre
 export const archived = () => state.snapshot?.ledger.status === 'archived';
 export const canReceive = (expense, toMemberId = expense.payerMemberId) =>
   !archived() && (owner() || member(toMemberId)?.uid === state.store.currentUser.uid);
+export function receiptAction(toMemberId, ownLabel = '记录收款') {
+  return t(toMemberId === mine()?.id ? ownLabel : '代确认收款');
+}
 export const activeExpenses = () => state.snapshot.expenses.filter((e) => e.status !== 'reversed');
 export const outstanding = (expense) =>
   expenseDebts(expense).reduce((n, row) => n + row.amountCents, 0);

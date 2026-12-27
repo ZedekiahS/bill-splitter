@@ -8,6 +8,9 @@ registerMessages({
   '双方各抵扣 {offset}，实际转账 {cash}。':
     'Offset {offset} in each direction. Actual transfer: {cash}.',
   核对并结清: 'Review and settle',
+  代确认收款并结清: 'Settle for payee',
+  '请先与 {name} 核实已收到 {cash}。代为确认后，双方欠款将一并结清。':
+    'Check that {name} received {cash} before confirming on their behalf. This settles both debts.',
   撤销整笔净额结算: 'Reverse net settlement',
   撤回我的确认: 'Withdraw my approval',
   等待另一方或账主确认: 'Waiting for the other member or the owner',
@@ -40,6 +43,14 @@ function canConfirm(snapshot, uid, from, to, cash) {
     snapshot.members.find((m) => m.id === from),
     snapshot.members.find((m) => m.id === to),
     cash,
+  );
+}
+
+function confirmsForPayee(snapshot, uid, toMemberId, cash) {
+  return (
+    cash > 0 &&
+    snapshot.ledger.ownerUid === uid &&
+    !snapshot.members.some((m) => m.id === toMemberId && m.uid === uid)
   );
 }
 
@@ -90,7 +101,9 @@ export function netOffersMarkup(groups, snapshot, store, { memberName, money, es
       action = approvalAction(
         record,
         key,
-        '核对并结清',
+        confirmsForPayee(snapshot, uid, forward.toMemberId, cash)
+          ? '代确认收款并结清'
+          : '核对并结清',
         current ? approval : null,
         snapshot,
         uid,
@@ -181,6 +194,16 @@ export function openNetSettlement(
     description = `<p>${escape(memberName(payload.fromMemberId))} ${payload.cashCents ? '→' : '↔'} ${escape(memberName(payload.toMemberId))}</p>
       <p>${t('双方各抵扣 {offset}，实际转账 {cash}。', { offset: money(payload.offsetCents), cash: money(payload.cashCents) })}</p>
       ${payload.allocations.map((row) => `<div class="settlement-line"><span>${escape(snapshot.expenses.find((e) => e.id === row.expenseId)?.title || t('账单'))} · ${escape(memberName(row.fromMemberId))} → ${escape(memberName(row.toMemberId))}</span><strong>${t('抵扣 {offset}，实际转账 {cash}', { offset: money(row.amountCents - row.cashCents), cash: money(row.cashCents) })}</strong></div>`).join('')}`;
+    if (confirmsForPayee(snapshot, store.currentUser.uid, payload.toMemberId, payload.cashCents)) {
+      label = '代确认收款并结清';
+      description += `<p class="form-hint">${t(
+        '请先与 {name} 核实已收到 {cash}。代为确认后，双方欠款将一并结清。',
+        {
+          name: escape(memberName(payload.toMemberId)),
+          cash: money(payload.cashCents),
+        },
+      )}</p>`;
+    }
   } else if (command === reverse) {
     const batch = paymentGroups(snapshot.payments).find((p) => p.id === subject);
     payload ??= { batchId: subject };

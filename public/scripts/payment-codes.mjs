@@ -153,7 +153,7 @@ export function createPaymentCodes({
   function edit(kind, byKind) {
     openDialog(
       t(kindName(kind)),
-      `<form id="payment-code-form"><label class="form-field"><span class="field-label">${t('收款码图片')}</span><input class="form-input" name="image" type="file" accept="image/png,image/jpeg,image/webp" required></label><label class="form-field"><span class="field-label">${t('备注（可选）')}</span><input class="form-input" name="note" maxlength="60" value="${escape(byKind.get(kind)?.note || '')}" placeholder="${escape(t('例如：支付宝账号 138****0000'))}"></label><p class="form-hint">${t('在微信或支付宝里打开“收款码”，截图后上传。图片只给同账本的成员看。')}</p>${errorSlot()}<div class="form-actions"><button type="submit" class="button primary">${t('保存')}</button></div></form>`,
+      `<form id="payment-code-form"><label class="form-field"><span class="field-label">${t('收款码图片')}</span><input class="form-input" name="image" type="file" accept="image/png,image/jpeg,image/webp" required></label><label class="form-field"><span class="field-label">${t('备注（可选）')}</span><input class="form-input" name="note" maxlength="60" value="${escape(byKind.get(kind)?.note || '')}" placeholder="${escape(t('旅行收款'))}"></label><p class="form-hint">${t('请上传你的收款码截图。只有同一账本的成员能看到这张图片。')}</p>${errorSlot()}<div class="form-actions"><button type="submit" class="button primary">${t('保存')}</button></div></form>`,
     );
     document.querySelector('#payment-code-form').addEventListener('submit', (event) =>
       submitForm(event, async (data) => {
