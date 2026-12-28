@@ -4,6 +4,7 @@ import { before, after, test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { database, migrate } from '../server/database.mjs';
 import { buildApp } from '../server/app.mjs';
+import { competingWrites } from './lock-wait-helper.mjs';
 import {
   splitShares,
   memberBalances,
@@ -1162,7 +1163,7 @@ test('simultaneous expense additions from three accounts all survive without los
   );
 });
 
-test('owner and recipient racing to confirm the same full repayment cannot overpay', async () => {
+async function repaymentFixture() {
   const f = await trio(),
     id = await command(bob, f.id, 'addExpense', [
       expense(f.b, { owner: 5000, [f.c]: 5000 }, 10000),
@@ -1177,6 +1178,11 @@ test('owner and recipient racing to confirm the same full repayment cannot overp
       amountCents: 5000,
     },
   ];
+  return { f, args };
+}
+
+test('owner and recipient racing to confirm the same full repayment cannot overpay', async () => {
+  const { f, args } = await repaymentFixture();
   const results = await Promise.all([
     post(alice, f.id, 'recordPayment', args),
     post(bob, f.id, 'recordPayment', args),
@@ -1193,6 +1199,121 @@ test('owner and recipient racing to confirm the same full repayment cannot overp
   s = await consistent(f);
   assert.equal(s.payments.length, 2);
   assert.equal(s.expenses[0].repaid[f.c], 0);
+});
+
+for (const role of ['owner', 'recipient']) {
+  test(`lock wait: ${role} confirms the full payment before the other account`, async () => {
+    const { f, args } = await repaymentFixture();
+    const [first, second] = role === 'owner' ? [alice, bob] : [bob, alice];
+    const results = await competingWrites(
+      pool,
+      'transactionid',
+      () => post(first, f.id, 'recordPayment', args),
+      () => post(second, f.id, 'recordPayment', args),
+    );
+    assert.deepEqual(
+      results.map((r) => r.status),
+      [200, 409],
+    );
+    const s = await consistent(f);
+    assert.equal(s.payments.length, 1);
+    assert.equal(s.payments[0].createdByUid, first.uid);
+    assert.equal(s.expenses[0].repaid[f.c], 5000);
+  });
+
+  test(`lock wait: ${role} reverses a payment before the other account`, async () => {
+    const { f, args } = await repaymentFixture();
+    await command(bob, f.id, 'recordPayment', args);
+    const payment = (await consistent(f)).payments[0];
+    const [first, second] = role === 'owner' ? [alice, bob] : [bob, alice];
+    const results = await competingWrites(
+      pool,
+      'transactionid',
+      () => post(first, f.id, 'reversePayment', [payment.id]),
+      () => post(second, f.id, 'reversePayment', [payment.id]),
+    );
+    assert.deepEqual(
+      results.map((r) => r.status),
+      [200, 400],
+    );
+    const s = await consistent(f);
+    assert.equal(s.payments.length, 2);
+    const reversal = s.payments.find((p) => p.reversesId === payment.id);
+    assert.equal(reversal.createdByUid, first.uid);
+    assert.equal(s.expenses[0].repaid[f.c], 0);
+  });
+}
+
+test('lock wait: identical expense retries replay the first result', async () => {
+  const f = await trio(),
+    key = randomUUID(),
+    args = [expense('owner', { owner: 3000, [f.b]: 3000, [f.c]: 3000 }, 9000)];
+  const add = () => post(alice, f.id, 'addExpense', args, key);
+  const [first, replay] = await competingWrites(pool, 'advisory', add, add);
+  assert.equal(first.status, 200);
+  assert.equal(replay.status, 200);
+  assert.deepEqual(replay.data, first.data);
+  assert.deepEqual(
+    (await consistent(f)).expenses.map((e) => e.id),
+    [first.result],
+  );
+});
+
+test('lock wait: a different expense cannot reuse an in-flight idempotency key', async () => {
+  const f = await trio(),
+    key = randomUUID();
+  const add = (title) =>
+    post(alice, f.id, 'addExpense', [expense('owner', { owner: 100 }, 100, { title })], key);
+  const results = await competingWrites(
+    pool,
+    'advisory',
+    () => add('A'),
+    () => add('B'),
+  );
+  assert.deepEqual(
+    results.map((r) => r.status),
+    [200, 409],
+  );
+  assert.deepEqual(
+    (await consistent(f)).expenses.map((e) => e.title),
+    ['A'],
+  );
+});
+
+test('lock wait: two refund submissions against one expense version apply once', async () => {
+  const f = await trio(),
+    bill = await command(alice, f.id, 'addExpense', [
+      expense('owner', { owner: 3000, [f.b]: 3000, [f.c]: 3000 }, 9000),
+    ]);
+  const payload = await refundPayload(f, bill, 3000);
+  const refund = () => post(alice, f.id, 'recordRefund', [payload]);
+  const results = await competingWrites(pool, 'transactionid', refund, refund);
+  assert.deepEqual(
+    results.map((r) => r.status),
+    [200, 409],
+  );
+  const [saved] = (await consistent(f)).expenses;
+  assert.equal(saved.refunds.length, 1);
+  assert.equal(saved.refunds[0].amountCents, 3000);
+  assert.equal(netExpenseAmount(saved), 6000);
+});
+
+test('lock wait: replaying a net settlement clears both debts exactly once', async () => {
+  const f = await trio();
+  await command(chen, f.id, 'addExpense', [expense(f.c, { [f.b]: 3000 }, 3000)]);
+  await command(bob, f.id, 'addExpense', [expense(f.b, { [f.c]: 1000 }, 1000)]);
+  const plan = netSettlementPlan((await consistent(f)).expenses, f.c, f.b);
+  assert.equal(plan.cashCents, 2000);
+  const key = randomUUID();
+  const settle = () => post(chen, f.id, 'recordNetSettlement', [plan], key);
+  const [first, replay] = await competingWrites(pool, 'advisory', settle, settle);
+  assert.equal(first.status, 200);
+  assert.equal(replay.status, 200);
+  assert.deepEqual(replay.data, first.data);
+  assert.equal(first.result.status, 'completed');
+  const s = await consistent(f);
+  assert.equal(s.payments.length, 2);
+  assert.ok(memberBalances(s).every((m) => m.balanceCents === 0));
 });
 
 test('two browser sessions of the same account replay a committed request only once', async () => {
