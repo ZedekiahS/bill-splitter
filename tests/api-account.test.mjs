@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { randomUUID } from 'node:crypto';
-import { hash } from '../server/auth.mjs';
+import { encode, hash } from '../server/auth.mjs';
 import { database, migrate } from '../server/database.mjs';
 import { buildApp } from '../server/app.mjs';
 
@@ -120,6 +120,85 @@ test('sign out everywhere revokes every session', async () => {
     (await pool.query('SELECT 1 FROM bs_push_subscriptions WHERE user_id=$1', [bob.uid])).rowCount,
     0,
   );
+});
+
+test('registration rejects address lists and display-address syntax', async () => {
+  const address = `${randomUUID()}@example.test`;
+  for (const email of [`${address},other@example.test`, `<${address}>`]) {
+    const response = await request('POST', '/api/auth/register', {
+      email,
+      displayName: 'Invalid',
+      password: PASSWORD,
+    });
+    assert.equal(response.statusCode, 400);
+  }
+});
+
+test('a legacy address list keeps its account and ledger but cannot send or redeem mail codes', async () => {
+  const owner = await register('Legacy');
+  const ledger = await good('POST', '/api/ledgers', { title: 'Trip', currency: 'CNY' }, owner);
+  const guest = await command(owner, ledger, 'addMember', ['Guest']);
+  await command(owner, ledger, 'addExpense', [
+    {
+      title: 'Lunch',
+      date: '2026-12-01',
+      payerMemberId: 'owner',
+      amountCents: 1501,
+      shares: { owner: 751, [guest]: 750 },
+    },
+  ]);
+  const readLedger = (user) => good('GET', `/api/ledgers/${ledger}`, undefined, user);
+  const original = await readLedger(owner);
+  const { code: recovery } = await good(
+    'POST',
+    '/api/auth/recovery-code',
+    { password: PASSWORD },
+    owner,
+  );
+  // Simulate an identity registered before single-recipient validation.
+  const email = `${owner.email},other@example.test`;
+  await pool.query("UPDATE bs_identities SET subject=$2 WHERE provider='email' AND user_id=$1", [
+    owner.uid,
+    email,
+  ]);
+  const signedIn = await login(email);
+  assert.equal(signedIn.statusCode, 200, signedIn.body);
+  const user = { cookie: cookieOf(signedIn) };
+  assert.equal((await me(user)).uid, owner.uid);
+  const sent = outbox.length;
+  assert.equal(
+    (await request('POST', '/api/account/verification-email', {}, user)).statusCode,
+    400,
+  );
+  assert.equal((await request('POST', '/api/auth/reset-request', { email })).statusCode, 400);
+  assert.equal(outbox.length, sent);
+  assert.equal(
+    (await pool.query('SELECT 1 FROM bs_email_tokens WHERE user_id=$1', [owner.uid])).rowCount,
+    0,
+  );
+
+  // Even unexpired codes issued before the upgrade must no longer authorize changes.
+  const code = '234567';
+  for (const purpose of ['verify', 'reset'])
+    await pool.query(
+      `INSERT INTO bs_email_tokens(token_hash,user_id,purpose,email,expires_at)
+       VALUES($1,$2,$3,$4,now()+interval '10 minutes')`,
+      [await encode(code), owner.uid, purpose, email],
+    );
+  assert.equal(
+    (await request('POST', '/api/account/verify-email', { code }, user)).statusCode,
+    400,
+  );
+  const password = 'Recovered-strong-789!';
+  assert.equal(
+    (await request('POST', '/api/auth/reset-password', { email, code, password })).statusCode,
+    400,
+  );
+  assert.equal((await me(user)).emailVerified, false);
+  await good('POST', '/api/auth/recover', { email, code: recovery, password });
+  const recovered = await login(email, password);
+  assert.equal(recovered.statusCode, 200, recovered.body);
+  assert.deepEqual(await readLedger({ cookie: cookieOf(recovered) }), original);
 });
 
 test('an emailed code verifies the address once', async () => {
