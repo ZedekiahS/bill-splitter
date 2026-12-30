@@ -243,11 +243,12 @@ export function accountService(pool, { auth, ledgers, mailer, receiptStorage }) 
       requireMail();
       const user = await signedIn(request);
       if (user.emailVerified) return { ok: true, alreadyVerified: true };
-      await limitSending('verify', user.email);
+      const address = email(user.email);
+      await limitSending('verify', address);
       const code = newCode();
-      await issue(user.uid, user.email, 'verify', await encode(code));
+      await issue(user.uid, address, 'verify', await encode(code));
       try {
-        await mailer.send(message(request, user.email, 'verify', code));
+        await mailer.send(message(request, address, 'verify', code));
       } catch (error) {
         mailFailed(request, error);
         throw new HttpError(502, '邮件没有发送成功，请稍后重试。', 'mail_failed');
@@ -258,11 +259,12 @@ export function accountService(pool, { auth, ledgers, mailer, receiptStorage }) 
     async verifyEmail(request) {
       const user = await signedIn(request);
       if (user.emailVerified) return { ok: true };
+      const address = email(user.email);
       await auth.limit('verify-try:' + user.uid, 20);
-      await redeem(user.email, 'verify', codeValue(request.body?.code), (client) =>
+      await redeem(address, 'verify', codeValue(request.body?.code), (client) =>
         client.query(
           "UPDATE bs_identities SET verified=true WHERE provider='email' AND user_id=$1 AND subject=$2",
-          [user.uid, user.email],
+          [user.uid, address],
         ),
       );
       return { ok: true };

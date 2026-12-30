@@ -4,6 +4,7 @@
 //     SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS (the values as the provider shows them)
 //     SMTP_URL=smtps://user:pass@smtp.example.com (special characters URL-encoded)
 //   MAIL_TRANSPORT=log   (development: messages are written to the server log)
+import { email } from './auth.mjs';
 
 // A person is waiting for the result, so give up well before nodemailer's minutes.
 const TIMEOUTS = { connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 };
@@ -42,7 +43,7 @@ export function createMailer(env = process.env, log = console) {
       enabled: true,
       async send(message) {
         log.info?.(
-          { event: 'mail.logged', to: message.to, subject: message.subject },
+          { event: 'mail.logged', to: email(message.to), subject: message.subject },
           message.text,
         );
       },
@@ -53,8 +54,10 @@ export function createMailer(env = process.env, log = console) {
     return {
       enabled: true,
       async send({ to, subject, text }) {
+        // Reminders can use addresses stored before signup validation changed.
+        const recipient = { address: email(to) };
         sender ??= (await import('nodemailer')).default.createTransport(options);
-        await sender.sendMail({ from: env.MAIL_FROM, to, subject, text });
+        await sender.sendMail({ from: env.MAIL_FROM, to: recipient, subject, text });
       },
     };
   }

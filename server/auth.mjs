@@ -19,7 +19,9 @@ export class HttpError extends DomainError {
 const fail = (message, status = 400) => {
   throw new HttpError(status, message);
 };
-export function email(value) {
+// Existing identities must still match in full for password login and recovery
+// codes. This key is never sufficient to authorize sending mail.
+function identityKey(value) {
   if (
     typeof value !== 'string' ||
     value.length > 254 ||
@@ -27,6 +29,21 @@ export function email(value) {
   )
     fail('请输入有效的邮箱地址。');
   return value.trim().toLowerCase();
+}
+export function email(value) {
+  const address = identityKey(value);
+  const [local, domain, ...extra] = address.split('@');
+  // One bare mailbox only. No address lists, display names or header syntax.
+  if (
+    /\p{Cc}/u.test(value) ||
+    extra.length ||
+    !local.split('.').every((part) => /^[\p{L}\p{M}\p{N}!#$%&'*+/=?^_\x60{|}~-]+$/u.test(part)) ||
+    !domain
+      .split('.')
+      .every((label) => /^[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?$/u.test(label))
+  )
+    fail('请输入有效的邮箱地址。');
+  return address;
 }
 export function password(value) {
   if (typeof value !== 'string' || value.length < 10 || value.length > 128)
@@ -120,7 +137,7 @@ export function authService(
     },
     async recover(request, reply) {
       await limit('recovery-ip:' + request.ip, 20);
-      const address = email(request.body?.email),
+      const address = identityKey(request.body?.email),
         secret = password(request.body?.password),
         code = request.body?.code;
       await limit('recovery-email:' + address, 10);
@@ -196,7 +213,7 @@ export function authService(
     async login(request, reply) {
       await limit('login-ip:' + request.ip, 60);
       const body = request.body || {},
-        address = email(body.email);
+        address = identityKey(body.email);
       await limit('login-email:' + address, 20);
       const secret = password(body.password);
       const userId = await transaction(pool, async (client) => {

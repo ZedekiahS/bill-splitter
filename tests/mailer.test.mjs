@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
+import nodemailer from 'nodemailer';
+import { email, HttpError } from '../server/auth.mjs';
 import { createMailer, mailErrorCodes, smtpOptions } from '../server/mailer.mjs';
 
 const env = {
@@ -10,6 +12,58 @@ const env = {
   SMTP_PASS: 'secret/with:symbols@',
   MAIL_FROM: 'Bill Splitter <me@example.test>',
 };
+
+const invalidRecipients = [
+  'one@example.test,two@example.test',
+  'one,two@example.test',
+  'one;two@example.test',
+  '<one@example.test>',
+  'Name<one@example.test>',
+  'group:one@example.test;',
+  '"one"@example.test',
+  'one(comment)@example.test',
+  'one@example.test\r\n',
+  'one\n@example.test',
+  'one\u0000@example.test',
+  'one@two@example.test',
+  'one..two@example.test',
+  'one@example..test',
+  'one@-example.test',
+  'one@example.test,',
+  'one@localhost',
+  ['one@example.test', 'two@example.test'],
+  { address: 'one@example.test' },
+];
+
+test('only a single plain mailbox can be registered or used for email codes', () => {
+  assert.equal(email('  First.Last+Trip@Sub.Example.TEST  '), 'first.last+trip@sub.example.test');
+  assert.equal(email("O'Neil@EXAMPLE.TEST"), "o'neil@example.test");
+  assert.equal(email('成员@例子.测试'), '成员@例子.测试');
+  for (const to of invalidRecipients)
+    assert.throws(() => email(to), { name: 'HttpError', statusCode: 400 });
+});
+
+test('stored recipient values are rechecked before any SMTP or log delivery', async (t) => {
+  const stream = nodemailer.createTransport({ streamTransport: true, buffer: true });
+  const create = t.mock.method(nodemailer, 'createTransport', () => stream);
+  const send = t.mock.method(stream, 'sendMail');
+  const info = t.mock.fn();
+  const smtp = createMailer(env);
+  const logger = createMailer({ MAIL_TRANSPORT: 'log' }, { info });
+  const message = { subject: 'Reminder', text: 'Test message' };
+  for (const to of invalidRecipients) {
+    await assert.rejects(smtp.send({ ...message, to }), HttpError);
+    await assert.rejects(logger.send({ ...message, to }), HttpError);
+  }
+  assert.equal(create.mock.callCount(), 0);
+  assert.equal(info.mock.callCount(), 0);
+  const to = 'member+trip@example.test';
+  await smtp.send({ ...message, to });
+  assert.equal(send.mock.callCount(), 1);
+  const [delivery] = send.mock.calls;
+  assert.deepEqual(delivery.arguments[0].to, { address: to });
+  assert.deepEqual((await delivery.result).envelope.to, [to]);
+});
 
 test('SMTP settings are checked at startup and TLS is always required', () => {
   assert.equal(createMailer({}).enabled, false);
